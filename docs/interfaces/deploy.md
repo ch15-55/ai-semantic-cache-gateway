@@ -17,6 +17,18 @@
 
 ## 对外接口
 
+### 独立一键 Mock 演示（0.3.0 candidate）
+
+Windows 安装包与 portable 均完整包含原生 WPF、自包含 .NET 运行库，以及 `local-demo/acceptance-manager.exe`、`gateway.exe`、`loadgen.exe`、`mock-backend.exe`。终端用户无需源码、Go/.NET SDK、PowerShell 7、模型、GPU、API Key 或外网下载。M18 启动已安装 M17；M17 持有自有动态 loopback 网关与逐任务 Mock，不使用 CI fixture 作为产品入口。CLI/HTTP 见 [Mock demo 契约](../desktop-acceptance/mock-demo-api.md)。
+
+`local-demo/runtime-manifest.json` 固定 `schema=routecache_local_demo_runtime_v1`、`version=0.3.0`、真实 `source_commit`；`files` 精确登记四角色 `manager/gateway/mock/loadgen` 的安装根相对 `path`、`version`、`bytes`、`sha256`。`gateway_config` 同样登记模板 `path/bytes/sha256`。构建先验证源码身份，再用 Go 1.27.1 编译四程序，随后生成 runtime manifest、完整 release manifest 和包 SHA256；build dirty 状态与源树 SHA 单列，不把 HEAD 冒充工作树全部内容。Linux 服务包同时升级 0.3.0，保持 M17 后端 API；无 `.git` 重建保留 captured candidate commit，独立记录 lineage base commit。
+
+模板唯一归属 M15：`deploy/acceptance/gateway-desktop-mock.yaml` 打包为 `local-demo/gateway-mock.yaml`。仅有 `{{LISTEN}}`、`{{MOCK_URL}}`、`{{GATEWAY_KEY}}`、`{{ADMIN_KEY}}`、`{{RESOURCE_ID}}` 五个字面占位；LISTEN 为自有 loopback `host:port`，MOCK_URL 为自有 loopback HTTP URL，随机 keys/RESOURCE_ID 使用 YAML-safe ASCII。M17 验证模板 bytes/hash 后替换并写私有配置；不得复制另一份默认网关模板或把随机密钥写入安装包。L2 为进程内存，L3 禁用，缺失观测保留 unknown。
+
+安装器保持 0.2.0 的产品 AppId `67A64DD6-D0FB-44DC-B3FC-68687AB0B428`，不删除 session/用户导出。`%LOCALAPPDATA%/RouteCache/Desktop/MockDemo/runtime.json` 存在时拒绝安装升级/卸载；用户通过桌面空闲关闭本机服务，未知/遗留 marker 不自动删除或杀 PID。`CloseApplications=no` 避免安装器自动终止活动任务。CI 安装验证只声称实际执行的同版本升级；跨版本人工安装结果另列。
+
+使用见 [Mock 演示指南](../desktop-acceptance/guides/mock-demo.md)。版本号/工作流存在不表示执行成功；0.3.0 必须取得同候选安装、完整四程序、截图与原始回执，旧 5c07abf/5cd 包不标为 current main。
+
 ### 独立桌面验收产品打包（0.2.0 candidate）
 
 `deploy/acceptance/` 负责自包含 Windows x64 安装/便携包，以及 Linux x64 预构建服务端安装包。独立 CI 为 `.github/workflows/desktop-acceptance.yml`，不替代原 repository-hygiene 流水线。评委无需源码构建或 SDK；发行包应含 gateway/loadgen/Mock/管理服务、固定版本运行依赖、图标、快捷方式、卸载入口、大小及 SHA256。
@@ -24,6 +36,8 @@
 Linux 默认配置/数据/程序分别为 `/etc/routecache-acceptance`、`/var/lib/routecache-acceptance`、`/opt/routecache-acceptance`，systemd 独立服务；gateway/manager/Mock 只使用所属专属端口，不接管既有进程。默认 offline/shared 禁止真实启动与模型探测；显式专属 Mock 安装后由管理服务持有资源租约，逐任务启动自有 Go Mock 子进程并健康检查，不依赖外部模型、GPU 或向量库。L3 未配置必须标缺失，不能假命中。升级保留配置及数据；卸载默认保留用户数据，仅处理安装器记录归属内容，有活动任务或未清租约时拒绝升级/卸载。
 
 管理接口必须认证，非 loopback 接入经 HTTPS ingress；密钥随机生成并以私有文件保存。构建、UI 截图、交互安装验收单独记状态，CI 文件存在或 runner 分配不构成任何通过结论。
+
+变更记录：2026-11-02，新增 0.3.0 完整 Windows Mock 演示 runtime/模板/哈希、同产品升级与活动归属保护；代码待同候选隔离 CI 和安装交互验收，不修改历史正式协议。
 
 服务器本地权重入口通过 `local_model_roots/local_engine_manifest/local_port_start/local_port_end` 显式配置；新安装广告自定义并发最高 300，网关实例与 Mock 容量不变。独立 CPU 引擎包固定 llama.cpp b7626，生成模型测试权重不进入默认包，用户权重不上传或默认下载；配置与操作见 `docs/desktop-acceptance/guides/local-models.md`。桌面与服务包均附该指南，卸载保留模型文件。
 

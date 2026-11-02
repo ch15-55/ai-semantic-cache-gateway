@@ -47,6 +47,10 @@ jobs:
           persist-credentials: false
           clean: false
           fetch-depth: 0
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version: '1.27.1'
+          cache: false
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: '10.0.403'
@@ -74,7 +78,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $app = "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.2.0-win-x64/RouteCache.Desktop.exe"
+          $app = "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.3.0-win-x64/RouteCache.Desktop.exe"
           $report = [IO.Path]::GetFullPath("$env:RUNNER_TEMP/routecache-win/desktop-self-check.json")
           $logs = "$env:RUNNER_TEMP/routecache-win/logs"
           New-Item -ItemType Directory -Path $logs -Force | Out-Null
@@ -113,21 +117,22 @@ jobs:
       - name: Verify install, same-version upgrade and uninstall
         shell: pwsh
         run: |
-          ./deploy/acceptance/verify-desktop-install.ps1 -Installer "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.2.0-win-x64-setup.exe" -ScratchRoot "$env:RUNNER_TEMP/routecache-win/install-check" -IsolatedBuildHost
-      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
-        with:
-          go-version: '1.27.1'
-          cache: false
+          ./deploy/acceptance/verify-desktop-install.ps1 -Installer "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.3.0-win-x64-setup.exe" -ScratchRoot "$env:RUNNER_TEMP/routecache-win/install-check" -IsolatedBuildHost
+      - name: Installed one-click Mock demo and four serial direct/gateway scenarios
+        shell: pwsh
+        run: |
+          ./deploy/acceptance/verify-desktop-mock-demo.ps1 -Installer "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.3.0-win-x64-setup.exe" -OutputRoot "$env:RUNNER_TEMP/routecache-win/mock-demo" -IsolatedBuildHost 2>&1 | Tee-Object "$env:RUNNER_TEMP/routecache-win/logs/mock-demo.log"
+          if (-not $?) { throw 'Installed Mock demo failed; keep actual failed assertions and complete observations.' }
       - name: Actual native WPF before screenshots through dedicated gateway and Mock
         shell: pwsh
         run: |
-          ./deploy/acceptance/verify-desktop-scenario.ps1 -Executable "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.2.0-win-x64/RouteCache.Desktop.exe" -OutputRoot "$env:RUNNER_TEMP/routecache-win/native-ui" -IsolatedBuildHost 2>&1 | Tee-Object "$env:RUNNER_TEMP/routecache-win/logs/native-ui-fixture.log"
+          ./deploy/acceptance/verify-desktop-scenario.ps1 -Executable "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.3.0-win-x64/RouteCache.Desktop.exe" -OutputRoot "$env:RUNNER_TEMP/routecache-win/native-ui" -IsolatedBuildHost 2>&1 | Tee-Object "$env:RUNNER_TEMP/routecache-win/logs/native-ui-fixture.log"
           if (-not $?) { throw 'Actual native UI scenario failed; retain its native rendered images and receipts.' }
       - name: Capture actual WPF initial pages only
         if: github.event_name == 'workflow_dispatch' && inputs.capture_ui
         shell: pwsh
         run: |
-          ./deploy/acceptance/capture-desktop.ps1 -Executable "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.2.0-win-x64/RouteCache.Desktop.exe" -OutputDirectory "$env:RUNNER_TEMP/routecache-win/screenshots" -IsolatedBuildHost
+          ./deploy/acceptance/capture-desktop.ps1 -Executable "$env:RUNNER_TEMP/routecache-win/routecache-desktop-0.3.0-win-x64/RouteCache.Desktop.exe" -OutputDirectory "$env:RUNNER_TEMP/routecache-win/screenshots" -IsolatedBuildHost
       - name: Publish actual package identities to logs and step summary
         if: always()
         shell: pwsh
@@ -166,6 +171,19 @@ jobs:
           path: |
             ${{ runner.temp }}/routecache-win/native-ui/evidence
             ${{ runner.temp }}/routecache-win/native-ui/logs
+      - name: Keep actual installed Mock demo receipts and rendered screens
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: routecache-windows-mock-demo-${{ github.run_id }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/routecache-win/mock-demo/evidence
+            ${{ runner.temp }}/routecache-win/mock-demo/logs
+            ${{ runner.temp }}/routecache-win/mock-demo/native-ui/mock-demo-scenario-receipt.json
+            ${{ runner.temp }}/routecache-win/mock-demo/native-ui/evidence
+            ${{ runner.temp }}/routecache-win/mock-demo/http/evidence
       - name: Keep actual large Windows packages independently of evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -222,19 +240,19 @@ jobs:
           set -Eeuo pipefail
           export ROUTECACHE_ACCEPTANCE_GATEWAY_KEY="$(openssl rand -hex 24)"
           export ROUTECACHE_ACCEPTANCE_GATEWAY_ADMIN_KEY="$(openssl rand -hex 24)"
-          package="$RUNNER_TEMP/routecache-linux/routecache-server-0.2.0-linux-x64"
+          package="$RUNNER_TEMP/routecache-linux/routecache-server-0.3.0-linux-x64"
           "$package/bin/gateway" -config "$package/config/gateway-mock.yaml" -check-config 2>&1 | tee "$RUNNER_TEMP/routecache-linux/logs/mock-config-check.log"
           "$package/bin/gateway" -config "$package/config/gateway-real.yaml" -check-config 2>&1 | tee "$RUNNER_TEMP/routecache-linux/logs/real-config-check.log"
       - name: Install, Mock HTTP workflow, restart history, upgrade and uninstall
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo env ROUTECACHE_ISOLATED_BUILD=1 bash deploy/acceptance/verify-server-install.sh "$RUNNER_TEMP/routecache-linux/routecache-server-0.2.0-linux-x64" "$RUNNER_TEMP/routecache-linux/receipts" 2>&1 | tee "$RUNNER_TEMP/routecache-linux/logs/install-check.log"
+          sudo env ROUTECACHE_ISOLATED_BUILD=1 bash deploy/acceptance/verify-server-install.sh "$RUNNER_TEMP/routecache-linux/routecache-server-0.3.0-linux-x64" "$RUNNER_TEMP/routecache-linux/receipts" 2>&1 | tee "$RUNNER_TEMP/routecache-linux/logs/install-check.log"
       - name: Bundle current source and complete tracked and new-file diff
         if: always()
         shell: bash
         run: |
-          python3 deploy/acceptance/package-source.py --source "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/routecache-linux/routecache-source-0.2.0-candidate.zip" --isolated-build-host | tee "$RUNNER_TEMP/routecache-linux/source-package.json"
+          python3 deploy/acceptance/package-source.py --source "$GITHUB_WORKSPACE" --output "$RUNNER_TEMP/routecache-linux/routecache-source-0.3.0-candidate.zip" --isolated-build-host | tee "$RUNNER_TEMP/routecache-linux/source-package.json"
       - name: Rebuild the actual source ZIP without a .git directory
         shell: bash
         run: |
@@ -256,7 +274,7 @@ jobs:
           python3 - "$out" "$RUNNER_TEMP/routecache-linux-rebuilt" <<'PY'
           import hashlib,json,pathlib,sys
           original,rebuilt=map(pathlib.Path,sys.argv[1:])
-          payload='routecache-server-0.2.0-linux-x64'
+          payload='routecache-server-0.3.0-linux-x64'
           observations=[]
           for name in ('gateway','loadgen','mock-backend','acceptance-manager'):
               first=hashlib.sha256((original/payload/'bin'/name).read_bytes()).hexdigest()

@@ -5,7 +5,7 @@
   #error OutputDir must be supplied by build-desktop.ps1
 #endif
 #ifndef ProductVersion
-  #define ProductVersion "0.2.0"
+  #define ProductVersion "0.3.0"
 #endif
 
 [Setup]
@@ -29,7 +29,7 @@ SolidCompression=yes
 WizardStyle=modern
 DisableProgramGroupPage=yes
 UsePreviousAppDir=yes
-CloseApplications=yes
+CloseApplications=no
 RestartApplications=no
 Uninstallable=yes
 VersionInfoDescription=RouteCache Gateway desktop acceptance candidate
@@ -55,3 +55,23 @@ Filename: "{app}\RouteCache.Desktop.exe"; Description: "Open RouteCache Gateway"
 
 ; The installer never removes the user's DPAPI settings or exported reports.
 ; Inno Setup records the installed file ownership; no recursive wildcard delete.
+
+[Code]
+function RuntimeDescriptorExists(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{localappdata}\RouteCache\Desktop\MockDemo\runtime.json'));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if RuntimeDescriptorExists() then
+    Result := 'Close the local Mock services from the desktop application while idle before installing or upgrading. An unresolved runtime marker must be reviewed; this installer never stops or adopts its processes.';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := not RuntimeDescriptorExists();
+  if not Result then
+    MsgBox('Close the local Mock services from the desktop application while idle before uninstalling. Session files and exported reports are retained.', mbError, MB_OK);
+end;

@@ -16,7 +16,7 @@ public static class SelfChecks
         int failures = 0;
         bool completed = false, reportWritten = false;
         string lastCheck = "bootstrap";
-        void Progress() => CheckDiagnostics.Write(output, new { version = "0.2.0", scope = "pure-client-contract-checks", completed = false, status = "running", failures = Math.Max(1, failures), observed_check_failures = failures, last_check = lastCheck, checks = results, interactive_ui_verified = false, e2e_verified = false });
+        void Progress() => CheckDiagnostics.Write(output, new { version = "0.3.0", scope = "pure-client-contract-checks", completed = false, status = "running", failures = Math.Max(1, failures), observed_check_failures = failures, last_check = lastCheck, checks = results, interactive_ui_verified = false, e2e_verified = false });
         void Check(string name, Action check)
         {
             lastCheck = name; Progress();
@@ -34,6 +34,66 @@ public static class SelfChecks
         try
         {
         Progress();
+        Check("mock_demo_visible_native_navigation", () =>
+        {
+            using var source = typeof(MainViewModel).Assembly.GetManifestResourceStream("RouteCache.Desktop.Validation.MainWindow.xaml")!;
+            using var reader = new StreamReader(source); string xaml = reader.ReadToEnd();
+            Require(xaml.Contains("MockDemoNavigation") && xaml.Contains("MockDemoTitle") && xaml.Contains("StartMockDemoButton") && xaml.Contains("MockDemoTtftChart"));
+        });
+        Check("mock_demo_four_scenarios_defaults_and_200_limit", () =>
+        {
+            using var vm = new MockDemoViewModel(() => null, () => true, () => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, () => { }, _ => { }, new SessionStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "session.dpapi")), new LocalSession());
+            var request = vm.BuildRequest(); Require(request.Concurrency == 2 && request.DurationSeconds == 30 && request.MockDemo is { MaxRequests: 64, RepeatRatio: .5 } && request.Inputs.Count == 2);
+            Require(ClientTaskPolicy.MockConcurrencyLimit(300) == 200 && ClientTaskPolicy.MockConcurrencyLimit(17) == 17 && ClientTaskPolicy.ConcurrencyLimit(300) == 300);
+            vm.Concurrency = "201"; Reject(() => vm.BuildRequest()); vm.Concurrency = "200"; Require(vm.BuildRequest().Concurrency == 200);
+            vm.SelectedScenario = vm.Scenarios[0]; Require(vm.BuildRequest().MockDemo!.RepeatRatio == 0);
+            vm.SelectedScenario = vm.Scenarios[2]; Require(vm.BuildRequest() is { Concurrency: 8, MockConfig: { MaxInflight: 2, QueueThreshold: 1 } });
+            vm.SelectedScenario = vm.Scenarios[3]; Require(vm.BuildRequest().MockConfig is { ErrorRate: 0, OverloadRate: .2, UnavailableRate: .2 });
+        });
+        Check("mock_demo_503_injection_is_independent_and_sum_bounded", () =>
+        {
+            var settings = new MockSettingsViewModel { UnavailableRate = ".4", OverloadRate = ".4", ErrorRate = ".3" }; Reject(() => settings.Build());
+            settings.ErrorRate = ".2"; Require(settings.Build().UnavailableRate == .4);
+        });
+        await CheckAsync("mock_demo_missing_runtime_reports_component_and_recovery", async () =>
+        {
+            string missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            try { await new LocalMockRuntime(missing, Path.Combine(missing, "state")).EnsureAsync(); throw new InvalidOperationException(); }
+            catch (FormatException ex) { Require(ex.Message.Contains("runtime-manifest.json") && ex.Message.Contains("安装")); }
+        });
+        await CheckAsync("mock_demo_preview_api_consumes_server_plan_without_regeneration", async () =>
+        {
+            using var handler = new MockDemoContractHandler(); using var client = new AcceptanceApi("http://127.0.0.1:1/", "ci-management-token", handler);
+            var preview = await client.PreviewMockDemoAsync(new CreateTaskRequest { Mode = "mock", MockDemo = new MockDemoOptions(), Inputs = ["template"] });
+            Require(preview.Plan.Planned == 2 && preview.Plan.Entries[1].IdentityIndex == 0 && preview.NormalizedRequest.MockDemo!.Path == "direct");
+            Require(handler.Path == "/api/v1/mock-demo/preview" && handler.Authenticated && handler.Body.Contains("mock_demo"));
+        });
+        await CheckAsync("unresolved_original_identity_blocks_bootstrap_and_preserves_session", async () =>
+        {
+            foreach (string identity in new[] { "task", "task_pending", "standard_run", "standard_pending", "comparison", "comparison_pending" })
+            {
+                string directory = Path.Combine(Path.GetTempPath(), "routecache-unresolved-" + Guid.NewGuid().ToString("N"));
+                var original = new LocalSession { ServerUrl = "https://original-manager.invalid/", ManagementToken = "ci-management-token" };
+                switch (identity)
+                {
+                    case "task": original.RunId = "unknown-task"; break;
+                    case "task_pending": original.PendingKey = "same-task-key"; original.PendingRequestJson = "{}"; break;
+                    case "standard_run": original.StandardRunId = "unknown-standard"; break;
+                    case "standard_pending": original.StandardPendingKey = "same-standard-key"; original.StandardPendingApprovalId = "approval"; break;
+                    case "comparison": original.MockComparisonId = "unknown-comparison"; break;
+                    case "comparison_pending": original.MockComparisonKey = "same-comparison-key"; original.MockComparisonRequest = "{}"; break;
+                }
+                var localStore = new SessionStore(Path.Combine(directory, "session.dpapi")); localStore.Save(original);
+                var handler = new FakeManagerHandler(); var connection = new ManagementConnection((url, token) => new AcceptanceApi(url, token, handler));
+                var runtime = new LocalMockRuntime(Path.Combine(directory, "bundle"), Path.Combine(directory, "runtime"));
+                using var vm = new MainViewModel(localStore, connection, runtime);
+                try { await vm.EnsureLocalMockAsync(); throw new InvalidOperationException("unresolved identity switched runtime"); }
+                catch (FormatException ex) { Require(ex.Message.Contains("原服务器")); }
+                Require(runtime.EnsureAttempts == 0 && handler.CreateAttempts == 0 && handler.HealthReads == 0 && connection.Api is null && vm.ServerUrl == original.ServerUrl);
+                Require(JsonSerializer.Serialize(localStore.Load()) == JsonSerializer.Serialize(original));
+                File.Delete(Path.Combine(directory, "session.dpapi")); Directory.Delete(directory);
+            }
+        });
         Check("window_readonly_bindings_never_use_default_two_way", () => Require(XamlBindingChecks.InspectEmbeddedWindow().Count == 0));
         Check("range_value_readonly_regression_detected_without_window", () =>
         {
@@ -119,7 +179,7 @@ public static class SelfChecks
         {
             var report = CompletedStopReport();
             Require(ClientTaskPolicy.IsUiScenarioReportValid(report) && report.PerformanceValid == false && report.Control!.PerformanceValid == false);
-            report.Control.Outcome = "completed";
+            report.Control!.Outcome = "completed";
             Require(!ClientTaskPolicy.IsUiScenarioReportValid(report));
             report.PerformanceValid = true; report.Control.PerformanceValid = true;
             Require(ClientTaskPolicy.IsUiScenarioReportValid(report));
@@ -325,16 +385,16 @@ public static class SelfChecks
             });
             await CheckAsync("viewmodel_refreshes_concurrency_capability_before_pending_or_create", async () =>
             {
-                foreach (var testCase in new[] { (Advertised: 0, AtStart: 0, Input: "300", Creates: false), (Advertised: 300, AtStart: 200, Input: "300", Creates: false), (Advertised: 300, AtStart: 300, Input: "301", Creates: false), (Advertised: 300, AtStart: 300, Input: "300", Creates: true) })
+                foreach (var testCase in new[] { (Mode: "mock", Advertised: 0, AtStart: 0, Input: "201", Creates: false), (Mode: "mock", Advertised: 300, AtStart: 300, Input: "201", Creates: false), (Mode: "mock", Advertised: 300, AtStart: 300, Input: "200", Creates: true), (Mode: "real", Advertised: 300, AtStart: 200, Input: "300", Creates: false), (Mode: "real", Advertised: 300, AtStart: 300, Input: "301", Creates: false), (Mode: "real", Advertised: 300, AtStart: 300, Input: "300", Creates: true) })
                 {
-                    var handler = new FakeManagerHandler { MaxConcurrency = testCase.Advertised };
+                    var handler = new FakeManagerHandler { MaxConcurrency = testCase.Advertised, RealEnabled = testCase.Mode == "real" };
                     var connection = new ManagementConnection((url, token) => new AcceptanceApi(url, token, handler));
-                    string file = Path.Combine(temporaryRoot, "capability-" + testCase.Advertised + "-" + testCase.AtStart + "-" + testCase.Input + ".dpapi");
+                    string file = Path.Combine(temporaryRoot, "capability-" + testCase.Mode + "-" + testCase.Advertised + "-" + testCase.AtStart + "-" + testCase.Input + ".dpapi");
                     var localStore = new SessionStore(file);
                     localStore.Save(new LocalSession { ServerUrl = "https://manager.invalid/", ManagementToken = "ci-management-token" });
                     using var vm = new MainViewModel(localStore, connection);
                     await vm.ConnectAsync();
-                    vm.SelectedMode = vm.Modes.Single(m => m.Value == "mock"); vm.SelectedModel = new ModelInfo { Id = "mock", Mode = "mock" };
+                    vm.SelectedMode = vm.Modes.Single(m => m.Value == testCase.Mode); vm.SelectedModel = new ModelInfo { Id = testCase.Mode, Mode = testCase.Mode };
                     vm.InputText = "CI capability boundary"; vm.Concurrency = testCase.Input;
                     handler.MaxConcurrency = testCase.AtStart;
                     await ExecuteAsync(vm.StartCommand, vm);
@@ -344,7 +404,8 @@ public static class SelfChecks
                     if (testCase.Creates)
                     {
                         using var body = JsonDocument.Parse(handler.Bodies.Single());
-                        Require(body.RootElement.GetProperty("concurrency").GetInt32() == 300 && body.RootElement.GetProperty("mock_config").GetProperty("max_inflight").GetInt32() == 200);
+                        Require(body.RootElement.GetProperty("concurrency").GetInt32() == int.Parse(testCase.Input));
+                        if (testCase.Mode == "mock") Require(body.RootElement.GetProperty("mock_config").GetProperty("max_inflight").GetInt32() == 200);
                     }
                     File.Delete(file);
                 }
@@ -557,7 +618,7 @@ public static class SelfChecks
         {
             try
             {
-                CheckDiagnostics.Write(output, new { version = "0.2.0", scope = "pure-client-contract-checks", completed, status = completed ? "complete" : "fatal", failures, last_check = lastCheck, checks = results, interactive_ui_verified = false, e2e_verified = false });
+                CheckDiagnostics.Write(output, new { version = "0.3.0", scope = "pure-client-contract-checks", completed, status = completed ? "complete" : "fatal", failures, last_check = lastCheck, checks = results, interactive_ui_verified = false, e2e_verified = false });
                 reportWritten = true;
             }
             catch (Exception ex) { failures++; CheckDiagnostics.TryWriteFatal(output, ex, "write_final_receipt"); }
@@ -596,6 +657,7 @@ public static class SelfChecks
         public bool DiscoveryAvailable { get; set; } = true;
         public bool FailHealth { get; set; }
         public int MaxConcurrency { get; set; }
+        public bool RealEnabled { get; set; }
         public int HealthReads { get; private set; }
         public string? ModelRegistrationBody { get; private set; }
         public string? PointsQuery { get; private set; }
@@ -607,7 +669,7 @@ public static class SelfChecks
             {
                 HealthReads++;
                 if (FailHealth) throw new HttpRequestException("simulated manager health failure");
-                return Json("{\"version\":\"0.2.0\",\"status\":\"ok\",\"server_mode\":\"dedicated\",\"mock_available\":true" + (MaxConcurrency > 0 ? ",\"max_concurrency\":" + MaxConcurrency : "") + "}");
+                return Json("{\"version\":\"0.3.0\",\"status\":\"ok\",\"server_mode\":\"dedicated\",\"mock_available\":true,\"real_start_enabled\":" + (RealEnabled ? "true" : "false") + (MaxConcurrency > 0 ? ",\"max_concurrency\":" + MaxConcurrency : "") + "}");
             }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath.EndsWith("/tasks"))
             {
@@ -699,4 +761,17 @@ public static class SelfChecks
         }
         private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }
+    private sealed class MockDemoContractHandler : HttpMessageHandler
+    {
+        public string Path { get; private set; } = "";
+        public string Body { get; private set; } = "";
+        public bool Authenticated { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Path = request.RequestUri!.AbsolutePath; Body = await request.Content!.ReadAsStringAsync(ct); Authenticated = request.Headers.Authorization?.ToString() == "Bearer ci-management-token";
+            const string json = """{"normalized_request":{"mode":"mock","mock_demo":{"path":"direct"}},"plan":{"planned":2,"entries":[{"index":0,"kind":"NEW","identity_index":0},{"index":1,"kind":"REPEAT","identity_index":0}]},"formal_acceptance":false}""";
+            return new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
+    }
+
 }

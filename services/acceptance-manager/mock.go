@@ -18,23 +18,24 @@ import (
 )
 
 type MockConfig struct {
-	Preset         string  `json:"preset"`
-	Seed           int64   `json:"seed"`
-	PrefillMS      int     `json:"prefill_ms"`
-	DecodeMS       int     `json:"decode_ms"`
-	TokensMin      int     `json:"tokens_min"`
-	TokensMax      int     `json:"tokens_max"`
-	BatchThreshold int     `json:"batch_threshold"`
-	BatchSlope     float64 `json:"batch_slope"`
-	BatchMax       float64 `json:"batch_max"`
-	QueueThreshold int     `json:"queue_threshold"`
-	QueueSlopeMS   int     `json:"queue_slope_ms"`
-	QueueCapMS     int     `json:"queue_cap_ms"`
-	PrefixCapacity int     `json:"prefix_cache_capacity"`
-	PrefixFactor   float64 `json:"prefix_hit_factor"`
-	MaxInflight    int     `json:"max_inflight"`
-	ErrorRate      float64 `json:"error_rate"`
-	OverloadRate   float64 `json:"overload_rate"`
+	Preset          string  `json:"preset"`
+	Seed            int64   `json:"seed"`
+	PrefillMS       int     `json:"prefill_ms"`
+	DecodeMS        int     `json:"decode_ms"`
+	TokensMin       int     `json:"tokens_min"`
+	TokensMax       int     `json:"tokens_max"`
+	BatchThreshold  int     `json:"batch_threshold"`
+	BatchSlope      float64 `json:"batch_slope"`
+	BatchMax        float64 `json:"batch_max"`
+	QueueThreshold  int     `json:"queue_threshold"`
+	QueueSlopeMS    int     `json:"queue_slope_ms"`
+	QueueCapMS      int     `json:"queue_cap_ms"`
+	PrefixCapacity  int     `json:"prefix_cache_capacity"`
+	PrefixFactor    float64 `json:"prefix_hit_factor"`
+	MaxInflight     int     `json:"max_inflight"`
+	ErrorRate       float64 `json:"error_rate"`
+	OverloadRate    float64 `json:"overload_rate"`
+	UnavailableRate float64 `json:"unavailable_rate"`
 }
 
 func (c MockConfig) validate() string {
@@ -43,8 +44,8 @@ func (c MockConfig) validate() string {
 	if c.Preset != "轻量正常服务" && c.Preset != "较高首字延迟" && c.Preset != "慢速生成" && c.Preset != "负载退化" {
 		return "请选择四个已命名预设之一；高级修改将保留实际参数快照"
 	}
-	if !in(c.PrefillMS, 0, 10000) || !in(c.DecodeMS, 1, 1000) || !in(c.TokensMin, 1, 4096) || !in(c.TokensMax, c.TokensMin, 4096) || !in(c.BatchThreshold, 0, 200) || !finite(c.BatchSlope, 0, 1) || !finite(c.BatchMax, 1, 16) || !in(c.QueueThreshold, 0, 200) || !in(c.QueueSlopeMS, 0, 1000) || !in(c.QueueCapMS, 0, 10000) || !in(c.PrefixCapacity, 0, 4096) || !finite(c.PrefixFactor, 0, 1) || !in(c.MaxInflight, 1, 200) || !finite(c.ErrorRate, 0, 1) || !finite(c.OverloadRate, 0, 1) || c.ErrorRate+c.OverloadRate > 1 {
-		return "Mock 参数超出明确上限，或两类注入概率之和超过 1"
+	if !in(c.PrefillMS, 0, 10000) || !in(c.DecodeMS, 1, 1000) || !in(c.TokensMin, 1, 4096) || !in(c.TokensMax, c.TokensMin, 4096) || !in(c.BatchThreshold, 0, 200) || !finite(c.BatchSlope, 0, 1) || !finite(c.BatchMax, 1, 16) || !in(c.QueueThreshold, 0, 200) || !in(c.QueueSlopeMS, 0, 1000) || !in(c.QueueCapMS, 0, 10000) || !in(c.PrefixCapacity, 0, 4096) || !finite(c.PrefixFactor, 0, 1) || !in(c.MaxInflight, 1, 200) || !finite(c.ErrorRate, 0, 1) || !finite(c.OverloadRate, 0, 1) || !finite(c.UnavailableRate, 0, 1) || c.ErrorRate+c.OverloadRate+c.UnavailableRate > 1 {
+		return "Mock 参数超出明确上限，或三类注入概率之和超过 1"
 	}
 	return ""
 }
@@ -71,7 +72,15 @@ func (m *Manager) startMock(j *job, q TaskRequest) error {
 	if e != nil {
 		return e
 	}
-	cmd := exec.Command(resource.MockPath, q.Mock.args(u.Host, resource.MockModel, "acceptance-mock-"+j.id)...)
+	args := q.Mock.args(u.Host, resource.MockModel, "acceptance-mock-"+j.id)
+	if q.MockDemo != nil {
+		args = append(args, "-deterministic-request-seed=true")
+	}
+	if q.Mock.UnavailableRate > 0 {
+		args = append(args, "-unavailable-rate", fmt.Sprint(q.Mock.UnavailableRate))
+	}
+	cmd := exec.Command(resource.MockPath, args...)
+	configureOwnedProcess(cmd)
 	// M13 emits mock_request_stages on stdout. Preserve both streams in the
 	// task-owned diagnostic file; request detail matches the actual request ID.
 	cmd.Stdout = log
@@ -126,6 +135,16 @@ func (m *Manager) startMock(j *job, q TaskRequest) error {
 							return errors.New("Mock identity, seed or version mismatch")
 						}
 					}
+					if q.MockDemo != nil {
+						var actual struct {
+							Deterministic   bool    `json:"deterministic_request_seed"`
+							Profile         string  `json:"deterministic_request_profile"`
+							UnavailableRate float64 `json:"unavailable_rate"`
+						}
+						if json.Unmarshal(b, &actual) != nil || !actual.Deterministic || actual.Profile != "seed-messages-sha256-v1" || actual.UnavailableRate != q.Mock.UnavailableRate {
+							return errors.New("Mock demo deterministic profile or injection mismatch")
+						}
+					}
 					if name == "config" && !verifyMockConfig(b, *q.Mock) {
 						return errors.New("Mock effective parameters differ from requested configuration")
 					}
@@ -148,6 +167,9 @@ func verifyMockConfig(b []byte, c MockConfig) bool {
 		return false
 	}
 	expected := map[string]float64{"base_latency_ms": float64(c.PrefillMS), "tpot_ms": float64(c.DecodeMS), "tokens_min": float64(c.TokensMin), "tokens_max": float64(c.TokensMax), "tpot_batch_threshold": float64(c.BatchThreshold), "tpot_batch_slope": c.BatchSlope, "tpot_max_multiple": c.BatchMax, "queue_threshold": float64(c.QueueThreshold), "queue_slope_ms": float64(c.QueueSlopeMS), "max_queue_delay_ms": float64(c.QueueCapMS), "prefix_cache_capacity": float64(c.PrefixCapacity), "prefix_cache_hit_factor": c.PrefixFactor, "max_inflight": float64(c.MaxInflight), "error_rate": c.ErrorRate, "overload_rate": c.OverloadRate}
+	if c.UnavailableRate > 0 {
+		expected["unavailable_rate"] = c.UnavailableRate
+	}
 	for key, want := range expected {
 		var actual float64
 		if json.Unmarshal(fields[key], &actual) != nil || actual != want {
@@ -160,7 +182,7 @@ func (m *Manager) stopMock(j *job) {
 	if j.mock == nil {
 		return
 	}
-	_ = j.mock.Process.Signal(os.Interrupt)
+	_ = signalOwnedProcess(j.mock)
 	select {
 	case <-j.mockDone:
 	case <-time.After(2 * time.Second):

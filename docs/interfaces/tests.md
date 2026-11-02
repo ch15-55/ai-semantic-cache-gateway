@@ -92,7 +92,13 @@ Qdrant 1.15.1 匹配源码在 `LocalShard::load` 同步删除 shard 的 `temp_se
 
 该窗只接受当前自有 `runtime/qdrant-storage/collections/<current collection>/0/temp_segments` **父目录**的 `directory_walk` ENOENT（errno 2 / WinError 3），且 shard 0 已显式登记、原进程仍存活、owner/父链仍匹配；missing type 仍为 null。事件 `retry_kind=owned_qdrant_startup_temp_cleanup` 分别保存原始 null/partial、actor 与逐项错误，沿用原有限八次/约两秒观察及同锁资格门。子路径、别的 collection/shard/root、directory_lstat、文件操作、权限、未知/混合错误或链接均不纳入；不延长泛 optimizer 窗，不忽略缺测。旧 8192 失败组保留，新的整组恢复/删除再建必须另行完整执行。
 
-### 原生桌面验收候选 CI（0.2.0，2026-11-02）
+### 原生桌面验收候选 CI（0.3.0，2026-11-02）
+
+0.3.0 Windows 作业在打包之前安装固定 Go 1.27.1，四个实际 Windows 后端与自包含 WPF 一起进入安装/portable。`verify-desktop-mock-demo.ps1` 安装真实 setup 后运行 M18 `--ci-mock-demo-scenario`，检查可见入口、具体启动失败、限额、预览、实际原生观测、停止排空、导出、历史及关闭回执和 PNG SHA。随后 `verify-mock-demo.py` 只启动已安装 M17，串行完成 normal/cache/backpressure/failure 的 direct/gateway 对照；完整计划与身份、固定 seed/参数、NEW/REPEAT 组成、实际工作量可比性、真实 queue/容量 503、受控 429/503、停止禁止第二臂、完整分母和脱敏导出均保留证据。受控失败或不可比保持 reasons 与 null improvement，禁止自动性能 PASS。四场景 HTTP 不能代替原生 UI，原生渲染也不冒充物理屏幕/OS DPI。
+
+原 `verify-desktop-scenario.ps1` 保留冷请求、SSE、归账、几何/透明像素及重启等既有断言；改为使用同一安装 payload 的四个哈希核验程序，不再另编一组 backend。新增 Mock 演示证据单独 artifact，只上传 `evidence/logs` 及无秘密 receipt，不上传 private runtime/token/session。失败已有截图和断言完整保留。Linux 仍执行 source/gitless rebuild、原 HTTP/安装/历史/升级卸载与既有模块门禁。所有执行结果必须匹配本次 source_commit；历史 0.2.0 回执仍只代表其旧候选。
+
+变更记录：2026-11-02，新增 0.3.0 安装包一键 Mock 与四场景 CI 定义；本地未编译/执行，待同候选隔离作业。
 
 `.github/workflows/desktop-acceptance.yml` 是独立的候选构建入口，不改变 `repository-hygiene.yml` 或 `run-all.ps1`。首次工作流仅存在于功能分支时由 `feat/desktop-acceptance*` 分支 push 触发；同名前缀 head 的相关路径 PR 也构建。合并到默认分支前不依赖 `workflow_dispatch` 可见性。分支上传由主控在用户授权范围内统一执行，工作流不自行推送、合并、发 release 或部署现环境。
 

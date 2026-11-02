@@ -5,6 +5,7 @@ namespace RouteCache.Desktop.Services;
 
 public static class ClientTaskPolicy
 {
+    public static int MockConcurrencyLimit(int advertised) => Math.Min(ConcurrencyLimit(advertised), 200);
     public static int ConcurrencyLimit(int advertised) => advertised <= 0 ? 200 : Math.Min(advertised, 300);
     public static bool HasReliableTpot(Snapshot? snapshot, MetricSet? metrics) => snapshot?.Mode is "real" or "replay" &&
         snapshot.TokenObservationProfile == "visible-logprobs-bytes-v1" && metrics?.Tpot is { Samples: > 0, Unit: "ms/token" } &&

@@ -2,7 +2,7 @@
 
 ## 职责与边界
 
-`desktop/RouteCache.Desktop/` 为 Windows x64 WPF/MVVM 客户端，包含原生控件、图表、输入校验和管理 API 客户端。只通过 M17 服务工作；不在桌面发起模型负载、启动本地开发服务器或引用 WebView。安装器属于 M15，CI 属于 M16。
+`desktop/RouteCache.Desktop/` 为 Windows x64 WPF/MVVM 客户端，包含原生控件、图表、输入校验和管理 API 客户端。只通过 M17 服务工作；不在桌面发起模型负载、启动本地开发服务器或引用 WebView。0.3.0 只允许调用安装包 M17 的受控本机 Mock bootstrap，由 M17 持有网关与任务 Mock。安装器属于 M15，CI 属于 M16。
 
 ## 对外接口
 
@@ -10,7 +10,7 @@ API v1、DTO、时间与输入边界见 [桌面 API 合约](../desktop-acceptanc
 
 真实模型/Mock 自定义测试的来源、参数、工作单位与当前状态清晰区分；回放是独立入口。标准对照无已批准准入时只读说明，不产生正式通过判定。图表与响应预览有界；无观测显示缺失，不生成假数据。活动任务关闭窗口需明确选择留后台、停止排空或取消关闭。
 
-并发输入依据当前 `health.max_concurrency` 校验：缺字段或非正值兼容旧服务上限 200；正值遵守服务器且客户端最高 300。每次开始先刷新 health，再校验上限，通过前不保存 pending 或发送 create。Mock 高级 `max_inflight` 仍为 1–200，网关与 Mock 阈值没有随桌面并发上限改变。
+真实模型并发输入依据当前 `health.max_concurrency` 校验：缺字段或非正值兼容旧服务上限 200；正值遵守服务器且客户端最高 300。每次开始先刷新 health，再校验上限，通过前不保存 pending 或发送 create。Mock 高级 `max_inflight` 仍为 1–200，网关与 Mock 阈值没有随桌面并发上限改变。
 
 模型主入口为服务器本地模型：调用 `GET /local-models/hardware` 与 `GET /local-models` 展示服务器 CPU、内存、GPU 检测、已安装引擎、允许根目录和实际登记状态。`POST /local-models/scan` 的根目录属于服务器，客户端限制候选 1–64、深度 0–3，并显示错误和截断提示。选择受支持候选及已安装引擎后向 `/local-models/register` 发送明确候选 ID、路径、显示名、用途、设备、上下文与引擎；不下载权重或安装驱动。扫描、登记、进程启动、健康、网关验证分别呈现，只有 ready 且 registered/process_started/healthy/gateway_verified 均为 true 才显示就绪。`POST /{id}/start` 202 只表示异步启动已受理，最多按秒查询 180 次后保留未知状态；`/stop` 停进程，`DELETE /{id}` 204 后刷新，只移除登记并保留权重。`/logs?cursor` 按不透明游标获取，桌面显示最多 400 行及 65,536 字符末段。所有改变服务器资源的模型操作遵守活动任务/pending 锁，断开连接会清除旧服务器硬件/模型状态并取消轮询。已有 HTTP 模型 Base URL/API Key 接入保留为折叠的可选入口。
 
@@ -34,6 +34,20 @@ CI 配置 width/height 指窗口外框 DIP。CI-only 的自有窗口 max-track h
 
 自有 hook 不吞掉 WM_GETMINMAXINFO，允许 WPF 读取修改后的跟踪范围更新自身 Measure/Arrange 缓存。native resize 后只使真实 Window/Content 布局失效并重新排版，不单独把 RTB 内容按目标尺寸拉伸。Window 的 WPF 内层 BorderThickness/Padding 显式为零（OS 原生窗框仍保留），建立实际内容区等于 client 的契约。失败 receipt 额外保留 Window 的 Width/Actual/RenderSize、内容 Actual/RenderSize、PresentationSource.RootVisual 的类型/RenderSize，以及内容相对它的真实 offset；未知 offset 为 null，尺寸门禁不放宽。
 
+### 0.3.0 本机 Mock 演示
+
+新安装默认进入一级左导航「Mock 测试演示」。四类原生场景卡为 normal/cache/backpressure/failure；默认并发 2、30 秒、总请求 64，两条可编辑输入模板。手动输入每行一条，TXT/JSONL 使用既有严格 UTF-8 有界解析。基础区仅路径/并发/时长/总请求；重复比率、唯一 seed、工作单位时延、容量、队列与三类受控注入位于折叠高级区。所有 Mock 路径（包括旧自定义页）并发不超过 min(服务器能力,200)，201 明确拒绝；真实模型 300 能力不回退。failure 默认 429=.2、503=.2、500=0；三比例之和≤1，受控 503 与容量拒绝不混称。
+
+M17 契约唯一来源为 [Mock demo API v0.3.0](../desktop-acceptance/mock-demo-api.md)。客户端调用 `/mock-demo/capabilities`、`/preview`，显示服务端展开的 NEW 编号、源身份与 REPEAT 引用、计划真实重复比率、时间及 hash；提交服务端 `normalized_request`，不复制计划、排压或测量逻辑。多模板必须全部被服务端接受，不静默截断。实际 HIT 与计划重复比率独立呈现。
+
+一键启动仅校验并调用 `<安装根>/local-demo/acceptance-manager.exe -desktop-mock -desktop-state <本用户私有绝对目录> -desktop-bundle <安装根>`；默认 state 为系统 LocalApplicationData 下 `RouteCache/Desktop/MockDemo`。manifest 四组件的 SHA256/字节数在启动前核对；复用 `<state>/runtime.json` 前核对版本、manifest hash、manager/gateway 的实际 PID/OS 启动时间/可执行路径/摘要，再用自动生成的私有管理 token 核对 authenticated health.resource_id 与 capabilities.runtime_owned。未知旧进程/过期记录不接管、不强杀、不重写；组件缺失、校验/权限/冲突与 35 秒无就绪记录均给出具体原因和修复动作。用户无需 API Key。运行 token 只读私有文件并复用既有 DPAPI session，不进入报告或命令行。
+
+单次演示使用 MainViewModel 现有唯一 task 创建/幂等存储、SSE、快照、图点恢复、请求详情与导出路径。串行比较只调用 M17 `/mock-demo/comparisons`、按秒查询及 `/stop`；持久比较 id/key/body，响应丢失保留同键，发现两个 task id 后复用相同任务观察器。比较与任务的活动、操作进行中及未确认身份共同锁定连接/配置/模型资源/新任务；用户已连接的真实活动任务禁止切换本机服务。关闭窗口沿用后台继续/停止排空/取消；后台不会杀服务。重开先证明 descriptor 所属再恢复原 task/comparison，不重发。空闲「关闭本机服务」只调用 M17 runtime shutdown，升级前等待 descriptor 由所属服务清除。
+
+原生趋势直接绘制 SSE/points 的 TTFT P50/P95/P99 与 started/completed/success RPS；实际 HTTP 在途、Mock decode P99 ms/工作单位、成功/失败/未完成/未派发、429/503与完整账本、实际缓存层均消费现有快照。请求节点仅依据真实采集事件亮起，Mock 排队与网关排队分开，网关未观测仍未知。进行中为暂定，停止封存与 performance_valid=false 分开保留。比较仅显示 M17 comparable/reasons/原始改善率，负数不截断，不声称正式 D/O 或真实模型/GPU性能。
+
+新增 `--ci-mock-demo-scenario <absolute-output-dir>` 与旧 CI 场景并存，仅认可既有 GITHUB_ACTIONS/fixture 双门禁；使用安装目录真实组件与 output/private 独立状态，检查原生入口、计划、运行观测、200 边界、具体启动错误、停止归账、历史、报告与空闲 shutdown。`mock-demo-scenario-receipt.json` 分列实际 checks、失败与原生 WPF 渲染截图 hash/实际视口/DPI；四比较由 M15 独立真实 HTTP 场景核验，UI receipt 明确 not_run_by_ui_scenario。private 目录不得上传 artifact。
+
 ## 禁止事项
 
 不得绕过网关、把 SSE 分块当 tokenizer token、平均多个 P99、用配置并发代替 HTTP 在途，或把 Mock/回放数据包装为真实模型验收。不得在未授权的当前压测主机执行预览与构建。
@@ -53,3 +67,7 @@ CI 配置 width/height 指窗口外框 DIP。CI-only 的自有窗口 max-track h
 2026-11-02：按 M17 冻结签名 envelope 和专用标准运行契约接入导入、准入刷新、执行幂等恢复、全局锁、停止与原始结果；新增回归源码。依据第一候选真实 CI 图调整表格分隔与指标说明层次，扩展只读本地模型/标准页截图。源码检查不构成新候选的运行或视觉通过证据，144 DPI 导出不等同 OS DPI。
 
 2026-11-02：真实模型页截图暴露未配置资源的 null 集合兼容问题；M18 将硬件/登记返回的可选 null 集合显示为空，明确无 GPU 记录、无允许目录或无可用引擎，不推断就绪。新增 null HTTP fixture 回归，原生场景须核对整页刷新完成且无通用操作失败，不能只凭部分硬件文字与截图判通过。待同候选 CI 复验。
+
+2026-11-02：0.3.0 新增一级本机 Mock 演示、受控安装 runtime、M17 服务端计划/串行比较、全局活动锁、原生实际趋势与完整分母；新增纯客户端 self-check 和显式安装包原生场景源码。构建、自检、UI 与实际负载由 root 串行验证，本代理未执行。
+
+2026-11-02：本机切换门禁补齐尚未连接时保存的未知 task/标准 run/比较与全部 pending：原所属目标未核对时不调用 bootstrap、不创建任务、不改目标或清 session。仅已校验的同一 owned descriptor 可恢复旧身份；活动身份恢复后继续锁定新创建。认证空闲 shutdown 成功才清已关闭引用，避免正常关闭服务后重开被旧闭合引用永久阻塞。新增六类纯客户端无启动/无create/无清身份回归源码，未执行。

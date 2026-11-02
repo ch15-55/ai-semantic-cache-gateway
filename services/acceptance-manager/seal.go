@@ -54,7 +54,11 @@ func (m *Manager) auditSidecars(j *job) []string {
 		TokenProfile  string `json:"token_observation_profile"`
 		Logprobs      bool   `json:"logprobs_request_enabled"`
 	}
-	if e := readJSONFile(m.taskPath(j.id, "requests.csv.manifest.json"), &manifest); e != nil || manifest.Schema != "loadgen_m14_v2" || manifest.RunID != j.runID || manifest.Model != m.tasks[j.id].Model || manifest.BaseURL != m.c.GatewayURL || manifest.ExecutableSHA != hashFile(m.c.LoadgenPath) {
+	expectedURL := m.c.GatewayURL
+	if t := m.tasks[j.id]; t.MockDemo != nil && t.MockDemo.Path == "direct" && m.resource != nil {
+		expectedURL = m.resource.MockURL
+	}
+	if e := readJSONFile(m.taskPath(j.id, "requests.csv.manifest.json"), &manifest); e != nil || manifest.Schema != "loadgen_m14_v2" || manifest.RunID != j.runID || manifest.Model != m.tasks[j.id].Model || manifest.BaseURL != expectedURL || manifest.ExecutableSHA != hashFile(m.c.LoadgenPath) {
 		out = append(out, "manifest_identity_mismatch")
 	}
 	if normalizedTokenProfile(manifest.TokenProfile) != normalizedTokenProfile(j.tokenProfile) || manifest.Logprobs != (j.tokenProfile == tokenObservationProfileVerified) {
@@ -170,7 +174,13 @@ func (m *Manager) auditResponseEvidence(j *job) []string {
 func (m *Manager) sealedFiles(j *job) map[string]string {
 	names := []string{"requests.csv", "requests_control.json", "requests_summary.json", "requests.csv.manifest.json", "samples.jsonl", "lifecycle.jsonl", "diagnostics.jsonl", "diagnostics.jsonl.summary.json", "plan.json"}
 	if m.tasks[j.id].Mode == "mock" {
-		names = append(names, "presentation.jsonl", "responses.jsonl.gz", "responses.jsonl.gz.index.jsonl", "responses.jsonl.gz.summary.json", "mock-effective-config.json", "mock-effective-status.json", "mock-process.json", "gateway-task-registration.json", "mock-stages.jsonl")
+		names = append(names, "presentation.jsonl", "responses.jsonl.gz", "responses.jsonl.gz.index.jsonl", "responses.jsonl.gz.summary.json", "mock-effective-config.json", "mock-effective-status.json", "mock-process.json", "mock-stages.jsonl")
+	}
+	if j.demoPlan != nil {
+		names = append(names, "mock-demo-plan.json")
+	}
+	if task := m.tasks[j.id]; task.Mode == "mock" && (task.MockDemo == nil || task.MockDemo.Path != "direct") {
+		names = append(names, "gateway-task-registration.json")
 	}
 	out := map[string]string{}
 	for _, name := range names {

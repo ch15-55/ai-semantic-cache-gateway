@@ -63,6 +63,9 @@ type job struct {
 	finalEvent        bool
 	replay            *replaySource
 	tokenProfile      string
+	demoPlan          *MockDemoPlan
+	mockStages        map[string]mockStageObservation
+	mockQueue         MockQueueObservation
 }
 
 func (j *job) requestStop() { j.stopOnce.Do(func() { close(j.stop) }) }
@@ -81,6 +84,14 @@ func (m *Manager) prepare(t *Task, q TaskRequest) (*job, error) {
 		return nil, errors.New(e.Message)
 	}
 	j := &job{id: t.ID, stop: make(chan struct{}), planned: m.c.MaxRequests, samples: map[int]liveSample{}, intervals: map[int]interval{}, tails: map[string]*tail{}, tokenProfile: normalizedTokenProfile(t.TokenObservationProfile)}
+	if q.MockDemo != nil {
+		_, plan, pe := m.normalizeMockDemo(q)
+		if pe != nil {
+			return nil, errors.New(pe.Message)
+		}
+		j.planned = plan.Planned
+		j.demoPlan = plan
+	}
 	if q.Mode == "replay" {
 		return m.prepareReplay(j, t, q)
 	}
@@ -115,12 +126,17 @@ func (m *Manager) prepare(t *Task, q TaskRequest) (*job, error) {
 	for i := 0; i < j.planned; i++ {
 		prompt := q.Inputs[i%len(q.Inputs)]
 		kind := "new"
+		var atMS int64
+		if j.demoPlan != nil {
+			prompt = j.demoPlan.Entries[i].Prompt
+			atMS = j.demoPlan.Entries[i].AtMS
+		}
 		if seen[prompt] {
 			kind = "repeat"
 			repeats++
 		}
 		seen[prompt] = true
-		row := map[string]any{"i": i + 1, "at_ms": 0, "kind": kind, "prompt": prompt, "system": q.SystemPrompt, "max_tokens": maxTokens, "stream": true}
+		row := map[string]any{"i": i + 1, "at_ms": atMS, "kind": kind, "prompt": prompt, "system": q.SystemPrompt, "max_tokens": maxTokens, "stream": true}
 		b, _ := json.Marshal(row)
 		bytes += int64(len(b) + 1)
 		if bytes > m.c.MaxTraceBytes {
@@ -143,10 +159,16 @@ func (m *Manager) prepare(t *Task, q TaskRequest) (*job, error) {
 		j.release(true)
 		return nil, errors.New("输入轨迹持久化失败")
 	}
+	if j.demoPlan != nil {
+		if e = writeJSON(m.taskPath(t.ID, "mock-demo-plan.json"), j.demoPlan); e != nil {
+			j.release(true)
+			return nil, errors.New("演示计划无法持久化")
+		}
+	}
 	ratio := float64(repeats) / float64(j.planned)
 	j.snapshot.PlannedRepeatRatio = &ratio
 	systemHash := sha256.Sum256([]byte(q.SystemPrompt))
-	if e = writeJSON(m.taskPath(t.ID, "plan.json"), map[string]any{"schema": "acceptance-custom-plan-v1", "planned": j.planned, "accepted_inputs": len(q.Inputs), "planned_repeat_ratio": ratio, "max_tokens": maxTokens, "execution": "closed-loop finite trace; may exhaust before requested duration", "formal_acceptance": false, "input_identity": hashFile(m.taskPath(t.ID, "trace.jsonl")), "system_prompt_sha256": fmt.Sprintf("%x", systemHash[:]), "system_prompt_bytes": len(q.SystemPrompt), "mock_prefix_scenario_enabled": q.SystemPrompt != "", "token_observation_profile": j.tokenProfile, "logprobs_request_enabled": j.tokenProfile == tokenObservationProfileVerified, "token_timing_basis": "content_event_receive_estimate", "max_concurrency_capability": m.maxConcurrency(), "manager_version": version, "mock_config": q.Mock}); e != nil {
+	if e = writeJSON(m.taskPath(t.ID, "plan.json"), map[string]any{"schema": "acceptance-custom-plan-v1", "planned": j.planned, "accepted_inputs": len(q.Inputs), "planned_repeat_ratio": ratio, "max_tokens": maxTokens, "execution": "closed-loop finite trace; may exhaust before requested duration", "formal_acceptance": false, "input_identity": hashFile(m.taskPath(t.ID, "trace.jsonl")), "system_prompt_sha256": fmt.Sprintf("%x", systemHash[:]), "system_prompt_bytes": len(q.SystemPrompt), "mock_prefix_scenario_enabled": q.SystemPrompt != "", "token_observation_profile": j.tokenProfile, "logprobs_request_enabled": j.tokenProfile == tokenObservationProfileVerified, "token_timing_basis": "content_event_receive_estimate", "max_concurrency_capability": m.maxConcurrency(), "manager_version": version, "mock_config": q.Mock, "mock_demo": q.MockDemo, "mock_demo_plan": demoPlanSummary(j)}); e != nil {
 		j.release(true)
 		return nil, errors.New("执行计划无法持久化")
 	}
@@ -164,15 +186,20 @@ func (m *Manager) run(j *job, q TaskRequest) {
 	}
 	if q.Mode == "mock" {
 		if e := m.startMock(j, q); e != nil {
-			m.finishFailure(j, "专属 Mock 启动失败；未发出测试请求", true)
+			m.finishFailure(j, "专属 Mock 启动失败："+e.Error()+"；未发出测试请求", true)
 			return
 		}
-		if !m.registerTaskMock(j, q) {
+		if (q.MockDemo == nil || q.MockDemo.Path != "direct") && !m.registerTaskMock(j, q) {
 			m.finishFailure(j, "专属 Mock 网关路由或每任务缓存版本注册失败；未发出测试请求", true)
 			return
 		}
 	}
-	args := []string{"-url", m.c.GatewayURL, "-model", q.Model, "-key-env", "ROUTECACHE_LOADGEN_API_KEY", "-trace", m.taskPath(j.id, "trace.jsonl"), "-rps", "0", "-concurrency", strconv.Itoa(q.Concurrency), "-stream=true", "-request-timeout", fmt.Sprintf("%ds", m.c.RequestTimeoutSeconds), "-trace-send-for", fmt.Sprintf("%ds", q.Duration), "-trace-timeout", fmt.Sprintf("%ds", q.Duration+m.c.RequestTimeoutSeconds+m.c.DrainSeconds+10), "-drain", fmt.Sprintf("%ds", m.c.DrainSeconds), "-out-dir", m.taskPath(j.id, ""), "-csv", "requests.csv", "-live-jsonl", "samples.jsonl", "-lifecycle-jsonl", "lifecycle.jsonl", "-diagnostic-events", "diagnostics.jsonl", "-control-stdin", "-label", j.id}
+	loadURL, loadKey := m.c.GatewayURL, m.gatewayKey
+	if q.MockDemo != nil && q.MockDemo.Path == "direct" {
+		loadURL = m.resource.MockURL
+		loadKey = "task-owned-mock-no-auth"
+	}
+	args := []string{"-url", loadURL, "-model", q.Model, "-key-env", "ROUTECACHE_LOADGEN_API_KEY", "-trace", m.taskPath(j.id, "trace.jsonl"), "-rps", "0", "-concurrency", strconv.Itoa(q.Concurrency), "-stream=true", "-request-timeout", fmt.Sprintf("%ds", m.c.RequestTimeoutSeconds), "-trace-send-for", fmt.Sprintf("%ds", q.Duration), "-trace-timeout", fmt.Sprintf("%ds", q.Duration+m.c.RequestTimeoutSeconds+m.c.DrainSeconds+10), "-drain", fmt.Sprintf("%ds", m.c.DrainSeconds), "-out-dir", m.taskPath(j.id, ""), "-csv", "requests.csv", "-live-jsonl", "samples.jsonl", "-lifecycle-jsonl", "lifecycle.jsonl", "-diagnostic-events", "diagnostics.jsonl", "-control-stdin", "-label", j.id}
 	if q.Mode == "mock" {
 		args = append(args, "-presentation-jsonl", "presentation.jsonl", "-response-evidence", "responses.jsonl.gz")
 	}
@@ -180,8 +207,9 @@ func (m *Manager) run(j *job, q TaskRequest) {
 		args = append(args, "-token-observation-profile", j.tokenProfile)
 	}
 	cmd := exec.Command(m.c.LoadgenPath, args...)
+	configureLoadgenProcess(cmd)
 	cmd.Dir = m.taskPath(j.id, "")
-	cmd.Env = append(os.Environ(), "ROUTECACHE_LOADGEN_API_KEY="+m.gatewayKey)
+	cmd.Env = append(os.Environ(), "ROUTECACHE_LOADGEN_API_KEY="+loadKey)
 	stdin, e := cmd.StdinPipe()
 	if e != nil {
 		m.finishFailure(j, "无法创建控制管道", true)
@@ -275,6 +303,9 @@ func (m *Manager) run(j *job, q TaskRequest) {
 			_ = json.NewEncoder(stdin).Encode(map[string]string{"op": "stop", "reason": "desktop_or_observer_stop"})
 			stop = nil
 		case <-ticker.C:
+			if q.Mode == "mock" {
+				m.observeMockQueue(j)
+			}
 			m.observe(j)
 			if size, e := directoryBytes(m.taskPath(j.id, ""), m.c.MaxTaskBytes); e != nil || size >= m.c.MaxTaskBytes {
 				m.mu.Lock()
@@ -313,6 +344,7 @@ func (m *Manager) run(j *job, q TaskRequest) {
 	<-readDone
 	m.observe(j)
 	m.stopMock(j)
+	m.observe(j)
 	m.mu.Lock()
 	audit := m.audit(j, waitErr)
 	t = m.tasks[j.id]
@@ -337,7 +369,7 @@ func (m *Manager) run(j *job, q TaskRequest) {
 	if len(audit) == 0 {
 		unknownRequests = j.snapshot.Cumulative.Unfinished
 	}
-	report := map[string]any{"schema": "routecache-acceptance-report-v1", "version": version, "task": *t, "snapshot": j.snapshot, "formal_acceptance": false, "accounting_sealed": len(audit) == 0, "performance_valid": len(audit) == 0 && j.control.PerformanceValid, "diagnostic_report": len(audit) > 0, "unknown_requests": unknownRequests, "last_observed_unfinished": j.snapshot.Cumulative.Unfinished, "backend_type": q.Mode, "scope": "custom gateway path only; no direct D arm and no formal performance verdict", "tpot_limitation": tokenMetricLimitation(j.tokenProfile), "token_observation_profile": j.tokenProfile, "observation_overhead": map[string]any{"request_logprobs": j.tokenProfile == tokenObservationProfileVerified, "token_byte_verification": j.tokenProfile == tokenObservationProfileVerified, "ui_push_hz": 1}, "audit_errors": audit, "planned": j.planned, "control": j.control, "files_sha256": m.sealedFiles(j), "sealed_at": t.Updated, "mock_config": q.Mock, "mock_actual": mockActual, "plan": plan, "manager_auth_proxy_in_path": q.Mode == "real" && m.models[q.Model].LocalProcessID == ""}
+	report := map[string]any{"schema": "routecache-acceptance-report-v1", "version": version, "task": *t, "snapshot": j.snapshot, "formal_acceptance": false, "accounting_sealed": len(audit) == 0, "performance_valid": len(audit) == 0 && j.control.PerformanceValid, "diagnostic_report": len(audit) > 0, "unknown_requests": unknownRequests, "last_observed_unfinished": j.snapshot.Cumulative.Unfinished, "backend_type": q.Mode, "scope": "custom bounded task observations; no formal performance verdict", "mock_demo": q.MockDemo, "tpot_limitation": tokenMetricLimitation(j.tokenProfile), "token_observation_profile": j.tokenProfile, "observation_overhead": map[string]any{"request_logprobs": j.tokenProfile == tokenObservationProfileVerified, "token_byte_verification": j.tokenProfile == tokenObservationProfileVerified, "ui_push_hz": 1}, "audit_errors": audit, "planned": j.planned, "control": j.control, "files_sha256": m.sealedFiles(j), "sealed_at": t.Updated, "mock_config": q.Mock, "mock_actual": mockActual, "plan": plan, "manager_auth_proxy_in_path": q.Mode == "real" && m.models[q.Model].LocalProcessID == ""}
 	writeErr := writeJSON(m.taskPath(j.id, "snapshot.json"), j.snapshot)
 	if writeErr == nil {
 		writeErr = writeJSON(m.taskPath(j.id, "points.json"), j.points)
@@ -410,6 +442,9 @@ func (m *Manager) observe(j *job) {
 					return errors.New("mixed_run_identity")
 				}
 				sanitizeTokenMetric(&s, j.tokenProfile)
+				if stage, ok := j.mockStages[s.RequestID]; ok {
+					s.MockQueueMS = stage.QueueMS
+				}
 				j.samples[s.Index] = s
 				return nil
 			}
@@ -444,6 +479,12 @@ func (m *Manager) observe(j *job) {
 			return nil
 		})
 		if e != nil {
+			j.observeError = e.Error()
+			j.requestStop()
+		}
+	}
+	if m.tasks[j.id].Mode == "mock" {
+		if e := observeMockStages(j, m.taskPath(j.id, "mock-stages.jsonl")); e != nil {
 			j.observeError = e.Error()
 			j.requestStop()
 		}

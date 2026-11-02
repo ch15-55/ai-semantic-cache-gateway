@@ -29,7 +29,7 @@ public static class CheckDiagnostics
     }
     public static bool TryWriteFatal(string? output, Exception error, string stage)
     {
-        var receipt = new { version = "0.2.0", scope = "pure-client-contract-checks", completed = false, status = "fatal", failures = 1, fatal = Describe(error, stage), process_id = Environment.ProcessId, interactive_ui_verified = false, e2e_verified = false };
+        var receipt = new { version = "0.3.0", scope = "pure-client-contract-checks", completed = false, status = "fatal", failures = 1, fatal = Describe(error, stage), process_id = Environment.ProcessId, interactive_ui_verified = false, e2e_verified = false };
         if (output is not null)
         {
             try { Write(output, receipt); return true; }

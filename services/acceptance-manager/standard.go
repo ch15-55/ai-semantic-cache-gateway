@@ -340,7 +340,7 @@ func (m *Manager) handleStandard(w http.ResponseWriter, r *http.Request) {
 			blockers = append(blockers, runnerErr.Error())
 		}
 		m.mu.Lock()
-		busy := m.probeActive || len(m.jobs) > 0
+		busy := m.probeActive || len(m.jobs) > 0 || m.comparisonActive != ""
 		blocked := m.blocked || m.stopping
 		m.mu.Unlock()
 		if busy {

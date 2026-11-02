@@ -4,9 +4,26 @@
 
 本模块为 Windows 原生客户端提供独立、鉴权的验收管理 API，复用 M14 Go loadgen 的受控轨迹、stdin stop/cancel、CSV、live、HTTP lifecycle 与 FINALIZED 账本。源码限 `services/acceptance-manager/`；不得修改原共享目录、冻结协议、现有进程或端口。
 
-服务独立 Go module，Go 1.27，仅标准库，版本 0.2.0。允许修改本契约；消费 M11 `/admin/models` 与 `/v1/chat/completions`、M13 独立 Mock 程序，跨模块契约参见 `api.md`、`mock-backend.md`、`tooling.md`。
+服务独立 Go module，Go 1.27，仅标准库，版本 0.3.0。允许修改本契约；消费 M11 `/admin/models` 与 `/v1/chat/completions`、M13 独立 Mock 程序，跨模块契约参见 `api.md`、`mock-backend.md`、`tooling.md`。
 
 ## 对外接口
+
+### 0.3.0 有界本机 Mock 演示
+
+权威新增 JSON/CLI 契约见 `docs/desktop-acceptance/mock-demo-api.md`。旧真实模型、回放和标准准入接口保持原门禁；任何 `mode=mock`（包括未使用新 UI 的 POST tasks）并发均不得超过 `min(max_concurrency,200)`，201 直接拒绝。真实模式仍可按已登记能力使用 300。
+
+新增 `TaskRequest.mock_demo` 和同名 Task 字段；preview 和真正任务入口共用同一个纯验证/展开函数。默认预算64、并发2、30秒、50%精确重复，normal默认零重复；所有NEW带明确样本编号，后续REPEAT严格引用其原文。私有 `mock-demo-plan.json` 保存完整编号、模板来源、身份、时刻、输入/计划SHA256。所有输入保留、不截断；参数、64KiB单条、4MiB展开总量、25MiB计划或安装预算不满足时，在任务目录/租约/幂等记录之前整体拒绝。
+
+`GET /mock-demo/capabilities`，`POST /mock-demo/preview`，`POST/GET /mock-demo/comparisons`，`GET /mock-demo/comparisons/{id}`，`POST /mock-demo/comparisons/{id}/stop` 均鉴权。对照复用原任务引擎、独占资源锁、停止/排空和完整封存；Direct/Gateway严格串行、不同task ID、同输入计划/Mock参数/seed，每arm启动新所属Mock。任何活动对照（包括arm之间）阻止其他任务/模型探测/标准运行。重启活动对照标 interrupted，保留证据，不继续派发。
+
+Direct只使用安装资源清单中、本任务刚启动并核对过身份的Mock loopback，不接受任意URL；仍验证专属网关管理认证和租约。实际loadgen manifest URL必须与选定路径一致。raw backend_id缺失保留原样，request_id只用真实响应身份关连stage。所有Demo显式开启M13 `-deterministic-request-seed=true`，读取actual profile `seed-messages-sha256-v1`，不改变Mock旧默认。新增MockConfig `unavailable_rate`映射M13可选503注入；与error_rate(500)/overload_rate(429)分别保留，三配置率sum<=1。M13顺序概率不是独立互斥边际率，实际429/503以完整HTTP终态分母统计。
+
+对照仅在两arm完整封存、实际请求身份全部完成、计划摘要一致、NEW实际工作单位/结果匹配且时延有效时允许描述性可比；否则保留原始snapshot/reasons与null收益。负改善原样保留，始终formal_acceptance=false，无formal PASS。失败、未派发、未完成不从分母剔除。
+
+新增snapshot.mock_queue_observation来自所属Mock实际/metrics的waiting/running；累计/滚动metric.mock_queue来自真实request_id对应stage.queue_wall_ms，多个backend尝试身份歧义时留null。running包含waiting，不能相加；gateway_queue_ms始终缺测null。Mock decode仍ms/work_unit，真实token TPOT仍按原可靠证明门禁。
+
+新增 `-desktop-mock -desktop-state ABS -desktop-bundle ABS` 消费安装内四exe与gateway模板的SHA256/bytes/version清单，随机私有密钥、loopback动态端口、M15模板占位替换、所属gateway子进程；不需要用户key、模型、GPU或下载。state下manager.json/resource.json及runtime.json详见新契约；descriptor保存真实OS进程创建时刻、exe/hash、resource_id、manifest hash，health新增resource_id/mock_max_concurrency。重复bootstrap不接管未知PID，旧pending/runtime/资源marker一律保留并具体报错。POST /mock-demo/runtime/shutdown只允许所属闲置runtime，排空后关管理器和自有gateway；异常或强制关闭保留诊断。Windows自有子进程使用隐藏独立console，辅助进程核对PID/OS创建时间/image后仅向其process group发送CTRL_BREAK，失败才有限兜底强制停止本进程句柄。
+
 
 完整 DTO 与错误语义参见 `docs/desktop-acceptance/api-contract.md`。监听仅数字 loopback 地址；远程通过安装者配置的 HTTPS ingress 或 SSH 转发。所有 `/api/v1/*`，包括 health、SSE、文件下载，均要求管理 Bearer token。`/connectors/<id>/v1/chat/completions` 单独验证服务端网关凭据，只允许 POST，不使用管理令牌。
 
@@ -134,3 +151,5 @@ run 公共字段精确为 `{id,approval_id,state,created_at,updated_at,material_
 | 2026-11-02 | 修复新任务输入条数隐式抬高请求预算；回放同时核对源计划与当前预算且不改源证据。新增有界图点恢复序列、保留范围与真实缺口标识，历史文件字节数/点数双重受限；针对性测试仅写入，执行结果必须由隔离 CI 提供。 |
 | 2026-11-02 | 修复真实 CI 发现的网关模型管理 JSON 字段适配：POST 使用实际 Go 导出字段名，Mock/真实接入均追加拓扑回读强检，防止 backend model 与每任务 cache revision 静默丢失。保持原 Go 配置与冻结核心 POST 行为；M11 仅追加 cache_revision 观测由所属模块收口。 |
 | 2026-11-02 | 新独立候选实现能力协商至 300、保留旧缺省 200；增加默认关闭的受控 usage/logprobs byte 证明与条件真实 TPOT、明确分块时序估算及不可用原因、真实缓存层级统计，并接入本地引擎/标准只读模块路由。源码及测试待下一隔离 CI，不追溯修改旧 CI/evidence 结论。 |
+
+变更记录：2026-11-02，0.3.0 新增有界本机Mock bootstrap、共享预览/派发验证、四场景、Direct/Gateway串行对照、真实Mock队列观测与200并发硬门；保留旧真实/标准准入。新增单元及显式CI bundle进程测试源码；本次实施代理未运行编译、服务、负载或测试，统一验证由主代理串行执行。

@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 type Config struct {
 	Listen                  string   `json:"listen"`
@@ -94,18 +94,50 @@ func validURL(raw string, loopback bool) error {
 
 func main() {
 	path := flag.String("config", "", "absolute manager configuration JSON path")
+	desktopMock := flag.Bool("desktop-mock", false, "start isolated bundled local Mock demo")
+	desktopState := flag.String("desktop-state", "", "absolute private desktop state directory")
+	desktopBundle := flag.String("desktop-bundle", "", "absolute install root")
+	signalPID := flag.Int("desktop-signal", 0, "internal owned console helper")
+	signalStart := flag.String("desktop-signal-start", "", "internal expected child OS creation time")
+	signalImage := flag.String("desktop-signal-image", "", "internal expected child image")
 	flag.Parse()
-	if !filepath.IsAbs(*path) {
-		fmt.Fprintln(os.Stderr, "absolute -config required")
-		os.Exit(2)
-	}
-	b, err := os.ReadFile(*path)
-	if err != nil {
-		fatal("configuration unavailable")
+	if *signalPID > 0 {
+		if e := runDesktopSignal(*signalPID, *signalStart, *signalImage); e != nil {
+			fatal("owned console signal failed: " + e.Error())
+		}
+		return
 	}
 	var c Config
-	if json.Unmarshal(b, &c) != nil {
-		fatal("invalid configuration JSON")
+	var desktop *desktopRuntime
+	var err error
+	abort := func(message string) {
+		if desktop != nil {
+			_ = desktop.close(false)
+		}
+		fatal(message)
+	}
+	if *desktopMock {
+		c, desktop, err = bootstrapDesktop(*desktopState, *desktopBundle)
+		if err != nil {
+			abort("desktop Mock bootstrap: " + err.Error())
+		}
+		defer func() {
+			if e := desktop.close(true); e != nil {
+				fmt.Fprintln(os.Stderr, e.Error())
+			}
+		}()
+	} else {
+		if !filepath.IsAbs(*path) {
+			fmt.Fprintln(os.Stderr, "absolute -config required")
+			os.Exit(2)
+		}
+		b, e := os.ReadFile(*path)
+		if e != nil {
+			abort("configuration unavailable")
+		}
+		if json.Unmarshal(b, &c) != nil {
+			abort("invalid configuration JSON")
+		}
 	}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:49210"
@@ -114,7 +146,7 @@ func main() {
 		c.ServerMode = "shared"
 	}
 	if !filepath.IsAbs(c.DataDir) {
-		fatal("data_dir must be absolute")
+		abort("data_dir must be absolute")
 	}
 	if c.MaxRequests == 0 {
 		c.MaxRequests = 10000
@@ -141,7 +173,7 @@ func main() {
 		c.MaxConcurrency = 200
 	}
 	if c.MaxConcurrency < 1 || c.MaxConcurrency > 300 {
-		fatal("max_concurrency must be 1..300")
+		abort("max_concurrency must be 1..300")
 	}
 	if c.LocalPortStart == 0 {
 		c.LocalPortStart = 19500
@@ -150,42 +182,53 @@ func main() {
 		c.LocalPortEnd = 19599
 	}
 	if c.LocalPortStart < 1024 || c.LocalPortEnd > 65535 || c.LocalPortEnd < c.LocalPortStart {
-		fatal("invalid local model port range")
+		abort("invalid local model port range")
 	}
 	if c.MaxTaskBytes < 64<<20 || c.MaxTaskBytes > 4<<30 {
-		fatal("max_task_bytes must be between 64 MiB and 4 GiB")
+		abort("max_task_bytes must be between 64 MiB and 4 GiB")
 	}
 	if c.MaxRequests < 1 || c.MaxRequests > 100000 || c.MaxTraceBytes < 1 || c.MaxTraceBytes > 256<<20 || c.MaxHistory < 1 || c.MaxHistory > 10000 || c.MaxSubscribers < 1 || c.MaxSubscribers > 100 || c.DrainSeconds < 1 || c.DrainSeconds > 300 || c.RequestTimeoutSeconds < 1 || c.RequestTimeoutSeconds > 300 {
-		fatal("configuration limits invalid")
+		abort("configuration limits invalid")
 	}
 	if err = os.MkdirAll(c.DataDir, 0700); err != nil {
-		fatal("data directory unavailable")
+		abort("data directory unavailable")
 	}
 	lock, err := exclusiveLock(filepath.Join(c.DataDir, "manager.lock"))
 	if err != nil {
-		fatal("another manager owns this data directory")
+		abort("another manager owns this data directory")
 	}
 	defer lock.Close()
 	token, err := readSecret(c.ManagementTokenFile)
 	if err != nil {
-		fatal("management token unavailable or too short")
+		abort("management token unavailable or too short")
 	}
 	m, err := newManager(c, token)
 	if err != nil {
-		fatal("manager initialization failed: " + err.Error())
+		abort("manager initialization failed: " + err.Error())
+	}
+	m.desktop = desktop
+	m.shutdown = make(chan struct{})
+	if desktop != nil {
+		if e := desktop.publish(); e != nil {
+			_ = desktop.close(false)
+			abort("desktop runtime descriptor unavailable: " + e.Error())
+		}
 	}
 	server := &http.Server{Addr: c.Listen, Handler: m, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10}
 	// TLS termination is an installation responsibility; direct listeners stay loopback.
 	h, _, err := net.SplitHostPort(c.Listen)
 	if err != nil || net.ParseIP(h) == nil || !net.ParseIP(h).IsLoopback() {
-		fatal("manager listen must use a numeric loopback address; expose only through HTTPS ingress")
+		abort("manager listen must use a numeric loopback address; expose only through HTTPS ingress")
 	}
 	fmt.Fprintln(os.Stderr, "RouteCache acceptance manager "+version+" ready")
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(signals)
 	go func() {
-		<-signals
+		select {
+		case <-signals:
+		case <-m.shutdown:
+		}
 		m.mu.Lock()
 		m.stopping = true
 		for _, j := range m.jobs {
@@ -202,7 +245,7 @@ func main() {
 		deadline := time.Now().Add(time.Duration(shutdownSeconds) * time.Second)
 		for time.Now().Before(deadline) {
 			m.mu.Lock()
-			done := len(m.jobs) == 0 && !m.probeActive
+			done := len(m.jobs) == 0 && !m.probeActive && m.comparisonActive == ""
 			m.mu.Unlock()
 			if done {
 				m.stopOwnedLocalModels()
@@ -215,8 +258,13 @@ func main() {
 		_ = server.Shutdown(ctx)
 		_ = server.Close()
 	}()
-	if err = server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fatal("listener failed")
+	if desktop != nil {
+		err = server.Serve(desktop.listener)
+	} else {
+		err = server.ListenAndServe()
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		abort("listener failed")
 	}
 }
 

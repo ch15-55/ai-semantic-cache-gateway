@@ -31,6 +31,13 @@ public partial class App : Application
             Shutdown(result);
             return;
         }
+        int mockScenario = Array.IndexOf(e.Args, "--ci-mock-demo-scenario");
+        if (mockScenario >= 0)
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            int result = mockScenario + 1 < e.Args.Length ? await Services.MockDemoScenarioRunner.RunAsync(e.Args[mockScenario + 1]) : 2;
+            Shutdown(result); return;
+        }
         int scenario = Array.IndexOf(e.Args, "--ci-ui-scenario");
         if (scenario >= 0)
         {

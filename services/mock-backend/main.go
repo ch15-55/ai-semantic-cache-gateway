@@ -26,7 +26,9 @@ package main
 
 import (
 	"context"
+	cryptorand "crypto/rand"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
@@ -44,14 +46,16 @@ import (
 	"time"
 )
 
-var version = "0.2.0"
+var version = "0.3.0"
 
 // Engine 是 Mock 推理引擎的状态与配置。
 type Engine struct {
-	seed              int64
-	nodeID            string
-	diagnosticTimings bool
-	stageTimingHeader bool
+	seed                     int64
+	nodeID                   string
+	diagnosticTimings        bool
+	stageTimingHeader        bool
+	deterministicRequestSeed bool
+	unavailableRate          float64
 
 	// modelName 是 vllm:* 指标上 model_name 标签的取值。
 	//
@@ -241,6 +245,40 @@ func (e *Engine) randFloat() float64 {
 	f := e.rnd.Float64()
 	e.mu.Unlock()
 	return f
+}
+
+// Each purpose has its own request-keyed draw: a cache hit or skipped queue
+// cannot shift the output work selected for another prompt. The default path
+// retains the historical shared RNG and its exact draw order.
+func (e *Engine) requestRNG(messages []chatMessage, purpose string) *rand.Rand {
+	encoded, _ := json.Marshal(messages)
+	identity := strconv.FormatInt(e.seed, 10) + "\x00" + purpose + "\x00" + string(encoded)
+	digest := sha256.Sum256([]byte(identity))
+	return rand.New(rand.NewSource(int64(binary.LittleEndian.Uint64(digest[:8]))))
+}
+
+func (e *Engine) requestInt(messages []chatMessage, purpose string, min, max int) int {
+	if !e.deterministicRequestSeed {
+		return e.randInt(min, max)
+	}
+	if max <= min {
+		return min
+	}
+	return e.requestRNG(messages, purpose).Intn(max-min+1) + min
+}
+
+func (e *Engine) requestFloat(messages []chatMessage, purpose string) float64 {
+	if !e.deterministicRequestSeed {
+		return e.randFloat()
+	}
+	return e.requestRNG(messages, purpose).Float64()
+}
+
+func (e *Engine) requestRandomProfile() string {
+	if e.deterministicRequestSeed {
+		return "seed-messages-sha256-v1"
+	}
+	return "legacy-rng"
 }
 
 // ---- OpenAI 兼容的数据结构 ----
@@ -509,9 +547,21 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusBadRequest, "缺少 messages 字段")
 		return
 	}
+	requestID := r.Header.Get("X-Request-Id")
+	if e.deterministicRequestSeed {
+		if requestID == "" {
+			var identity [16]byte
+			if _, err := cryptorand.Read(identity[:]); err != nil {
+				writeJSONError(w, http.StatusInternalServerError, "mock request identity unavailable")
+				return
+			}
+			requestID = hex.EncodeToString(identity[:])
+		}
+		w.Header().Set("X-Request-Id", requestID)
+	}
 
 	stage := requestStageLog{
-		RequestID: r.Header.Get("X-Request-Id"), BackendID: e.nodeID,
+		RequestID: requestID, BackendID: e.nodeID,
 		Stream: req.Stream, Status: "in_progress", FirstContentElapsedMS: -1,
 		QueueThreshold: e.queueThreshold, QueueSlopeMS: float64(e.queueSlope.Microseconds()) / 1000,
 		MaxQueueDelayMS: float64(e.maxQueueDelay.Microseconds()) / 1000,
@@ -531,16 +581,22 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	// 500 表示"请求被处理了但出错了"，而 502/503/504 表示"后端此刻不可用"。
 	// 网关的跨节点重试**只对后者生效**（前者重放可能产生副作用），
 	// 因此验证重试必须能注入 503，验证熔断/错误率才用 500。
-	if e.errorRate > 0 && e.randFloat() < e.errorRate {
+	if e.errorRate > 0 && e.requestFloat(req.Messages, "error") < e.errorRate {
 		stage.Status = "injected_error"
 		e.failed.Add(1)
 		writeJSONError(w, e.errorStatus, "mock 随机故障（error-rate 注入）")
 		return
 	}
-	if e.overloadErr > 0 && e.randFloat() < e.overloadErr {
+	if e.overloadErr > 0 && e.requestFloat(req.Messages, "overload") < e.overloadErr {
 		stage.Status = "injected_overload"
 		e.failed.Add(1)
 		writeJSONError(w, http.StatusTooManyRequests, "mock 过载（overload 注入）")
+		return
+	}
+	if e.unavailableRate > 0 && e.requestFloat(req.Messages, "unavailable") < e.unavailableRate {
+		stage.Status = "injected_503"
+		e.failed.Add(1)
+		writeJSONError(w, http.StatusServiceUnavailable, "mock unavailable (unavailable-rate injection)")
 		return
 	}
 
@@ -576,7 +632,7 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 		extra := inflight - int64(e.queueThreshold)
 		queueDelay = time.Duration(extra) * e.queueSlope
 		// 加一点抖动，避免所有请求的延迟完全同步。
-		queueDelay += time.Duration(e.randInt(0, int(e.queueSlope)))
+		queueDelay += time.Duration(e.requestInt(req.Messages, "queue", 0, int(e.queueSlope)))
 		if queueDelay > e.maxQueueDelay {
 			queueDelay = e.maxQueueDelay
 		}
@@ -596,7 +652,7 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 		prefillDelay = time.Duration(float64(prefillDelay) * e.prefixHitFactor)
 	}
 
-	completionTokens := e.randInt(e.tokensMin, e.tokensMax)
+	completionTokens := e.requestInt(req.Messages, "tokens", e.tokensMin, e.tokensMax)
 	if req.MaxTokens != nil && *req.MaxTokens > 0 && *req.MaxTokens < completionTokens {
 		completionTokens = *req.MaxTokens
 	}
@@ -1021,13 +1077,15 @@ func (e *Engine) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	case "status":
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"node_id":    e.nodeID,
-			"version":    version,
-			"seed":       e.seed,
-			"model_name": e.metricsModelName(),
-			"rng_seed":   e.rngSeed,
-			"down":       e.down.Load(),
-			"inflight":   e.inflight.Load(),
+			"node_id":                       e.nodeID,
+			"version":                       version,
+			"seed":                          e.seed,
+			"model_name":                    e.metricsModelName(),
+			"rng_seed":                      e.rngSeed,
+			"deterministic_request_seed":    e.deterministicRequestSeed,
+			"deterministic_request_profile": e.requestRandomProfile(),
+			"down":                          e.down.Load(),
+			"inflight":                      e.inflight.Load(),
 			// 排队数与 decode 批次待产出 Token：与 /metrics 上的
 			// vllm:num_requests_waiting / vllm:num_decoding_tokens 同源，
 			// 便于把"网关采到的值"与"后端真实状态"直接对照。
@@ -1042,6 +1100,7 @@ func (e *Engine) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			"tpot_duration_ns":   e.tpot.Nanoseconds(),
 			"error_rate":         e.errorRate,
 			"overload_rate":      e.overloadErr,
+			"unavailable_rate":   e.unavailableRate,
 			"queue_threshold":    e.queueThreshold,
 			"queue_slope_ms":     e.queueSlope.Milliseconds(),
 			"max_queue_delay_ms": e.maxQueueDelay.Milliseconds(),
@@ -1144,31 +1203,34 @@ func (e *Engine) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		// 「40 req/s 就开始 503」的窄容量实例，另一部分来自宽容量实例，
 		// 画出的曲线自相矛盾（30 req/s 有失败、70 req/s 反而没有）。
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok":                           true,
-			"node_id":                      e.nodeID,
-			"model_name":                   e.metricsModelName(),
-			"base_latency_ms":              e.baseLatency.Milliseconds(),
-			"tpot_ms":                      e.tpot.Milliseconds(),
-			"tpot_duration_ns":             e.tpot.Nanoseconds(),
-			"error_rate":                   e.errorRate,
-			"overload_rate":                e.overloadErr,
-			"error_status":                 e.errorStatus,
-			"queue_threshold":              e.queueThreshold,
-			"queue_slope_ms":               e.queueSlope.Milliseconds(),
-			"max_queue_delay_ms":           e.maxQueueDelay.Milliseconds(),
-			"max_inflight":                 e.maxInflight,
-			"kv_pool_tokens":               e.kvPoolTokens,
-			"kv_tokens_per_req":            e.kvTokensPerRequest,
-			"tpot_batch_threshold":         e.tpotBatchThreshold,
-			"tpot_batch_slope":             e.tpotBatchSlope,
-			"tpot_max_multiple":            e.tpotMaxMultiple,
-			"tpot_batch_profile":           e.tpotBatchProfile,
-			"prefix_cache_capacity":        e.prefixCapacity,
-			"unencrypted_http2":            e.unencryptedHTTP2,
-			"http2_max_concurrent_streams": e.http2MaxStreams,
-			"prefix_cache_hit_factor":      e.prefixHitFactor,
-			"tokens_min":                   e.tokensMin,
-			"tokens_max":                   e.tokensMax,
+			"ok":                            true,
+			"node_id":                       e.nodeID,
+			"deterministic_request_seed":    e.deterministicRequestSeed,
+			"deterministic_request_profile": e.requestRandomProfile(),
+			"model_name":                    e.metricsModelName(),
+			"base_latency_ms":               e.baseLatency.Milliseconds(),
+			"tpot_ms":                       e.tpot.Milliseconds(),
+			"tpot_duration_ns":              e.tpot.Nanoseconds(),
+			"error_rate":                    e.errorRate,
+			"overload_rate":                 e.overloadErr,
+			"unavailable_rate":              e.unavailableRate,
+			"error_status":                  e.errorStatus,
+			"queue_threshold":               e.queueThreshold,
+			"queue_slope_ms":                e.queueSlope.Milliseconds(),
+			"max_queue_delay_ms":            e.maxQueueDelay.Milliseconds(),
+			"max_inflight":                  e.maxInflight,
+			"kv_pool_tokens":                e.kvPoolTokens,
+			"kv_tokens_per_req":             e.kvTokensPerRequest,
+			"tpot_batch_threshold":          e.tpotBatchThreshold,
+			"tpot_batch_slope":              e.tpotBatchSlope,
+			"tpot_max_multiple":             e.tpotMaxMultiple,
+			"tpot_batch_profile":            e.tpotBatchProfile,
+			"prefix_cache_capacity":         e.prefixCapacity,
+			"unencrypted_http2":             e.unencryptedHTTP2,
+			"http2_max_concurrent_streams":  e.http2MaxStreams,
+			"prefix_cache_hit_factor":       e.prefixHitFactor,
+			"tokens_min":                    e.tokensMin,
+			"tokens_max":                    e.tokensMax,
 		})
 	default:
 		writeJSONError(w, http.StatusNotFound, "未知的 admin 操作: "+action)
@@ -1185,10 +1247,11 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 
 func main() {
 	var (
-		seed        = flag.Int64("seed", 0, "explicit reproducible random seed; omitted retains the historical time-seeded behavior")
-		showVersion = flag.Bool("version", false, "print program version and exit")
-		addr        = flag.String("addr", "127.0.0.1:9001", "监听地址")
-		nodeID      = flag.String("node-id", "mock-1", "节点标识，会写入日志与指标标签")
+		seed                     = flag.Int64("seed", 0, "explicit reproducible random seed; omitted retains the historical time-seeded behavior")
+		deterministicRequestSeed = flag.Bool("deterministic-request-seed", false, "task-only request-keyed Mock work and injected errors; omitted retains historical shared RNG")
+		showVersion              = flag.Bool("version", false, "print program version and exit")
+		addr                     = flag.String("addr", "127.0.0.1:9001", "监听地址")
+		nodeID                   = flag.String("node-id", "mock-1", "节点标识，会写入日志与指标标签")
 		// model-name 决定 vllm:* 指标上 model_name 标签的值。
 		//
 		// 默认 "mock" 与历史标签值一致（不加参数就是原行为）。它的用途是
@@ -1207,6 +1270,7 @@ func main() {
 		rngSeed         = flag.Int64("rng-seed", 0, "PRNG seed; 0 uses startup time, positive values replay the same draw sequence")
 		errorRate       = flag.Float64("error-rate", 0, "返回 500 的概率（0~1）")
 		overloadRate    = flag.Float64("overload-rate", 0, "返回 429 的概率（0~1）")
+		unavailableRate = flag.Float64("unavailable-rate", 0, "task-only injected HTTP 503 probability; 0 preserves historical random draws")
 		queueThreshold  = flag.Int("queue-threshold", 16, "并发超过该值后开始出现排队延迟")
 		queueSlopeMs    = flag.Int("queue-slope-ms", 40, "每超出一个并发增加的排队延迟（毫秒）")
 		maxQueueDelayMs = flag.Int("max-queue-delay-ms", 1500, "排队延迟上限（毫秒）。真实引擎不会无界排队")
@@ -1254,6 +1318,7 @@ func main() {
 		log.Fatal(err)
 	}
 	e.modelName = *modelName
+	e.deterministicRequestSeed = *deterministicRequestSeed
 	if explicitBatchArgs["seed"] {
 		e.seed = *seed
 		e.rngSeed = *seed
@@ -1276,6 +1341,10 @@ func main() {
 	e.errorRate = *errorRate
 	e.errorStatus = *errorStatus
 	e.overloadErr = *overloadRate
+	if !(*unavailableRate >= 0 && *unavailableRate <= 1) || (*unavailableRate > 0 && *errorRate+*overloadRate+*unavailableRate > 1) {
+		log.Fatal("unavailable-rate must be in [0,1] and configured failure rates must sum to at most 1")
+	}
+	e.unavailableRate = *unavailableRate
 	e.queueThreshold = *queueThreshold
 	e.queueSlope = time.Duration(*queueSlopeMs) * time.Millisecond
 	e.maxQueueDelay = time.Duration(*maxQueueDelayMs) * time.Millisecond

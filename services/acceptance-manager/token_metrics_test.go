@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"math"
+	"os"
 	"testing"
 	"time"
 )
@@ -75,34 +76,67 @@ func TestQualifiedTPOTQuantilesAndObservedCacheLayers(t *testing.T) {
 }
 
 func TestManagerConcurrency300UsesNegotiatedCapWithoutChangingBackend(t *testing.T) {
-	m := testManager(t)
-	q := taskRequest()
-	q.Concurrency = 300
-	if w := call(t, m, "POST", "/tasks", "legacy-cap-300", q); w.Code != 400 {
-		t.Fatal("old 200-cap installation admitted 300")
-	}
-	m.c.MaxConcurrency = 300
-	w := call(t, m, "POST", "/tasks", "new-cap-300", q)
-	if w.Code != 201 {
-		t.Fatalf("dedicated 300 cap rejected: %s", w.Body.String())
-	}
-	var task Task
-	_ = json.Unmarshal(w.Body.Bytes(), &task)
-	if task.Concurrency != 300 || m.c.MaxConcurrency != 300 || q.Mock.MaxInflight != 200 {
-		t.Fatal("configured concurrency changed backend capacity")
-	}
-	q.Concurrency = 301
-	if w := call(t, m, "POST", "/tasks", "over-cap-301", q); w.Code != 400 {
-		t.Fatal("301 exceeded capability without rejection")
-	}
-	health := call(t, m, "GET", "/health", "", nil)
-	var h struct {
-		Max int `json:"max_concurrency"`
-	}
-	_ = json.Unmarshal(health.Body.Bytes(), &h)
-	if h.Max != 300 {
-		t.Fatal("capability not advertised")
-	}
+	t.Run("mock_cap_remains_200", func(t *testing.T) {
+		m := testManager(t)
+		m.c.MaxConcurrency = 300
+		q := taskRequest()
+		for _, n := range []int{201, 300, 301} {
+			q.Concurrency = n
+			if w := call(t, m, "POST", "/tasks", "mock-over-cap-"+string(rune('a'+n%26)), q); w.Code != 400 {
+				t.Fatalf("Mock concurrency %d was not rejected: %d %s", n, w.Code, w.Body.String())
+			}
+		}
+		entries, e := os.ReadDir(m.taskPath("", ""))
+		if e != nil || len(entries) != 0 || len(m.tasks) != 0 || len(m.keys) != 0 || len(m.jobs) != 0 {
+			t.Fatal("rejected Mock request created artifacts or reserved a task")
+		}
+		q.Concurrency = 200
+		w := call(t, m, "POST", "/tasks", "mock-at-cap-200", q)
+		if w.Code != 201 {
+			t.Fatalf("Mock 200 rejected: %s", w.Body.String())
+		}
+		var task Task
+		if json.Unmarshal(w.Body.Bytes(), &task) != nil || task.Concurrency != 200 || task.Mock == nil || task.Mock.MaxInflight != 200 || m.c.MaxConcurrency != 300 {
+			t.Fatal("Mock limit silently changed requested concurrency or backend capacity")
+		}
+		var h struct {
+			Max     int `json:"max_concurrency"`
+			MockMax int `json:"mock_max_concurrency"`
+		}
+		health := call(t, m, "GET", "/health", "", nil)
+		if json.Unmarshal(health.Body.Bytes(), &h) != nil || h.Max != 300 || h.MockMax != 200 {
+			t.Fatalf("mode capabilities incorrect: %s", health.Body.String())
+		}
+	})
+	t.Run("real_uses_negotiated_cap", func(t *testing.T) {
+		m := testManager(t)
+		m.resource.Mode = "hybrid"
+		m.models["test-real"] = modelConnection{ModelID: "test-real", Mode: "real", Status: "ready"}
+		q := taskRequest()
+		q.Mode = "real"
+		q.Model = "test-real"
+		q.Mock = nil
+		q.Concurrency = 300
+		if w := call(t, m, "POST", "/tasks", "real-default-over-cap", q); w.Code != 400 {
+			t.Fatal("default 200-cap real installation admitted 300")
+		}
+		if len(m.tasks) != 0 || len(m.keys) != 0 {
+			t.Fatal("rejected real request created a task")
+		}
+		m.c.MaxConcurrency = 300
+		w := call(t, m, "POST", "/tasks", "real-negotiated-300", q)
+		if w.Code != 201 {
+			t.Fatalf("registered real 300 capability rejected: %s", w.Body.String())
+		}
+		var task Task
+		if json.Unmarshal(w.Body.Bytes(), &task) != nil || task.Concurrency != 300 || task.Mode != "real" || task.Mock != nil {
+			t.Fatal("real negotiated concurrency was reduced or changed to Mock")
+		}
+		q.Concurrency = 301
+		if w := call(t, m, "POST", "/tasks", "real-over-cap-301", q); w.Code != 400 {
+			t.Fatal("real 301 exceeded negotiated cap")
+		}
+	})
 }
 
 func TestHybridResourceAllowsOnlyDedicatedRegisteredModes(t *testing.T) {

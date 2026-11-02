@@ -108,7 +108,7 @@ func (m *Manager) probeLease() (*os.File, error) {
 	if !m.resourceAllows("real") || m.blocked || m.stopping {
 		return nil, errors.New("真实接入探测仅在独立资源安装启用")
 	}
-	if len(m.jobs) > 0 || m.probeActive {
+	if len(m.jobs) > 0 || m.probeActive || m.comparisonActive != "" {
 		return nil, errors.New("资源忙碌；接入探测也禁止并发")
 	}
 	f, e := exclusiveLock(m.resource.LeasePath)

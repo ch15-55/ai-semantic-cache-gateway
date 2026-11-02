@@ -20,22 +20,23 @@ import (
 )
 
 type Task struct {
-	ID                      string      `json:"id"`
-	State                   string      `json:"state"`
-	Mode                    string      `json:"mode"`
-	Kind                    string      `json:"kind"`
-	Model                   string      `json:"model"`
-	Concurrency             int         `json:"concurrency"`
-	Duration                int         `json:"duration_seconds"`
-	Created                 time.Time   `json:"created_at"`
-	Updated                 time.Time   `json:"updated_at"`
-	Message                 string      `json:"message"`
-	ReportAvailable         bool        `json:"report_available"`
-	Idempotency             string      `json:"-"`
-	BodyHash                string      `json:"-"`
-	Mock                    *MockConfig `json:"mock_config,omitempty"`
-	ReplayID                string      `json:"replay_id,omitempty"`
-	TokenObservationProfile string      `json:"token_observation_profile"`
+	ID                      string          `json:"id"`
+	State                   string          `json:"state"`
+	Mode                    string          `json:"mode"`
+	Kind                    string          `json:"kind"`
+	Model                   string          `json:"model"`
+	Concurrency             int             `json:"concurrency"`
+	Duration                int             `json:"duration_seconds"`
+	Created                 time.Time       `json:"created_at"`
+	Updated                 time.Time       `json:"updated_at"`
+	Message                 string          `json:"message"`
+	ReportAvailable         bool            `json:"report_available"`
+	Idempotency             string          `json:"-"`
+	BodyHash                string          `json:"-"`
+	Mock                    *MockConfig     `json:"mock_config,omitempty"`
+	MockDemo                *MockDemoConfig `json:"mock_demo,omitempty"`
+	ReplayID                string          `json:"replay_id,omitempty"`
+	TokenObservationProfile string          `json:"token_observation_profile"`
 }
 type storedTask struct {
 	Task Task   `json:"task"`
@@ -43,15 +44,16 @@ type storedTask struct {
 	Hash string `json:"body_hash"`
 }
 type TaskRequest struct {
-	Mode         string      `json:"mode"`
-	Kind         string      `json:"kind"`
-	Model        string      `json:"model"`
-	Concurrency  int         `json:"concurrency"`
-	Duration     int         `json:"duration_seconds"`
-	Inputs       []string    `json:"inputs"`
-	ReplayID     string      `json:"replay_id,omitempty"`
-	Mock         *MockConfig `json:"mock_config,omitempty"`
-	SystemPrompt string      `json:"system_prompt,omitempty"`
+	Mode         string          `json:"mode"`
+	Kind         string          `json:"kind"`
+	Model        string          `json:"model"`
+	Concurrency  int             `json:"concurrency"`
+	Duration     int             `json:"duration_seconds"`
+	Inputs       []string        `json:"inputs"`
+	ReplayID     string          `json:"replay_id,omitempty"`
+	Mock         *MockConfig     `json:"mock_config,omitempty"`
+	SystemPrompt string          `json:"system_prompt,omitempty"`
+	MockDemo     *MockDemoConfig `json:"mock_demo,omitempty"`
 }
 type apiError struct {
 	Code    string `json:"code"`
@@ -76,6 +78,10 @@ type Manager struct {
 	credentials                 map[string]discoveryCredential
 	localModels                 *localModelManager
 	standard                    *standardManager
+	comparisons                 map[string]*MockComparison
+	comparisonActive            string
+	desktop                     *desktopRuntime
+	shutdown                    chan struct{}
 }
 
 func newManager(c Config, token string) (*Manager, error) {
@@ -191,6 +197,9 @@ func newManager(c Config, token string) (*Manager, error) {
 		return nil, e
 	}
 	if e := m.initStandard(); e != nil {
+		return nil, e
+	}
+	if e := m.initComparisons(); e != nil {
 		return nil, e
 	}
 	return m, nil
@@ -324,6 +333,10 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		m.handleStandard(w, r)
 		return
 	}
+	if strings.HasPrefix(p, "/mock-demo/") {
+		m.handleMockDemo(w, r, strings.TrimPrefix(p, "/mock-demo/"))
+		return
+	}
 	switch {
 	case p == "/health" && r.Method == "GET":
 		m.health(w)
@@ -345,6 +358,9 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func validateRequest(q TaskRequest) *apiError {
+	if q.MockDemo != nil && (q.Mode != "mock" || q.Kind != "custom") {
+		return &apiError{Code: "invalid_input", Message: "Mock 演示仅允许 mock/custom", Field: "mock_demo"}
+	}
 	if q.Mode != "real" && q.Mode != "mock" && q.Mode != "replay" {
 		return &apiError{Code: "invalid_input", Message: "运行模式无效", Field: "mode"}
 	}
@@ -394,6 +410,12 @@ func (m *Manager) createTask(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &q) {
 		return
 	}
+	var normalizeError *apiError
+	q, _, normalizeError = m.normalizeMockDemo(q)
+	if normalizeError != nil {
+		reply(w, 400, normalizeError)
+		return
+	}
 	if e := validateRequest(q); e != nil {
 		reply(w, 400, e)
 		return
@@ -417,6 +439,12 @@ func (m *Manager) createTask(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, *t)
 		return
 	}
+	if cid, ok := r.Context().Value(comparisonContextKey{}).(string); ok {
+		if comparison := m.comparisons[cid]; comparison == nil || comparison.StopRequested || m.comparisonActive != cid {
+			fail(w, 409, "comparison_stopped", "对照已停止，不启动后续arm")
+			return
+		}
+	}
 	if e := m.validateCreateBudget(q); e != nil {
 		reply(w, 400, e)
 		return
@@ -437,7 +465,7 @@ func (m *Manager) createTask(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "resource_not_dedicated", "仅允许独立安装并登记的同模式资源；共享真实启动关闭")
 		return
 	}
-	if len(m.jobs) > 0 || m.probeActive {
+	if len(m.jobs) > 0 || m.probeActive || (m.comparisonActive != "" && r.Context().Value(comparisonContextKey{}) != m.comparisonActive) {
 		fail(w, 409, "resource_busy", "独立资源已有任务或接入探测")
 		return
 	}
@@ -459,14 +487,14 @@ func (m *Manager) createTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := time.Now().UTC()
-	t := &Task{ID: id, State: "queued", Mode: q.Mode, Kind: q.Kind, Model: q.Model, Concurrency: q.Concurrency, Duration: q.Duration, Created: now, Updated: now, Message: "等待启动", Idempotency: key, BodyHash: hashText, Mock: q.Mock, ReplayID: q.ReplayID}
+	t := &Task{ID: id, State: "queued", Mode: q.Mode, Kind: q.Kind, Model: q.Model, Concurrency: q.Concurrency, Duration: q.Duration, Created: now, Updated: now, Message: "等待启动", Idempotency: key, BodyHash: hashText, Mock: q.Mock, MockDemo: q.MockDemo, ReplayID: q.ReplayID}
 	t.TokenObservationProfile = tokenObservationProfileOff
 	if q.Mode == "real" {
 		t.TokenObservationProfile = normalizedTokenProfile(m.models[q.Model].TokenObservationProfile)
 	}
 	j, e := m.prepare(t, q)
 	if e != nil {
-		for _, name := range []string{"trace.jsonl", "plan.json"} {
+		for _, name := range []string{"trace.jsonl", "plan.json", "mock-demo-plan.json"} {
 			_ = os.Remove(m.taskPath(id, name))
 		}
 		_ = os.Remove(dir)
@@ -548,8 +576,8 @@ func (m *Manager) health(w http.ResponseWriter) {
 	}
 	_, trustErr := m.standardTrust(time.Now().UTC())
 	_, runnerErr := m.standardRunner()
-	standardReady := ready && trustErr == nil && runnerErr == nil && len(m.jobs) == 0 && !m.probeActive
-	reply(w, 200, map[string]any{"version": version, "status": "ok", "server_mode": m.c.ServerMode, "real_start_enabled": ready && m.resourceAllows("real"), "model_connection_enabled": ready && m.resourceAllows("real"), "standard_start_enabled": standardReady, "mock_available": ready && m.resourceAllows("mock"), "replay_available": replay, "resource_busy": len(m.jobs) > 0 || m.probeActive, "reconciliation_required": m.blocked, "max_concurrency": m.maxConcurrency(), "max_requests": m.c.MaxRequests, "max_trace_bytes": m.c.MaxTraceBytes, "max_task_bytes": m.c.MaxTaskBytes, "message": "最多请求预算或最长时长先到者停止发送并排空；标准必须单独通过签名、冻结协议 runner 与资源准入"})
+	standardReady := ready && trustErr == nil && runnerErr == nil && len(m.jobs) == 0 && !m.probeActive && m.comparisonActive == ""
+	reply(w, 200, map[string]any{"version": version, "status": "ok", "server_mode": m.c.ServerMode, "real_start_enabled": ready && m.resourceAllows("real"), "model_connection_enabled": ready && m.resourceAllows("real"), "standard_start_enabled": standardReady, "mock_available": ready && m.resourceAllows("mock"), "replay_available": replay, "resource_busy": len(m.jobs) > 0 || m.probeActive || m.comparisonActive != "", "resource_id": m.resourceID(), "mock_max_concurrency": m.mockConcurrency(), "reconciliation_required": m.blocked, "max_concurrency": m.maxConcurrency(), "max_requests": m.c.MaxRequests, "max_trace_bytes": m.c.MaxTraceBytes, "max_task_bytes": m.c.MaxTaskBytes, "message": "最多请求预算或最长时长先到者停止发送并排空；标准必须单独通过签名、冻结协议 runner 与资源准入"})
 }
 
 func (m *Manager) taskRoute(w http.ResponseWriter, r *http.Request, path string) {

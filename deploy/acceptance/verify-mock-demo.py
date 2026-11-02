@@ -1,0 +1,249 @@
+#!/usr/bin/env python3
+"""Run the installed v0.3.0 runtime serially on an isolated validation host."""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from task_evidence import collect_task_evidence, sanitize
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--bundle', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--isolated-build-host', action='store_true')
+    args = parser.parse_args()
+    if not args.isolated_build_host or not args.bundle.is_absolute() or not args.output.is_absolute():
+        parser.error('Explicit isolated validation host and absolute bundle/output paths required')
+    bundle, output = args.bundle.resolve(strict=True), args.output.resolve()
+    if output.exists() or output.is_relative_to(bundle):
+        parser.error('Use a fresh output directory outside the installed bundle')
+    evidence, private = output/'evidence', output/'private'
+    evidence.mkdir(parents=True); private.mkdir(mode=0o700)
+    manifest = json.loads((bundle/'local-demo/runtime-manifest.json').read_text())
+    assert manifest['schema'] == 'routecache_local_demo_runtime_v1' and manifest['version'] == '0.3.0'
+    for entry in manifest['files'] + [manifest['gateway_config']]:
+        path = (bundle/entry['path']).resolve(strict=True)
+        assert path.is_relative_to(bundle) and path.stat().st_size == entry['bytes']
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == entry['sha256']
+    assert {item['role'] for item in manifest['files']} == {'manager','gateway','mock','loadgen'}
+    state = private/'runtime-state'
+    manager = next(bundle/item['path'] for item in manifest['files'] if item['role'] == 'manager')
+    checks, task_ids, comparison_ids, secrets = [], [], [], []
+    process = None; failure = None; cleanup = False; base = None; token = None
+
+    def save(name, value):
+        (evidence/(name+'.json')).write_text(json.dumps(sanitize(value, secrets), ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+
+    def request(method, path, body=None, key=None, expected=200, authenticated=True):
+        headers = {'Content-Type':'application/json'}
+        if authenticated: headers['Authorization'] = 'Bearer '+token
+        if key: headers['Idempotency-Key'] = key
+        data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
+        req = urllib.request.Request(base+path, data=data, method=method, headers=headers)
+        try:
+            response = urllib.request.urlopen(req, timeout=20)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            status, raw = response.code, response.read(8*1024*1024+1)
+        assert len(raw) <= 8*1024*1024, 'API response exceeds bounded evidence budget'
+        assert status in (expected if isinstance(expected, tuple) else (expected,)), (method,path,status)
+        return json.loads(raw) if raw else {}
+
+    def wait(path, terminal, timeout=150):
+        deadline = time.monotonic()+timeout
+        while time.monotonic() < deadline:
+            value = request('GET',path)
+            if value['state'] in terminal: return value
+            time.sleep(.25)
+        raise AssertionError('Owned runtime did not reach terminal state: '+path)
+
+    def observe_task(identity, scenario):
+        if identity not in task_ids: task_ids.append(identity)
+        task = request('GET','/tasks/'+identity)
+        snapshot = request('GET','/tasks/'+identity+'/snapshot')
+        report = request('GET','/tasks/'+identity+'/report')
+        save(identity+'-task',task); save(identity+'-snapshot',snapshot); save(identity+'-report',report)
+        assert task['state'] == 'finalized' and report['accounting_sealed']
+        assert not report['formal_acceptance'] and not report.get('diagnostic_report',False)
+        counts = snapshot['cumulative']
+        assert not snapshot['provisional'] and counts['http_inflight'] == 0 and counts['unfinished'] == 0
+        rendered = json.dumps(report,ensure_ascii=False)
+        assert all(secret not in rendered for secret in secrets if secret)
+        assert 'ci-mock-private-input' not in rendered
+        details = []
+        for index in range(1,int(counts['planned'])+1):
+            detail = request('GET',f'/tasks/{identity}/requests/{index}')
+            details.append(detail)
+        save(identity+'-requests',details)
+        stages = [stage for item in details for stage in item.get('mock_stages') or []]
+        if scenario == 'backpressure':
+            assert any(stage['status'] == 'capacity_rejected' for stage in stages), 'Missing actual Mock capacity rejection'
+            assert any(stage.get('queue_rule_ms',0)>0 and stage.get('queue_wall_ms',0)>0 for stage in stages), 'Missing actual Mock queue wait'
+        return counts, stages
+
+    try:
+        stdout = (private/'manager.stdout.log').open('wb')
+        stderr = (private/'manager.stderr.log').open('wb')
+        process = subprocess.Popen([str(manager),'-desktop-mock','-desktop-state',str(state),'-desktop-bundle',str(bundle)],
+                                   stdout=stdout,stderr=stderr,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        deadline = time.monotonic()+45
+        descriptor = None
+        while time.monotonic() < deadline:
+            assert process.poll() is None, 'Installed manager exited during bootstrap'
+            try:
+                descriptor = json.loads((state/'runtime.json').read_text())
+                if descriptor.get('state') == 'ready': break
+            except (FileNotFoundError,ValueError): pass
+            time.sleep(.2)
+        assert descriptor and descriptor['state'] == 'ready'
+        assert descriptor['manager_pid'] == process.pid and descriptor['version'] == '0.3.0'
+        token = Path(descriptor['management_token_file']).read_text().strip()
+        config = json.loads((state/'manager.json').read_text())
+        secrets = [Path(config[key]).read_text().strip() for key in ('management_token_file','gateway_key_file','gateway_admin_key_file')]
+        base = descriptor['manager_url']+'/api/v1'
+        request('GET','/health',expected=401,authenticated=False)
+        health = request('GET','/health'); cap = request('GET','/mock-demo/capabilities')
+        assert cap['available'] and cap['runtime_owned'] and not health['standard_start_enabled']
+        checks.append('installed_runtime_private_bootstrap_authentication_and_capability')
+        save('runtime-identity',{'source_commit':manifest['source_commit'],'manifest':manifest,
+             'manager_pid':process.pid,'gateway_pid':descriptor['gateway_pid'],'health':health,'capabilities':cap})
+        base_request = {'mode':'mock','kind':'custom','model':cap['model_id'],'concurrency':2,'duration_seconds':8,
+            'inputs':['ci-mock-private-input-a','ci-mock-private-input-b'],
+            'mock_config':{'preset':'轻量正常服务','seed':20261102,'prefill_ms':80,'decode_ms':2,
+                'tokens_min':20,'tokens_max':24,'batch_threshold':0,'batch_slope':0,'batch_max':1,
+                'queue_threshold':16,'queue_slope_ms':80,'queue_cap_ms':1000,'prefix_cache_capacity':0,
+                'prefix_hit_factor':.25,'max_inflight':200,'error_rate':0,'overload_rate':0,'unavailable_rate':0},
+            'mock_demo':{'scenario':'normal','path':'direct','max_requests':16,'repeat_ratio':0}}
+        for field, value in (('concurrency',0),('concurrency',int(cap['max_concurrency'])+1),('duration_seconds',0),('inputs',[])):
+            request('POST','/mock-demo/preview',{**base_request,field:value},expected=400)
+        request('POST','/mock-demo/preview',{**base_request,'mock_demo':{**base_request['mock_demo'],'max_requests':int(cap['max_requests'])+1}},expected=400)
+        request('POST','/mock-demo/preview',{**base_request,'mock_config':{**base_request['mock_config'],'unavailable_rate':1.01}},expected=400)
+        checks.append('limits_reject_before_process_or_task_creation')
+        for scenario in ('normal','cache','backpressure','failure'):
+            population = 64 if scenario == 'failure' else 16
+            body = {**base_request,'mock_config':dict(base_request['mock_config']),
+                    'mock_demo':{**base_request['mock_demo'],'scenario':scenario,'max_requests':population,'repeat_ratio':.5 if scenario=='cache' else 0}}
+            if scenario == 'backpressure':
+                body['concurrency']=8
+                body['mock_config'].update(max_inflight=2,queue_threshold=1,queue_slope_ms=200,prefill_ms=150)
+            if scenario == 'failure':
+                body['duration_seconds']=30
+                body['mock_config'].update(error_rate=.2,overload_rate=.3,unavailable_rate=.3)
+            preview = request('POST','/mock-demo/preview',body)
+            plan = preview['plan']
+            assert plan['planned'] == population and plan['new_requests']+plan['repeat_requests'] == population
+            assert len(plan['entries']) == population and len({item['index'] for item in plan['entries']}) == population
+            save(scenario+'-preview',preview)
+            normalized = preview['normalized_request']
+            comparison = request('POST','/mock-demo/comparisons',normalized,'ci-demo-'+scenario,expected=(200,201))
+            identity = comparison['id']; comparison_ids.append(identity)
+            repeated = request('POST','/mock-demo/comparisons',normalized,'ci-demo-'+scenario,expected=(200,201))
+            assert repeated['id'] == identity
+            comparison = wait('/mock-demo/comparisons/'+identity,('finalized','failed','stopped','interrupted'))
+            save(scenario+'-comparison',comparison)
+            assert comparison['state'] == 'finalized' and not comparison['formal_acceptance']
+            assert comparison['plan_sha256'] == plan['plan_sha256']
+            arms = [observe_task(comparison[key],scenario) for key in ('direct_task_id','gateway_task_id')]
+            assert all(arm[0]['planned'] == population for arm in arms)
+            if scenario in ('normal','cache'):
+                assert comparison['comparable'], comparison.get('reasons')
+                assert all(arm[0]['failed'] == 0 and arm[0]['succeeded'] == population for arm in arms)
+            elif not comparison['comparable']:
+                assert comparison['reasons'] and all(value is None for value in comparison['improvement_percent'].values())
+            if scenario == 'failure':
+                for counts, stages in arms:
+                    assert counts['http_429'] > 0 and counts['http_503'] > 0 and counts['failed'] > 0
+                    assert any(stage['status']=='injected_503' for stage in stages), 'Controlled 503 was not observed'
+            checks.append(scenario+'_direct_gateway_serial_complete_denominators')
+        long_request = {**base_request,'duration_seconds':30,'mock_demo':{**base_request['mock_demo'],'max_requests':64}}
+        comparison = request('POST','/mock-demo/comparisons',long_request,'ci-demo-stop',expected=(200,201))
+        comparison_ids.append(comparison['id'])
+        deadline=time.monotonic()+15
+        while time.monotonic()<deadline:
+            comparison=request('GET','/mock-demo/comparisons/'+comparison['id'])
+            if comparison.get('direct_task_id'):break
+            time.sleep(.2)
+        assert comparison.get('direct_task_id'), 'No task started for stop/drain verification'
+        time.sleep(.3)
+        request('POST','/mock-demo/comparisons/'+comparison['id']+'/stop',{})
+        request('POST','/mock-demo/comparisons/'+comparison['id']+'/stop',{})
+        stopped=wait('/mock-demo/comparisons/'+comparison['id'],('stopped','failed','interrupted'))
+        save('stop-comparison',stopped)
+        assert stopped['state']=='stopped' and not stopped.get('gateway_task_id') and not stopped['comparable']
+        observe_task(stopped['direct_task_id'],'stop')
+        checks.append('idempotent_stop_drain_preserves_unsent_and_never_launches_second_arm')
+        history=request('GET','/tasks?limit=50')
+        assert set(task_ids).issubset({item['id'] for item in history['items']})
+        save('history',history)
+        checks.append('history_and_sanitized_report_export')
+        request('POST','/mock-demo/runtime/shutdown',{},expected=202)
+        process.wait(timeout=30)
+        assert process.returncode == 0 and not (state/'runtime.json').exists()
+        previous_pid=process.pid
+        process=subprocess.Popen([str(manager),'-desktop-mock','-desktop-state',str(state),'-desktop-bundle',str(bundle)],
+                                 stdout=stdout,stderr=stderr,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        deadline=time.monotonic()+45
+        descriptor=None
+        while time.monotonic()<deadline:
+            assert process.poll() is None, 'Installed runtime restart failed'
+            try:
+                descriptor=json.loads((state/'runtime.json').read_text())
+                if descriptor.get('state')=='ready' and descriptor.get('manager_pid')==process.pid:break
+            except (FileNotFoundError,ValueError):pass
+            time.sleep(.2)
+        assert descriptor and descriptor['manager_pid']==process.pid and descriptor['state']=='ready'
+        token=Path(descriptor['management_token_file']).read_text().strip()
+        config=json.loads((state/'manager.json').read_text())
+        secrets.extend(Path(config[key]).read_text().strip() for key in ('management_token_file','gateway_key_file','gateway_admin_key_file'))
+        base=descriptor['manager_url']+'/api/v1'
+        restarted_history=request('GET','/tasks?limit=50')
+        assert set(task_ids).issubset({item['id'] for item in restarted_history['items']})
+        persisted=request('GET','/mock-demo/comparisons')
+        assert set(comparison_ids).issubset({item['id'] for item in persisted['items']})
+        save('restarted-history',{'previous_manager_pid':previous_pid,'manager_pid':process.pid,
+                                  'tasks':restarted_history,'comparisons':persisted})
+        checks.append('actual_manager_process_restart_preserves_task_and_comparison_history')
+    except Exception as error:
+        failure={'type':type(error).__name__,'message':str(error)[:1000]}
+    finally:
+        if base and token:
+            for identity in comparison_ids:
+                try: request('POST','/mock-demo/comparisons/'+identity+'/stop',{})
+                except Exception: pass
+            for identity in task_ids:
+                try: request('POST','/tasks/'+identity+'/stop',{})
+                except Exception: pass
+            try:
+                deadline=time.monotonic()+125
+                while time.monotonic()<deadline:
+                    health=request('GET','/health')
+                    if not health['resource_busy'] and not health['reconciliation_required']:break
+                    time.sleep(.5)
+                collect_task_evidence(state/'manager.json',state/'resource.json',evidence/'task-diagnostics',task_ids)
+                request('POST','/mock-demo/runtime/shutdown',{},expected=202)
+                process.wait(timeout=30)
+                cleanup=process.returncode == 0 and not (state/'runtime.json').exists()
+            except Exception as error:
+                save('cleanup-error',{'type':type(error).__name__,'message':str(error)[:500]})
+        save('mock-demo-http-receipt',{'schema':'routecache_mock_demo_http_receipt_v1','version':'0.3.0',
+             'source_commit':manifest['source_commit'],'success':failure is None and cleanup,
+             'checks_passed':checks,'failure':failure,'cleanup_audited_idle':cleanup,
+             'task_ids':task_ids,'comparison_ids':comparison_ids,'formal_acceptance':False,
+             'performance_target_verdict':'not_assessed','real_model_gpu_tokenizer':'not_used'})
+        for name in ('stdout','stderr'):
+            path=private/('manager.'+name+'.log')
+            if path.exists():
+                (evidence/path.name).write_text(sanitize(path.read_text(errors='replace'),secrets),encoding='utf-8')
+    if failure or not cleanup:
+        raise SystemExit('Installed Mock demo validation failed; inspect retained actual receipts')
+
+
+if __name__ == '__main__':
+    main()

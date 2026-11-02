@@ -18,6 +18,7 @@ public sealed class HealthInfo
     public string Version { get; set; } = "";
     public string Status { get; set; } = "";
     public string ServerMode { get; set; } = "";
+    public string ResourceId { get; set; } = "";
     public bool RealStartEnabled { get; set; }
     public bool ModelConnectionEnabled { get; set; }
     public bool StandardStartEnabled { get; set; }
@@ -62,6 +63,7 @@ public sealed class CreateTaskRequest
     public string SystemPrompt { get; set; } = "";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ReplayId { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MockConfig? MockConfig { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public MockDemoOptions? MockDemo { get; set; }
 }
 
 public sealed class TaskInfo
@@ -201,6 +203,7 @@ public sealed class MockConfig
     public int MaxInflight { get; set; } = 200;
     public double ErrorRate { get; set; }
     public double OverloadRate { get; set; }
+    public double UnavailableRate { get; set; }
 }
 
 public sealed class RequestSample

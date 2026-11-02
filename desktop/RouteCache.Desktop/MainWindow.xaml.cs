@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         int server = Array.IndexOf(arguments, "--server");
         if (server >= 0 && server + 1 < arguments.Length) viewModel.ServerUrl = arguments[server + 1];
         Closed += (_, _) => viewModel.Dispose();
+        Loaded += async (_, _) => await RunUiAsync(viewModel.RestoreLocalMockAsync);
     }
     internal void CloseForCiScenario()
     {
@@ -44,6 +45,11 @@ public partial class MainWindow : Window
     {
         var dialog = new OpenFileDialog { Filter = "UTF-8 请求集 (*.txt;*.jsonl)|*.txt;*.jsonl", Multiselect = false, Title = "导入请求内容" };
         if (dialog.ShowDialog(this) == true) await RunUiAsync(() => viewModel.ImportAsync(dialog.FileName));
+    }
+    private async void ImportMockDemo_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "UTF-8 请求集 (*.txt;*.jsonl)|*.txt;*.jsonl", Multiselect = false, Title = "导入 Mock 演示输入模板" };
+        if (dialog.ShowDialog(this) == true) await RunUiAsync(() => viewModel.MockDemo.ImportAsync(dialog.FileName));
     }
     private async void ImportStandard_Click(object sender, RoutedEventArgs e)
     {

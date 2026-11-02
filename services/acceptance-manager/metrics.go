@@ -38,6 +38,7 @@ type MetricSet struct {
 	TTFT                   Quantiles      `json:"ttft"`
 	Generation             Quantiles      `json:"generation"`
 	TPOT                   Quantiles      `json:"tpot"`
+	MockQueue              Quantiles      `json:"mock_queue"`
 	MockDecode             Quantiles      `json:"mock_decode"`
 	TPOTUnavailableReasons map[string]int `json:"tpot_unavailable_reasons"`
 	CacheHitsByLayer       map[string]int `json:"cache_hits_by_layer"`
@@ -59,21 +60,22 @@ type Point struct {
 	Errors        int      `json:"errors"`
 }
 type Snapshot struct {
-	TaskID                  string    `json:"task_id"`
-	Sequence                uint64    `json:"sequence"`
-	At                      time.Time `json:"at"`
-	Mode                    string    `json:"mode"`
-	State                   string    `json:"state"`
-	Provisional             bool      `json:"provisional"`
-	Elapsed                 float64   `json:"elapsed_seconds"`
-	Concurrency             int       `json:"configured_concurrency"`
-	TokenObservationProfile string    `json:"token_observation_profile"`
-	PlannedRepeatRatio      *float64  `json:"planned_repeat_ratio"`
-	ActualCacheHitRatio     *float64  `json:"actual_cache_hit_ratio"`
-	Cumulative              MetricSet `json:"cumulative"`
-	Rolling                 MetricSet `json:"rolling_60s"`
-	Point                   Point     `json:"point"`
-	Message                 string    `json:"message"`
+	TaskID                  string               `json:"task_id"`
+	Sequence                uint64               `json:"sequence"`
+	At                      time.Time            `json:"at"`
+	Mode                    string               `json:"mode"`
+	State                   string               `json:"state"`
+	Provisional             bool                 `json:"provisional"`
+	Elapsed                 float64              `json:"elapsed_seconds"`
+	Concurrency             int                  `json:"configured_concurrency"`
+	TokenObservationProfile string               `json:"token_observation_profile"`
+	PlannedRepeatRatio      *float64             `json:"planned_repeat_ratio"`
+	ActualCacheHitRatio     *float64             `json:"actual_cache_hit_ratio"`
+	Cumulative              MetricSet            `json:"cumulative"`
+	Rolling                 MetricSet            `json:"rolling_60s"`
+	Point                   Point                `json:"point"`
+	MockQueueObservation    MockQueueObservation `json:"mock_queue_observation"`
+	Message                 string               `json:"message"`
 }
 
 type liveSample struct {
@@ -98,6 +100,7 @@ type liveSample struct {
 	TTFT                  *float64          `json:"ttft_ms"`
 	Generation            *float64          `json:"generation_ms"`
 	TPOT                  *float64          `json:"tpot_ms"`
+	MockQueueMS           *float64          `json:"mock_queue_ms"`
 	MockDecode            *float64          `json:"decode_tpot_ms"`
 	OutputUnits           int               `json:"output_units"`
 	UsageObserved         bool              `json:"usage_observed"`
@@ -145,7 +148,7 @@ func metrics(j *job, start, end time.Time) MetricSet {
 	if x.ObservedSeconds < .001 {
 		x.ObservedSeconds = .001
 	}
-	var ttft, generation, decode, tpots []float64
+	var ttft, generation, decode, tpots, queues []float64
 	for _, v := range j.intervals {
 		if !v.Start.IsZero() && !v.Start.Before(start) && !v.Start.After(end) {
 			x.Started++
@@ -201,6 +204,9 @@ func metrics(j *job, start, end time.Time) MetricSet {
 		if validNumber(s.Generation) {
 			generation = append(generation, *s.Generation)
 		}
+		if validNumber(s.MockQueueMS) {
+			queues = append(queues, *s.MockQueueMS)
+		}
 		if validNumber(s.MockDecode) {
 			decode = append(decode, *s.MockDecode)
 		}
@@ -240,6 +246,7 @@ func metrics(j *job, start, end time.Time) MetricSet {
 		label = "上游 usage 经真实 token bytes 核对；首末内容接收分块时序估算，非逐 token 时间戳"
 	}
 	x.TPOT = quantile(tpots, "ms/token", label)
+	x.MockQueue = quantile(queues, "ms", "Mock 内部实际 queue_wall_ms；按真实 request_id 关联，不代表网关队列")
 	x.MockDecode = quantile(decode, "ms/work_unit", "Mock 后端生成耗时/工作单位；不是 token TPOT")
 	return x
 }
@@ -277,7 +284,7 @@ func (m *Manager) aggregate(j *job, now time.Time) {
 		v := float64(hits) / float64(started)
 		ratio = &v
 	}
-	j.snapshot = Snapshot{TaskID: j.id, Sequence: j.snapshot.Sequence + 1, At: now, Mode: t.Mode, State: t.State, Provisional: !terminalState(t.State), Elapsed: p.Elapsed, Concurrency: t.Concurrency, TokenObservationProfile: normalizedTokenProfile(j.tokenProfile), PlannedRepeatRatio: j.snapshot.PlannedRepeatRatio, ActualCacheHitRatio: ratio, Cumulative: x, Rolling: rolling, Point: p, Message: t.Message}
+	j.snapshot = Snapshot{MockQueueObservation: j.mockQueue, TaskID: j.id, Sequence: j.snapshot.Sequence + 1, At: now, Mode: t.Mode, State: t.State, Provisional: !terminalState(t.State), Elapsed: p.Elapsed, Concurrency: t.Concurrency, TokenObservationProfile: normalizedTokenProfile(j.tokenProfile), PlannedRepeatRatio: j.snapshot.PlannedRepeatRatio, ActualCacheHitRatio: ratio, Cumulative: x, Rolling: rolling, Point: p, Message: t.Message}
 	j.points = append(j.points, p)
 	if len(j.points) > 3600 {
 		copy(j.points, j.points[len(j.points)-3600:])

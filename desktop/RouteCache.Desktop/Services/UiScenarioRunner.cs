@@ -235,7 +235,7 @@ public static class UiScenarioRunner
             {
                 var receipt = new
                 {
-                    version = "0.2.0", fixture_id = FixtureId, phase = config.Phase, mode = config.Mode,
+                    version = "0.3.0", fixture_id = FixtureId, phase = config.Phase, mode = config.Mode,
                     success = stepsComplete && reportValid && failures.Count == 0, steps_completed = stepsComplete,
                     run_report_valid = reportValid, stop_completed = stopCompleted, restarted_history_verified = restartedHistory,
                     run_report_basis = "sealed accounting without audit errors; a complete active stop can validate the UI flow while performance_valid remains false",

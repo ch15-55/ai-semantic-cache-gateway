@@ -28,6 +28,7 @@ public sealed class MockSettingsViewModel : ObservableObject
     public string MaxInflight { get => Get(); set => Put(value); }
     public string ErrorRate { get => Get(); set => Put(value); }
     public string OverloadRate { get => Get(); set => Put(value); }
+    public string UnavailableRate { get => Get(); set => Put(value); }
     public void ApplyPreset(string name)
     {
         if (IsLocked) return;
@@ -45,7 +46,7 @@ public sealed class MockSettingsViewModel : ObservableObject
         TokensMin = Invariant(c.TokensMin); TokensMax = Invariant(c.TokensMax); BatchThreshold = Invariant(c.BatchThreshold);
         BatchSlope = Invariant(c.BatchSlope); BatchMax = Invariant(c.BatchMax); QueueThreshold = Invariant(c.QueueThreshold);
         QueueSlopeMs = Invariant(c.QueueSlopeMs); QueueCapMs = Invariant(c.QueueCapMs); PrefixCacheCapacity = Invariant(c.PrefixCacheCapacity);
-        PrefixHitFactor = Invariant(c.PrefixHitFactor); MaxInflight = Invariant(c.MaxInflight); ErrorRate = Invariant(c.ErrorRate); OverloadRate = Invariant(c.OverloadRate);
+        PrefixHitFactor = Invariant(c.PrefixHitFactor); MaxInflight = Invariant(c.MaxInflight); ErrorRate = Invariant(c.ErrorRate); OverloadRate = Invariant(c.OverloadRate); UnavailableRate = Invariant(c.UnavailableRate);
     }
     private static string Invariant(double value) => value.ToString(CultureInfo.InvariantCulture);
     public MockConfig Build()
@@ -58,10 +59,10 @@ public sealed class MockSettingsViewModel : ObservableObject
             BatchThreshold = Integer(BatchThreshold, "批量退化阈值", 0, 200), BatchSlope = Decimal(BatchSlope, "退化斜率", 0, 1), BatchMax = Decimal(BatchMax, "退化上限", 1, 16),
             QueueThreshold = Integer(QueueThreshold, "排队阈值", 0, 200), QueueSlopeMs = Integer(QueueSlopeMs, "排队增量", 0, 1000), QueueCapMs = Integer(QueueCapMs, "排队上限", 0, 10000),
             PrefixCacheCapacity = Integer(PrefixCacheCapacity, "前缀缓存容量", 0, 4096), PrefixHitFactor = Decimal(PrefixHitFactor, "前缀延迟系数", 0, 1),
-            MaxInflight = Integer(MaxInflight, "后端最大在途", 1, 200), ErrorRate = Decimal(ErrorRate, "500 注入比例", 0, 1), OverloadRate = Decimal(OverloadRate, "429 注入比例", 0, 1)
+            MaxInflight = Integer(MaxInflight, "后端最大在途", 1, 200), ErrorRate = Decimal(ErrorRate, "500 注入比例", 0, 1), OverloadRate = Decimal(OverloadRate, "429 注入比例", 0, 1), UnavailableRate = Decimal(UnavailableRate, "503 注入比例", 0, 1)
         };
         if (result.TokensMax < result.TokensMin) throw new FormatException("Mock 输出上限不能小于下限。");
-        if (result.ErrorRate + result.OverloadRate > 1) throw new FormatException("Mock 500 与 429 注入比例之和不能超过 1。");
+        if (result.ErrorRate + result.OverloadRate + result.UnavailableRate > 1) throw new FormatException("Mock 500、429 与 503 注入比例之和不能超过 1。");
         return result;
     }
     private static int Integer(string value, string name, int min, int max)

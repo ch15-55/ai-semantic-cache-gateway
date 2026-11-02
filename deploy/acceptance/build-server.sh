@@ -11,10 +11,11 @@ case "$out/" in "$source_root/"*) echo 'Output must be outside source checkout.'
 if pgrep -x loadgen >/dev/null || pgrep -f '[l]oadgen-closed-loop' >/dev/null; then
   echo 'Active loadgen on build host; refused.' >&2; exit 2
 fi
-version=0.2.0
+version=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["product_version"])' "$script_dir/tools.lock.json")
 expected_go=go1.27.1
 mkdir -p -- "$out"
 python3 "$script_dir/verify-source.py" --source "$source_root" --receipt "$out/source-verification.json" --isolated-build-host
+revision=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["base_commit"])' "$out/source-verification.json")
 export GOTOOLCHAIN=local CGO_ENABLED=0 GOOS=linux GOARCH=amd64
 [[ $(go env GOVERSION) == "$expected_go" ]] || { echo "Go $expected_go required" >&2; exit 2; }
 stage="$out/routecache-server-$version-linux-x64"
@@ -24,7 +25,7 @@ export GOCACHE="$out/cache/go-build" GOMODCACHE="$out/cache/go-mod"
 (
   cd -- "$source_root"
   go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$version" -o "$stage/bin/gateway" ./cmd/gateway
-  go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$version -X main.sourceRevision=desktop-candidate" -o "$stage/bin/loadgen" ./tools/loadgen
+  go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$version -X main.sourceRevision=$revision" -o "$stage/bin/loadgen" ./tools/loadgen
   go build -trimpath -buildvcs=false -ldflags="-s -w -X main.version=$version" -o "$stage/bin/mock-backend" ./services/mock-backend
 )
 (
@@ -39,6 +40,7 @@ install -m 0644 "$script_dir/tools.lock.json" "$stage/tools.lock.json"
 install -m 0644 "$source_root/docs/desktop-acceptance/guides/server-install.md" "$stage/README.md"
 install -m 0644 "$source_root/docs/desktop-acceptance/guides/judge-quickstart.md" "$stage/docs/judge-quickstart.md"
 install -m 0644 "$source_root/docs/desktop-acceptance/guides/local-models.md" "$stage/local-models.md"
+install -m 0644 "$source_root/docs/desktop-acceptance/guides/mock-demo.md" "$stage/docs/mock-demo.md"
 install -m 0644 "$source_root/docs/desktop-acceptance/guides/standard-admission.md" "$stage/docs/standard-admission.md"
 install -m 0644 "$source_root/docs/desktop-acceptance/metrics.md" "$stage/docs/metrics.md"
 install -m 0644 "$source_root/docs/desktop-acceptance/dependencies.md" "$stage/docs/dependencies.md"

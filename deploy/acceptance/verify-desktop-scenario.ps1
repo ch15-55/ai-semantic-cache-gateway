@@ -145,22 +145,16 @@ function Invoke-UiRun([string]$Name,$Configuration,[string[]]$RequiredScreenshot
     return $receipt
 }
 try {
-    $sdk = (& go env GOVERSION).Trim()
-    if ($LASTEXITCODE -ne 0 -or $sdk -ne 'go1.27.1') { throw 'UI fixture requires pinned Go 1.27.1.' }
-    Push-Location -LiteralPath $source
-    try {
-        foreach ($build in @(@('gateway','./cmd/gateway'),@('loadgen','./tools/loadgen'),@('mock-backend','./services/mock-backend'))) {
-            $flags = '-s -w -X main.version=0.2.0'
-            if ($build[0] -eq 'loadgen') { $flags += ' -X main.sourceRevision=desktop-ci-ui-candidate' }
-            & go build -trimpath -buildvcs=false -ldflags $flags -o "$output/bin/$($build[0]).exe" $build[1]
-            if ($LASTEXITCODE -ne 0) { throw 'Windows UI fixture component build failed.' }
-        }
-    } finally { Pop-Location }
-    Push-Location -LiteralPath (Join-Path $source 'services/acceptance-manager')
-    try {
-        & go build -trimpath -buildvcs=false -ldflags '-s -w' -o "$output/bin/acceptance-manager.exe" .
-        if ($LASTEXITCODE -ne 0) { throw 'Windows UI manager build failed.' }
-    } finally { Pop-Location }
+    $bundle = Split-Path -Parent $Executable
+    $runtimeManifestPath = Join-Path $bundle 'local-demo/runtime-manifest.json'
+    $runtimeManifest = Get-Content -LiteralPath $runtimeManifestPath -Raw | ConvertFrom-Json
+    if ($runtimeManifest.schema -ne 'routecache_local_demo_runtime_v1' -or $runtimeManifest.version -ne '0.3.0' -or $runtimeManifest.files.Count -ne 4) { throw 'Complete packaged runtime required for native UI evidence.' }
+    foreach ($entry in $runtimeManifest.files) {
+        $binary = [IO.Path]::GetFullPath((Join-Path $bundle $entry.path))
+        if (-not $binary.StartsWith([IO.Path]::GetFullPath($bundle)+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe packaged runtime path.' }
+        if ((Get-Item -LiteralPath $binary).Length -ne $entry.bytes -or (Get-FileHash -LiteralPath $binary -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) { throw 'Packaged runtime identity mismatch.' }
+        Copy-Item -LiteralPath $binary -Destination (Join-Path $output ('bin/'+[IO.Path]::GetFileName($binary)))
+    }
     $gatewayConfig = Join-Path $private 'gateway.yaml'
     $yaml = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'gateway-mock.yaml') -Raw
     $yaml = $yaml.Replace('127.0.0.1:18782','127.0.0.1:49211').Replace('127.0.0.1:18783','127.0.0.1:49212')
@@ -187,7 +181,7 @@ try {
     if (-not $ready) { throw 'Dedicated UI fixture did not become ready.' }
     $stackReady = $true
     $binaryIds = foreach ($binary in (Get-ChildItem -LiteralPath "$output/bin" -File)) { @{name=$binary.Name;bytes=$binary.Length;sha256=(Get-FileHash -LiteralPath $binary.FullName -Algorithm SHA256).Hash.ToLowerInvariant()} }
-    $revision = (& git -C $source rev-parse HEAD).Trim()
+    $revision = [string]$runtimeManifest.source_commit
     Write-JsonFile "$output/evidence/fixture-identity.json" @{schema='routecache_native_ui_fixture_v1';source_git_head=$revision;resource_id=$resourceId;backend='dedicated synthetic Mock via gateway and existing Go loadgen';gateway_pid=$gateway.Id;manager_pid=$manager.Id;binaries=$binaryIds;phase='before';linux_package_e2e=$false;windows_system_scale_verified=$false}
     $required = @('01-connection','02-input-configuration','03-mock-settings','04-live-dashboard','05-request-chain','06-stop-and-accounting','07-history')
     foreach ($matrix in @(@{name='1366x768-96dpi';width=1366;height=768;dpi=96},@{name='1920x1080-96dpi';width=1920;height=1080;dpi=96},@{name='1366x768-144dpi-render';width=1366;height=768;dpi=144})) {

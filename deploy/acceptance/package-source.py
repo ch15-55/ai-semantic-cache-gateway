@@ -56,7 +56,8 @@ def create_bundle(root,output,base_commit=None):
         assert_files(candidate,records);assert_files(root,records)
         patch=work/'SOURCE-DIFF.patch'
         patch.write_bytes(raw_patch(base,candidate,work))
-        manifest={'schema':'routecache_candidate_source_v2','version':'0.2.0','status':'candidate-internal-review',
+        lock=json.loads((root/'deploy/acceptance/tools.lock.json').read_text(encoding='utf-8-sig'))
+        manifest={'schema':'routecache_candidate_source_v2','version':lock['product_version'],'status':lock['release_status'],
                   'source_prefix':'routecache-source','base_commit':base_commit,'base_tree':base_tree,
                   'captured_git_head':current_commit,'captured_git_status_dirty':bool(git(root,'status','--porcelain').stdout),
                   'files':records,'source_tree_sha256':sha_bytes(canonical_records(records)),

@@ -131,9 +131,27 @@ func (m *Manager) requests(w http.ResponseWriter, r *http.Request, id string, pa
 	if b, e := os.ReadFile(m.taskPath(dataID, "request.json")); e == nil && json.Unmarshal(b, &configuration) == nil && len(configuration.Inputs) > 0 {
 		sourceIndex := (index - 1) % len(configuration.Inputs)
 		text := configuration.Inputs[sourceIndex]
+		identityIndex := index
+		originalText := text
+		if configuration.MockDemo != nil {
+			var plan MockDemoPlan
+			if readDemoJSON(m.taskPath(dataID, "mock-demo-plan.json"), &plan) != nil || index > len(plan.Entries) {
+				fail(w, 500, "plan_unavailable", "展开输入计划无法核对，未推定请求身份")
+				return
+			}
+			entry := plan.Entries[index-1]
+			sourceIndex = entry.SourceIndex - 1
+			identityIndex = entry.IdentityIndex
+			text = entry.Prompt
+			if sourceIndex < 0 || sourceIndex >= len(configuration.Inputs) {
+				fail(w, 500, "plan_unavailable", "展开输入来源无效")
+				return
+			}
+			originalText = configuration.Inputs[sourceIndex]
+		}
 		sum := sha256.Sum256([]byte(text))
 		systemHash := sha256.Sum256([]byte(configuration.SystemPrompt))
-		input = map[string]any{"source_index": sourceIndex + 1, "sha256": hex.EncodeToString(sum[:]), "text": text, "system_prompt_sha256": hex.EncodeToString(systemHash[:]), "system_prompt_bytes": len(configuration.SystemPrompt)}
+		input = map[string]any{"source_index": sourceIndex + 1, "identity_index": identityIndex, "original_text": originalText, "sha256": hex.EncodeToString(sum[:]), "text": text, "system_prompt_sha256": hex.EncodeToString(systemHash[:]), "system_prompt_bytes": len(configuration.SystemPrompt)}
 	}
 	message := "所有指标来自完整请求账；网关队列未提供。SSE data 事件不是 tokenizer token。"
 	if index > 8 {
@@ -249,7 +267,7 @@ func (m *Manager) downloadResponse(w http.ResponseWriter, r *http.Request, id st
 }
 
 func (m *Manager) artifact(w http.ResponseWriter, r *http.Request, id, name string) {
-	allowed := map[string]bool{"requests.csv": true, "requests_control.json": true, "requests_summary.json": true, "requests.csv.manifest.json": true, "diagnostics.jsonl.summary.json": true, "samples.jsonl": true, "lifecycle.jsonl": true, "presentation.jsonl": true, "responses.jsonl.gz": true, "responses.jsonl.gz.index.jsonl": true, "responses.jsonl.gz.summary.json": true, "mock-effective-config.json": true, "mock-effective-status.json": true, "plan.json": true}
+	allowed := map[string]bool{"requests.csv": true, "requests_control.json": true, "requests_summary.json": true, "requests.csv.manifest.json": true, "diagnostics.jsonl.summary.json": true, "samples.jsonl": true, "lifecycle.jsonl": true, "presentation.jsonl": true, "responses.jsonl.gz": true, "responses.jsonl.gz.index.jsonl": true, "responses.jsonl.gz.summary.json": true, "mock-effective-config.json": true, "mock-effective-status.json": true, "plan.json": true, "mock-demo-plan.json": true, "mock-stages.jsonl": true}
 	if !allowed[name] {
 		fail(w, 404, "not_found", "文件不在下载白名单")
 		return

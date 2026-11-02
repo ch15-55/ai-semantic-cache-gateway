@@ -1,5 +1,5 @@
 {
-  "product_version": "0.2.0",
+  "product_version": "0.3.0",
   "release_status": "candidate-internal-review",
   "go_version": "1.27.1",
   "dotnet_sdk": "10.0.403",

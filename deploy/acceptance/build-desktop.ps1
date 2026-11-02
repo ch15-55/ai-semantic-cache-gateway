@@ -22,6 +22,32 @@ if ($LASTEXITCODE -ne 0) { throw 'Source identity/lineage verification failed be
 $payload = Join-Path $output "routecache-desktop-$version-win-x64"
 if (Test-Path -LiteralPath $payload) { throw "Output already exists; use a fresh build root: $payload" }
 New-Item -ItemType Directory -Path $payload -Force | Out-Null
+$sourceReceipt = Get-Content -LiteralPath (Join-Path $output 'source-verification.json') -Raw | ConvertFrom-Json
+$revision = [string]$sourceReceipt.base_commit
+$runtime = Join-Path $payload 'local-demo'
+New-Item -ItemType Directory -Path $runtime -Force | Out-Null
+$env:GOTOOLCHAIN = 'local'; $env:CGO_ENABLED = '0'; $env:GOOS = 'windows'; $env:GOARCH = 'amd64'
+$env:GOCACHE = Join-Path $output 'cache/go-build'
+$env:GOMODCACHE = Join-Path $output 'cache/go-mod'
+$goVersion = (& go env GOVERSION).Trim()
+if ($LASTEXITCODE -ne 0 -or $goVersion -ne "go$($lock.go_version)") { throw "Expected pinned Go $($lock.go_version), found $goVersion" }
+Push-Location -LiteralPath $root
+try {
+    foreach ($build in @(@('gateway','./cmd/gateway'),@('loadgen','./tools/loadgen'),@('mock-backend','./services/mock-backend'))) {
+        $flags = "-s -w -X main.version=$version"
+        if ($build[0] -eq 'loadgen') { $flags += " -X main.sourceRevision=$revision" }
+        & go build -trimpath -buildvcs=false -ldflags $flags -o (Join-Path $runtime "$($build[0]).exe") $build[1]
+        if ($LASTEXITCODE -ne 0) { throw "Bundled Windows runtime build failed: $($build[0])" }
+    }
+} finally { Pop-Location }
+Push-Location -LiteralPath (Join-Path $root 'services/acceptance-manager')
+try {
+    & go build -trimpath -buildvcs=false -ldflags '-s -w' -o (Join-Path $runtime 'acceptance-manager.exe') .
+    if ($LASTEXITCODE -ne 0) { throw 'Bundled Windows manager build failed.' }
+} finally { Pop-Location }
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'gateway-desktop-mock.yaml') -Destination (Join-Path $runtime 'gateway-mock.yaml')
+& python (Join-Path $PSScriptRoot 'runtime_manifest.py') --payload $payload --source-receipt (Join-Path $output 'source-verification.json') --version $version
+if ($LASTEXITCODE -ne 0) { throw 'Actual bundled runtime manifest failed.' }
 $sdkContext = Join-Path $output 'tool-context'
 New-Item -ItemType Directory -Path $sdkContext -Force | Out-Null
 @{sdk=@{version=$lock.dotnet_sdk;rollForward='disable'}} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $sdkContext 'global.json') -Encoding utf8
@@ -45,12 +71,15 @@ foreach ($required in @('RouteCache.Desktop.exe','coreclr.dll','wpfgfx_cor3.dll'
     if (-not (Test-Path -LiteralPath (Join-Path $payload $required))) { throw "Self-contained payload is missing $required" }
 }
 Copy-Item -LiteralPath (Join-Path $root 'docs/desktop-acceptance/guides/judge-quickstart.md') -Destination (Join-Path $payload 'READ-ME-FIRST.md')
+Copy-Item -LiteralPath (Join-Path $root 'docs/desktop-acceptance/guides/mock-demo.md') -Destination (Join-Path $payload 'MOCK-DEMO.md')
 Copy-Item -LiteralPath (Join-Path $root 'docs/desktop-acceptance/guides/local-models.md') -Destination (Join-Path $payload 'LOCAL-MODELS.md')
 Copy-Item -LiteralPath (Join-Path $root 'docs/desktop-acceptance/guides/standard-admission.md') -Destination (Join-Path $payload 'STANDARD-ADMISSION.md')
 Copy-Item -LiteralPath (Join-Path $root 'docs/desktop-acceptance/dependencies.md') -Destination (Join-Path $payload 'DEPENDENCIES.md')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools.lock.json') -Destination $payload
 $notices = Join-Path $payload 'licenses'
 New-Item -ItemType Directory -Path $notices -Force | Out-Null
+& python (Join-Path $PSScriptRoot 'collect-go-licenses.py') --source $root --payload $payload
+if ($LASTEXITCODE -ne 0) { throw 'Go runtime redistribution notices failed.' }
 $dotnetRoot = Split-Path -Parent (Get-Command dotnet).Source
 foreach ($notice in @('LICENSE.txt','ThirdPartyNotices.txt')) {
     $noticePath = Join-Path $dotnetRoot $notice

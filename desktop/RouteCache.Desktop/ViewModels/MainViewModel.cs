@@ -16,6 +16,8 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly LocalSession session;
     private readonly ModelDiscoverySession discoverySession = new();
     private readonly ManagementConnection management;
+    private readonly LocalMockRuntime localRuntime = new();
+    private bool localRuntimeConnected;
     private AcceptanceApi? api => management.Api;
     private CancellationTokenSource? observation;
     private HealthInfo? health;
@@ -26,7 +28,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private long lastSequence;
     private bool pendingChartGap;
     private string chartContinuity = "图表仅连接连续观测，缺测保留空档。";
-    private string page = "connect", serverUrl, token, notice = "连接验收服务器，开始配置测试。", connectionStatus = "未连接";
+    private string page = "mock-demo", serverUrl, token, notice = "连接验收服务器，开始配置测试。", connectionStatus = "未连接";
     private string inputText = "", inputSummary = "多行编辑器内容作为一条输入，保留内部换行。", concurrency = "4", duration = "60";
     private string modelBaseUrl = "", manualModelId = "", modelMessage = "尚未配置模型服务。发现不可用时，可填写模型 ID 直接验证。";
     private bool connected, busy, pending, isImported, recentMetrics, showPrimary = true, showSecondary = true, showTertiary = true;
@@ -46,9 +48,10 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string systemPrompt = "";
     private Choice selectedMockPreset = new("轻量正常服务", "轻量正常服务");
     public MainViewModel() : this(new SessionStore(), new ManagementConnection()) { }
-    internal MainViewModel(SessionStore store, ManagementConnection management)
+    internal MainViewModel(SessionStore store, ManagementConnection management, LocalMockRuntime? runtime = null)
     {
         this.store = store; this.management = management;
+        if (runtime is not null) localRuntime = runtime;
         session = store.Load();
         serverUrl = session.ServerUrl;
         token = session.ManagementToken;
@@ -56,13 +59,13 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         selectedMode = Modes[0]; selectedKind = Kinds[0];
         Mock.PropertyChanged += (_, _) => { OnPropertyChanged(nameof(RunSummary)); OnPropertyChanged(nameof(PrefixHint)); };
         NavigateCommand = new RelayCommand(p => Page = p?.ToString() ?? "configure");
-        ConnectCommand = new AsyncCommand(ConnectAsync, () => !Busy, HandleError);
+        ConnectCommand = new AsyncCommand(ConnectAsync, () => !Busy && MockDemo?.IsWorking != true, HandleError);
         RefreshModelsCommand = new AsyncCommand(RefreshModelsAsync, () => Connected && !Busy, HandleError);
-        StartCommand = new AsyncCommand(StartAsync, () => Connected && !Busy && !HasAnyActiveTask && Standard?.HasPendingExecution != true, HandleError);
+        StartCommand = new AsyncCommand(StartAsync, () => Connected && !Busy && !HasAnyActiveTask && Standard?.HasPendingExecution != true && MockDemo?.HasPendingComparison != true && MockDemo?.IsWorking != true, HandleError);
         StopCommand = new AsyncCommand(StopAsync, () => Connected && HasActiveTask && !Busy, HandleError);
         HistoryCommand = new AsyncCommand(() => LoadHistoryAsync(false), () => Connected && !Busy, HandleError);
         MoreHistoryCommand = new AsyncCommand(() => LoadHistoryAsync(true), () => Connected && nextHistoryCursor is not null && !Busy, HandleError);
-        OpenHistoryCommand = new AsyncCommand(OpenHistoryAsync, () => Connected && SelectedHistory is not null && !Busy, HandleError);
+        OpenHistoryCommand = new AsyncCommand(OpenHistoryAsync, () => Connected && SelectedHistory is not null && !Busy && !ConfigurationLocked, HandleError);
         ValidateInputCommand = new RelayCommand(_ => ValidateInput(), () => ConfigurationEnabled);
         ClearImportCommand = new RelayCommand(_ => { if (ConfigurationLocked) return; importedPrompts = null; IsImported = false; InputSummary = "已回到多行编辑器，每次提交一条完整内容。"; InputPreview = ""; }, () => ConfigurationEnabled);
         ReplayCommand = new AsyncCommand(ReplayAsync, () => Connected && ClientTaskPolicy.IsClosedReplaySource(SelectedHistory) && !ConfigurationLocked && !Busy, HandleError);
@@ -71,6 +74,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         LocalModels = new LocalModelsViewModel(() => api, () => Connected && !Busy, () => ConfigurationEnabled, value => Busy = value, HandleError, RefreshModelsAsync);
         Standard = new StandardViewModel(() => api, () => Connected && !Busy, () => ConfigurationEnabled, value => Busy = value, HandleError, store, session);
         Standard.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(Standard.HasActiveRun) or nameof(Standard.HasPendingExecution)) RefreshTask(); };
+        MockDemo = new MockDemoViewModel(() => api, () => !Busy && !ConfigurationLocked, EnsureLocalMockAsync, CreateDemoTaskAsync, AttachTaskAsync, RefreshTask, HandleError, store, session, () => !Busy && !HasAnyActiveTask && !PendingCreate && Standard.HasPendingExecution != true, ClearIdleLocalReferences);
         Mock.IsLocked = ConfigurationLocked;
     }
 
@@ -87,6 +91,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public MockSettingsViewModel Mock { get; } = new();
     public LocalModelsViewModel LocalModels { get; }
     public StandardViewModel Standard { get; }
+    public MockDemoViewModel MockDemo { get; }
     public IReadOnlyList<Choice> MockPresets { get; } = [new("轻量正常服务", "轻量正常服务"), new("较高首字延迟", "较高首字延迟"), new("慢速生成", "慢速生成"), new("负载退化", "负载退化")];
     public RelayCommand NavigateCommand { get; }
     public AsyncCommand ConnectCommand { get; }
@@ -103,7 +108,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public AsyncCommand MoreRequestsCommand { get; }
 
     public string Page { get => page; set { if (Set(ref page, value)) { OnPropertyChanged(nameof(PageLabel)); if (value == "requests") _ = RefreshRequestsAsync(); if (value == "models" && LocalModels.RefreshCommand.CanExecute(null)) LocalModels.RefreshCommand.Execute(null); if (value == "standard" && Standard.RefreshCommand.CanExecute(null)) Standard.RefreshCommand.Execute(null); } } }
-    public string PageLabel => Page switch { "connect" => "服务器连接", "configure" => "配置测试", "progress" => "任务进度", "dashboard" => "实时面板", "history" => "历史结果", "models" => "服务器本地模型", "standard" => "标准批准与准入", "requests" => "请求链路", _ => "指标说明" };
+    public string PageLabel => Page switch { "mock-demo" => "Mock 测试演示", "connect" => "服务器连接", "configure" => "配置测试", "progress" => "任务进度", "dashboard" => "实时面板", "history" => "历史结果", "models" => "服务器本地模型", "standard" => "标准批准与准入", "requests" => "请求链路", _ => "指标说明" };
     public string ServerUrl
     {
         get => serverUrl;
@@ -121,25 +126,26 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool PendingCreate { get => pending; private set { Set(ref pending, value); OnPropertyChanged(nameof(StartLabel)); RefreshCommands(); } }
     public string StartLabel => PendingCreate ? "恢复同一创建请求" : "开始测试";
     public bool HasActiveTask => activeTask?.IsActive == true;
-    public bool HasAnyActiveTask => HasActiveTask || Standard?.HasActiveRun == true;
-    public bool HasUnconfirmedCreation => PendingCreate || Standard?.HasPendingExecution == true;
+    public bool HasAnyActiveTask => HasActiveTask || Standard?.HasActiveRun == true || MockDemo?.HasActiveComparison == true;
+    public bool HasUnconfirmedCreation => PendingCreate || Standard?.HasPendingExecution == true || MockDemo?.HasPendingComparison == true;
     public bool HasTask => activeTask is not null;
     public bool HasSnapshot => latest is not null;
     public bool CanExport => activeTask?.ReportAvailable == true && Connected;
     public bool ConfigurationEnabled => Connected && !Busy && !ConfigurationLocked;
-    private bool ConfigurationLocked => HasAnyActiveTask || HasUnconfirmedCreation;
+    private bool ConfigurationLocked => HasAnyActiveTask || HasUnconfirmedCreation || MockDemo?.IsWorking == true;
     public bool ConnectionSettingsEnabled => !Busy && !ConfigurationLocked;
+    public bool IsLocalMockConnection => localRuntimeConnected;
     public string ActualConnectedTarget => management.VerifiedTarget is string target ? $"已验证目标：{target}" : "当前没有已验证连接";
     public string TaskId => activeTask?.Id ?? "—";
     public string TaskState => activeTask?.StateLabel ?? "无活动任务";
-    public string ActivityState => Standard?.HasPendingExecution == true ? "标准执行身份待核对" : Standard?.HasActiveRun == true ? "标准运行 · 服务器执行中" : TaskState;
+    public string ActivityState => MockDemo?.HasPendingComparison == true ? "演示比较身份待核对" : MockDemo?.HasActiveComparison == true ? "Mock 串行比较运行中" : Standard?.HasPendingExecution == true ? "标准执行身份待核对" : Standard?.HasActiveRun == true ? "标准运行 · 服务器执行中" : TaskState;
     public string ActivityModeBadge => Standard?.HasActiveRun == true || Standard?.HasPendingExecution == true ? "标准 D/O · 查看标准页" : ModeBadge;
     public string ModeBadge => activeTask?.ModeLabel ?? SelectedMode.Label;
     public string TaskDescription => activeTask is null ? "任务由服务器执行。页面切换与重连不会重新发起测试。" : $"{activeTask.Model} · 配置并发 {activeTask.Concurrency} · 发送 {activeTask.DurationSeconds} 秒";
     public string TaskMessage => activeTask?.Message ?? "尚未开始测试。";
     public string ServerDescription => health is null ? "等待连接" : $"服务版本 {health.Version} · {health.ServerMode} · {health.Status}";
     public string CapabilityDescription => health?.Message ?? "真实启动默认关闭，接入独立资源并通过所有权检查后由服务器开放。";
-    public int MaximumConcurrency => ClientTaskPolicy.ConcurrencyLimit(health?.MaxConcurrency ?? 0);
+    public int MaximumConcurrency => SelectedMode.Value == "mock" ? ClientTaskPolicy.MockConcurrencyLimit(health?.MaxConcurrency ?? 0) : ClientTaskPolicy.ConcurrencyLimit(health?.MaxConcurrency ?? 0);
     public string ConcurrencyHint => $"整数 1–{MaximumConcurrency} · 当前服务器上限；Mock 后端在途阈值独立配置，仍最多 200。";
     public string BudgetDescription => $"发送上限：{health?.MaxRequests?.ToString("N0") ?? "未提供"} 个请求 / 最长 {Duration} 秒，先到者停止发送。轨迹预算 {ByteBudget(health?.MaxTraceBytes)}，单任务存储预算 {ByteBudget(health?.MaxTaskBytes)}；到达时停止发送并保留未派发账目。";
     public bool CanConfigureModel => ConfigurationEnabled && health?.ModelConnectionEnabled == true;
@@ -160,7 +166,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (HasActiveTask || PendingCreate) return;
             if (value is null || !Set(ref selectedMode, value)) return;
-            OnPropertyChanged(nameof(ModelChoices)); OnPropertyChanged(nameof(ModeDescription)); OnPropertyChanged(nameof(ModeBadge));
+            OnPropertyChanged(nameof(ModelChoices)); OnPropertyChanged(nameof(MaximumConcurrency)); OnPropertyChanged(nameof(ConcurrencyHint)); OnPropertyChanged(nameof(ModeDescription)); OnPropertyChanged(nameof(ModeBadge));
             SelectedModel = ModelChoices.FirstOrDefault();
             activeTask = null; latest = null; Points.Clear(); Requests.Clear(); FlowNodes.Clear();
             observation?.Cancel(); session.RunId = null; store.Save(session);
@@ -246,6 +252,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public bool ShowTertiary { get => showTertiary; set => Set(ref showTertiary, value); }
     private MetricSet? DisplayMetrics => RecentMetrics ? latest?.Rolling60s : latest?.Cumulative;
     public string MetricScope => RecentMetrics ? "最近 60 秒滚动" : "本次任务累计";
+    public string TtftPercentiles => $"P50 {Number(DisplayMetrics?.Ttft?.P50Ms)} / P95 {Number(DisplayMetrics?.Ttft?.P95Ms)} / P99 {Number(DisplayMetrics?.Ttft?.P99Ms)} ms";
     public string TtftP99 => Number(DisplayMetrics?.Ttft?.P99Ms);
     public string TtftDetail => QuantileDetail(DisplayMetrics?.Ttft);
     public bool UsingTpot => ClientTaskPolicy.HasReliableTpot(latest, DisplayMetrics);
@@ -281,9 +288,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         Connected = false; ConnectionStatus = "正在连接";
         try
         {
-            if ((ConfigurationLocked || (activeTask is null && !string.IsNullOrEmpty(session.RunId))) && !SameServer(ServerUrl, session.ServerUrl))
+            if ((HasAnyActiveTask || HasUnconfirmedCreation || (activeTask is null && !string.IsNullOrEmpty(session.RunId))) && !SameServer(ServerUrl, session.ServerUrl))
                 throw new FormatException("仍有关联任务或未确认的创建请求。请先连接原服务器核对任务，再更换地址。");
-            if (!SameServer(ServerUrl, session.ServerUrl)) { session.RunId = null; Standard.ClearSavedReference(); }
+            if (!SameServer(ServerUrl, session.ServerUrl)) { session.RunId = null; Standard.ClearSavedReference(); MockDemo.ClearClosedReference(); }
             health = await management.ConnectAsync(ServerUrl, Token);
             discoverySession.Clear();
             DiscoveredModels.Clear();
@@ -295,8 +302,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             await Standard.RestoreAsync();
             RefreshServer();
             Notice = "连接成功。模型状态与安装状态分别显示。";
-            if (!string.IsNullOrEmpty(session.RunId)) await AttachTaskAsync(await api!.TaskAsync(session.RunId));
-            else Page = "configure";
+            if (localRuntimeConnected && session.MockComparisonId is not null) { await MockDemo.RestoreAsync(); Page = "mock-demo"; }
+            else if (!string.IsNullOrEmpty(session.RunId)) await AttachTaskAsync(await api!.TaskAsync(session.RunId));
+            else Page = localRuntimeConnected ? "mock-demo" : "configure";
         }
         catch { InvalidateConnection(); throw; }
         finally { Busy = false; }
@@ -304,6 +312,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private void InvalidateConnection()
     {
+        localRuntimeConnected = false;
         observation?.Cancel(); management.Invalidate(); discoverySession.Clear(); LocalModels?.Reset(); Standard?.Reset();
         health = null; Connected = false; ConnectionStatus = "未连接 · 设置需重新验证";
         Models.Clear(); DiscoveredModels.Clear();
@@ -325,6 +334,45 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (Models.Count == 0) Notice = result.Message ?? "服务安装完成，模型待配置。";
     }
 
+    public async Task RestoreLocalMockAsync()
+    {
+        if (localRuntime.HasDescriptor && (session.RunId is not null || session.MockComparisonId is not null || PendingCreate || MockDemo.HasPendingComparison)) await EnsureLocalMockAsync();
+    }
+    internal async Task EnsureLocalMockAsync()
+    {
+        bool requiresOriginalServer = HasAnyActiveTask || HasUnconfirmedCreation || (activeTask is null && session.RunId is not null) || MockDemo.HasUnresolvedReference;
+        if ((requiresOriginalServer) && !localRuntimeConnected && (Connected || !localRuntime.HasDescriptor))
+            throw new FormatException("原服务器仍有活动任务或待确认请求。请先恢复并完成原任务，再切换本机演示。");
+        MockDemo.RuntimeStatus = "正在校验本机组件与进程归属，最多等待 35 秒。";
+        try
+        {
+            var connection = await localRuntime.EnsureAsync();
+            if (requiresOriginalServer && !SameServer(session.ServerUrl, connection.Url)) throw new FormatException("待恢复身份属于原服务器，不能切换为本机演示。请连接原服务器核对。");
+            if (Connected && localRuntimeConnected && SameServer(ServerUrl, connection.Url)) { MockDemo.RuntimeStatus = "本机 Mock runtime 已验证 · 无需 API Key"; return; }
+            if (requiresOriginalServer && !SameServer(ServerUrl, connection.Url)) throw new FormatException("活动身份属于其他服务器，禁止切换本机 runtime。");
+            if (!SameServer(session.ServerUrl, connection.Url)) { session.RunId = null; Standard.ClearSavedReference(); }
+            serverUrl = connection.Url; token = connection.Token; localRuntimeConnected = true;
+            OnPropertyChanged(nameof(ServerUrl)); OnPropertyChanged(nameof(Token));
+            await ConnectAsync();
+            MockDemo.RuntimeStatus = "本机 Mock runtime 已验证 · 无需 API Key";
+        }
+        catch (Exception ex) { MockDemo.RuntimeStatus = ex is FormatException ? ex.Message : "本机组件连接失败；请检查安装、数据目录权限与原服务状态后重试。"; throw; }
+    }
+    private void ClearIdleLocalReferences()
+    {
+        if (HasAnyActiveTask || HasUnconfirmedCreation) throw new FormatException("仍有活动或未确认身份，不能清除本机服务引用。");
+        // Only an authenticated idle shutdown acknowledgement permits clearing closed references.
+        session.RunId = null; Standard.ClearSavedReference(); MockDemo.ClearClosedReference(); store.Save(session);
+    }
+    private async Task CreateDemoTaskAsync(CreateTaskRequest request)
+    {
+        if (api is null || HasAnyActiveTask || HasUnconfirmedCreation) throw new FormatException("已有活动或待确认身份，未另建演示任务。");
+        MockDemo.ClearClosedReference();
+        session.PendingKey = Guid.NewGuid().ToString("N"); session.PendingRequestJson = JsonSerializer.Serialize(request, ApiJson.Options); store.Save(session); PendingCreate = true;
+        // All task creation, persistence and observation use the existing single controller.
+        await StartAsync(); Page = "mock-demo";
+    }
+
     private async Task StartAsync()
     {
         if (api is not AcceptanceApi source || HasAnyActiveTask || Standard.HasPendingExecution) return;
@@ -333,6 +381,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         {
             if (!PendingCreate)
             {
+                MockDemo.ClearClosedReference();
                 var inputs = GetInputs();
                 InputParser.SystemPromptBytes(SystemPrompt);
                 var refreshedHealth = await source.HealthAsync();
@@ -383,7 +432,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (api is null) return;
         observation?.Cancel(); observation?.Dispose();
         observation = new CancellationTokenSource();
-        Requests.Clear(); FlowNodes.Clear(); SelectedRequest = null; displayedRequestsBefore = null; requestCursor = null;
+        Requests.Clear(); FlowNodes.Clear(); SelectedRequest = null; GatewayQueueSummary = "网关排队耗时：未提供。Mock 内部排队另列，不混用。"; MockStagesSummary = "Mock 阶段：未提供。"; displayedRequestsBefore = null; requestCursor = null;
         lastSequence = -1; latest = null; Points.Clear(); pendingChartGap = false;
         ChartContinuity = "图表仅连接连续观测，缺测保留空档。"; SetTask(task); RefreshMetrics();
         session.RunId = task.Id; store.Save(session);
@@ -444,7 +493,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
             if (advances) pendingChartGap = false;
         }
         RefreshTask(); RefreshMetrics();
-        if (Page == "requests") _ = RefreshRequestsAsync();
+        if (Page is "requests" or "mock-demo") _ = RefreshRequestsAsync();
     }
 
     private async Task RecoverChartAsync(string id, CancellationToken ct, bool recovering)
@@ -649,7 +698,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task RefreshRequestsAsync()
     {
-        if (api is null || activeTask is null || Page != "requests" || pollingRequests) return;
+        if (api is null || activeTask is null || Page is not ("requests" or "mock-demo") || pollingRequests) return;
         string id = TaskId; long? selected = SelectedRequest?.TraceIndex;
         pollingRequests = true;
         try
@@ -671,7 +720,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     private async Task RefreshRequestDetailAsync()
     {
-        if (api is null || SelectedRequest is null || Page != "requests") return;
+        if (api is null || SelectedRequest is null || Page is not ("requests" or "mock-demo")) return;
         string id = TaskId; var sample = SelectedRequest;
         try
         {
@@ -766,6 +815,11 @@ public sealed class MainViewModel : ObservableObject, IDisposable
 
     public async Task<bool> StopAndWaitAsync()
     {
+        if (MockDemo.HasActiveComparison)
+        {
+            try { return await MockDemo.StopAndWaitAsync(); }
+            catch (Exception ex) { HandleError(ex); return false; }
+        }
         if (Standard.HasActiveRun)
         {
             try { return await Standard.StopAndWaitAsync(); }
@@ -816,21 +870,21 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     }
     private void RefreshMetrics()
     {
-        foreach (string property in new[] { nameof(HasSnapshot), nameof(MetricScope), nameof(TtftP99), nameof(TtftDetail), nameof(GenerationTitle), nameof(GenerationP99), nameof(GenerationUnit), nameof(GenerationDetail), nameof(SuccessRps), nameof(RpsDetail), nameof(ErrorRate), nameof(ActualInflight), nameof(CountSummary), nameof(AccountingSummary), nameof(RepeatSummary), nameof(Elapsed), nameof(Progress), nameof(StatisticsStatus), nameof(UpdatedAt), nameof(UsingTpot), nameof(ChartGenerationKind), nameof(ChartGenerationTitle), nameof(FailureBreakdown), nameof(MockDecodeSummary), nameof(TokenObservationSummary), nameof(CacheLayerSummary) }) OnPropertyChanged(property);
+        foreach (string property in new[] { nameof(HasSnapshot), nameof(MetricScope), nameof(TtftP99), nameof(TtftPercentiles), nameof(TtftDetail), nameof(GenerationTitle), nameof(GenerationP99), nameof(GenerationUnit), nameof(GenerationDetail), nameof(SuccessRps), nameof(RpsDetail), nameof(ErrorRate), nameof(ActualInflight), nameof(CountSummary), nameof(AccountingSummary), nameof(RepeatSummary), nameof(Elapsed), nameof(Progress), nameof(StatisticsStatus), nameof(UpdatedAt), nameof(UsingTpot), nameof(ChartGenerationKind), nameof(ChartGenerationTitle), nameof(FailureBreakdown), nameof(MockDecodeSummary), nameof(TokenObservationSummary), nameof(CacheLayerSummary) }) OnPropertyChanged(property);
     }
     private void RefreshServer()
     {
-        foreach (string property in new[] { nameof(ServerDescription), nameof(CapabilityDescription), nameof(CanConfigureModel), nameof(ModelCapability), nameof(BudgetDescription), nameof(ActualConnectedTarget), nameof(MaximumConcurrency), nameof(ConcurrencyHint) }) OnPropertyChanged(property);
+        foreach (string property in new[] { nameof(ServerDescription), nameof(CapabilityDescription), nameof(CanConfigureModel), nameof(ModelCapability), nameof(BudgetDescription), nameof(ActualConnectedTarget), nameof(IsLocalMockConnection), nameof(MaximumConcurrency), nameof(ConcurrencyHint) }) OnPropertyChanged(property);
     }
     private void RefreshCommands()
     {
         ConnectCommand?.Refresh(); RefreshModelsCommand?.Refresh(); StartCommand?.Refresh(); StopCommand?.Refresh(); HistoryCommand?.Refresh(); MoreHistoryCommand?.Refresh(); OpenHistoryCommand?.Refresh(); ValidateInputCommand?.Refresh();
         ReplayCommand?.Refresh(); ReuseHistoryCommand?.Refresh(); MoreRequestsCommand?.Refresh();
         ClearImportCommand?.Refresh(); Mock.IsLocked = ConfigurationLocked;
-        LocalModels?.RefreshAccess(); Standard?.RefreshAccess();
+        LocalModels?.RefreshAccess(); Standard?.RefreshAccess(); MockDemo?.RefreshAccess();
         OnPropertyChanged(nameof(EditorEnabled)); OnPropertyChanged(nameof(CanConfigureModel)); OnPropertyChanged(nameof(CanExport)); OnPropertyChanged(nameof(ConfigurationEnabled)); OnPropertyChanged(nameof(ConnectionSettingsEnabled));
     }
-    public void Dispose() { observation?.Cancel(); observation?.Dispose(); LocalModels.Dispose(); Standard.Dispose(); management.Dispose(); }
+    public void Dispose() { observation?.Cancel(); observation?.Dispose(); LocalModels.Dispose(); Standard.Dispose(); MockDemo.Dispose(); management.Dispose(); }
 }
 
 public sealed record FlowNode(string Name, string Detail, bool Observed, string Tone = "normal");

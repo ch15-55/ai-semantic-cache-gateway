@@ -29,9 +29,16 @@ public sealed class AcceptanceApi : IDisposable
             BaseAddress = uri, Timeout = Timeout.InfiniteTimeSpan, MaxResponseContentBufferSize = 8 * 1024 * 1024
         };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        client.DefaultRequestHeaders.UserAgent.ParseAdd("RouteCache-Desktop/0.2.0");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("RouteCache-Desktop/0.3.0");
     }
 
+    public Task<MockDemoCapabilities> MockDemoCapabilitiesAsync(CancellationToken ct = default) => SendAsync<MockDemoCapabilities>(HttpMethod.Get, "mock-demo/capabilities", null, null, ct);
+    public Task<MockDemoPreview> PreviewMockDemoAsync(CreateTaskRequest request, CancellationToken ct = default) => SendAsync<MockDemoPreview>(HttpMethod.Post, "mock-demo/preview", JsonSerializer.Serialize(request, ApiJson.Options), null, ct);
+    public Task<MockDemoComparison> CreateMockComparisonAsync(string json, string key, CancellationToken ct = default) => SendAsync<MockDemoComparison>(HttpMethod.Post, "mock-demo/comparisons", json, key, ct);
+    public Task<ItemPage<MockDemoComparison>> MockComparisonsAsync(CancellationToken ct = default) => SendAsync<ItemPage<MockDemoComparison>>(HttpMethod.Get, "mock-demo/comparisons", null, null, ct);
+    public Task<MockDemoComparison> MockComparisonAsync(string id, CancellationToken ct = default) => SendAsync<MockDemoComparison>(HttpMethod.Get, "mock-demo/comparisons/" + Escape(id), null, null, ct);
+    public Task<MockDemoComparison> StopMockComparisonAsync(string id, CancellationToken ct = default) => SendAsync<MockDemoComparison>(HttpMethod.Post, "mock-demo/comparisons/" + Escape(id) + "/stop", "{}", null, ct);
+    public Task<System.Text.Json.JsonElement> ShutdownMockRuntimeAsync(CancellationToken ct = default) => SendAsync<System.Text.Json.JsonElement>(HttpMethod.Post, "mock-demo/runtime/shutdown", "{}", null, ct);
     public Task<HealthInfo> HealthAsync(CancellationToken ct = default) => SendAsync<HealthInfo>(HttpMethod.Get, "health", null, null, ct);
     public Task<ItemPage<ModelInfo>> ModelsAsync(CancellationToken ct = default) => SendAsync<ItemPage<ModelInfo>>(HttpMethod.Get, "models", null, null, ct);
     public Task<ServerHardware> HardwareAsync(CancellationToken ct = default) => SendAsync<ServerHardware>(HttpMethod.Get, "local-models/hardware", null, null, ct);

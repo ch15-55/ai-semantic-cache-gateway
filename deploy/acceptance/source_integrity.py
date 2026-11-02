@@ -240,7 +240,8 @@ def describe_source(root,trusted_manifest_sha256=None):
     if manifest.get('schema')!='routecache_candidate_source_v2' or manifest.get('source_prefix')!=root.name:raise IntegrityError('Unsupported standalone source bundle schema/layout')
     verify_lineage(root,manifest,metadata)
     return {'schema':'routecache_build_source_v2','origin':'externally-anchored-source-bundle',
-            'base_commit':manifest['base_commit'],'git_status_dirty':None,'files':manifest['files'],
+            'base_commit':manifest['captured_git_head'],'lineage_base_commit':manifest['base_commit'],
+            'git_status_dirty':None,'files':manifest['files'],
             'source_tree_sha256':manifest['source_tree_sha256'],
             'verification':{'content':'all-files-sha256','lineage':'commit/tree/blob-and-reapplied-complete-diff',
                             'external_manifest_sha256':trusted.lower(),'publisher_signature':'not_provided'}}

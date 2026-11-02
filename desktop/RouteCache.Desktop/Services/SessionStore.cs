@@ -14,6 +14,9 @@ public sealed class LocalSession
     public string? StandardPendingApprovalId { get; set; }
     public string? StandardPendingKey { get; set; }
     public string? StandardRunId { get; set; }
+    public string? MockComparisonId { get; set; }
+    public string? MockComparisonKey { get; set; }
+    public string? MockComparisonRequest { get; set; }
 }
 
 /// <summary>Windows user-scoped DPAPI; no tokens in plain settings or logs.</summary>
