@@ -783,3 +783,5 @@ L3 离线回归与 Ed25519 准入测试统一使用 `tests/l3-acceptance/require
 完整 L3 离线回归在 Windows 托管 runner 执行，覆盖 Windows 文件共享句柄证明与 Win32 存储错误分类；不通过跳过这些检查模拟跨平台通过。Linux 服务端安装、真实 CPU 模型与 L3 资源运行仍由各自隔离验收工作流验证，离线回归不替代这些运行证据。
 
 `EXTREME_AUDIT_MODULE` 仅为显式受控运行选择冻结审计模块；缺省仍使用仓库历史审计器。candidate-2 的批准与独立模块属于项目外精确窗口，不能用仓库缺省审计器或旧批准替代。本次发布只登记工具与结果，不授予任何新负载资格，也未合入项目外分页 Go overlay。
+
+2026-11-02 Mock control supplement: `verify-mock-demo.py --controls-only` skips completed scenario comparisons and separately verifies stop/drain/history/restart/shutdown from the unchanged verified bundle. The receipt records the validator SHA256, all control HTTP attempts, one bounded retry only for safe idempotent operations, and complete associated-task reports/snapshots/requests/point history; original failed attempts remain evidence. Product binaries retain their original build commit.

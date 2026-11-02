@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the installed v0.3.0 runtime serially on an isolated validation host."""
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -19,9 +20,12 @@ def main():
     parser.add_argument('--bundle', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--isolated-build-host', action='store_true')
-    parser.add_argument('--scenarios', nargs='+', choices=('normal','cache','backpressure','failure'),
-                        default=['normal','cache','backpressure','failure'])
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument('--scenarios', nargs='+', choices=('normal','cache','backpressure','failure'),
+                           default=['normal','cache','backpressure','failure'])
+    selection.add_argument('--controls-only', action='store_true')
     args = parser.parse_args()
+    requested_scenarios = [] if args.controls_only else args.scenarios
     if not args.isolated_build_host or not args.bundle.is_absolute() or not args.output.is_absolute():
         parser.error('Explicit isolated validation host and absolute bundle/output paths required')
     bundle, output = args.bundle.resolve(strict=True), args.output.resolve()
@@ -40,25 +44,63 @@ def main():
     manager = next(bundle/item['path'] for item in manifest['files'] if item['role'] == 'manager')
     checks, task_ids, comparison_ids, secrets = [], [], [], []
     process = None; failure = None; cleanup = False; base = None; token = None
+    last_operation = None; control_sequence = 0; control_retries = 0
+    task_audit_complete = False; task_audits = []; association_errors = []
 
     def save(name, value):
         (evidence/(name+'.json')).write_text(json.dumps(sanitize(value, secrets), ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
 
+    def script_failure(error):
+        frames = traceback.extract_tb(error.__traceback__)
+        script = next((frame for frame in reversed(frames) if Path(frame.filename).name == Path(__file__).name), frames[-1])
+        transport = frames[-1]
+        return {'type':type(error).__name__,'message':str(error)[:1000],
+                'file':Path(script.filename).name,'line':script.lineno,'function':script.name,
+                'caller_operation':dict(last_operation) if last_operation else None,
+                'last_frame':{'file':Path(transport.filename).name,'line':transport.lineno,'function':transport.name}}
+
+    def record_control(value):
+        nonlocal control_sequence
+        control_sequence += 1
+        value = {'sequence':control_sequence,'at_utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),**value}
+        with (evidence/'control-http-attempts.jsonl').open('a',encoding='utf-8') as log:
+            log.write(json.dumps(sanitize(value,secrets),ensure_ascii=False)+'\n')
+
     def request(method, path, body=None, key=None, expected=200, authenticated=True):
+        nonlocal last_operation, control_retries
+        caller = traceback.extract_stack(limit=2)[0]
+        last_operation = {'method':method,'path':path,'file':Path(caller.filename).name,'line':caller.lineno,'function':caller.name}
         headers = {'Content-Type':'application/json'}
         if authenticated: headers['Authorization'] = 'Bearer '+token
         if key: headers['Idempotency-Key'] = key
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode()
-        req = urllib.request.Request(base+path, data=data, method=method, headers=headers)
-        try:
-            response = urllib.request.urlopen(req, timeout=20)
-        except urllib.error.HTTPError as error:
-            response = error
-        with response:
-            status, raw = response.code, response.read(8*1024*1024+1)
-        assert len(raw) <= 8*1024*1024, 'API response exceeds bounded evidence budget'
-        assert status in (expected if isinstance(expected, tuple) else (expected,)), f'{method} {path}: HTTP {status}, expected {expected}'
-        return json.loads(raw) if raw else {}
+        safe_retry = method == 'GET' or method == 'POST' and (bool(key) or path.endswith('/stop'))
+        for attempt in (1,2):
+            status = None
+            try:
+                req = urllib.request.Request(base+path, data=data, method=method, headers=headers)
+                try:
+                    response = urllib.request.urlopen(req, timeout=20)
+                except urllib.error.HTTPError as error:
+                    response = error
+                with response:
+                    status, raw = response.code, response.read(8*1024*1024+1)
+                assert len(raw) <= 8*1024*1024, 'API response exceeds bounded evidence budget'
+                assert status in (expected if isinstance(expected, tuple) else (expected,)), f'{method} {path}: HTTP {status}, expected {expected}'
+                value = json.loads(raw) if raw else {}
+                record_control({**last_operation,'attempt':attempt,'outcome':'response','http_status':status,'bytes':len(raw)})
+                return value
+            except Exception as error:
+                cause = getattr(error,'reason',error)
+                transient = isinstance(cause,(ConnectionError,TimeoutError)) or isinstance(cause,OSError) and (
+                    getattr(cause,'errno',None) in (54,104,110,111,10053,10054,10060,10061) or
+                    getattr(cause,'winerror',None) in (10053,10054,10060,10061))
+                retry = attempt == 1 and safe_retry and transient
+                record_control({**last_operation,'attempt':attempt,'outcome':'error','http_status':status,
+                    'error':script_failure(error),'retry_allowed':safe_retry,'retry_scheduled':retry})
+                if not retry: raise
+                control_retries += 1
+                time.sleep(.2)
 
     def wait(path, terminal, timeout=150):
         deadline = time.monotonic()+timeout
@@ -68,12 +110,13 @@ def main():
             time.sleep(.25)
         raise AssertionError('Owned runtime did not reach terminal state: '+path)
 
-    def observe_task(identity, scenario):
+    def observe_task(identity, scenario, prefix=''):
         if identity not in task_ids: task_ids.append(identity)
         task = request('GET','/tasks/'+identity)
         snapshot = request('GET','/tasks/'+identity+'/snapshot')
         report = request('GET','/tasks/'+identity+'/report')
-        save(identity+'-task',task); save(identity+'-snapshot',snapshot); save(identity+'-report',report)
+        save(prefix+identity+'-task',task); save(prefix+identity+'-snapshot',snapshot); save(prefix+identity+'-report',report)
+        save(prefix+identity+'-points',request('GET','/tasks/'+identity+'/points?limit=3600'))
         assert task['state'] == 'finalized' and report['accounting_sealed'], f'{scenario} {identity}: task not finalized/accounting sealed'
         assert not report['formal_acceptance'] and not report.get('diagnostic_report',False), f'{scenario} {identity}: unexpected formal/diagnostic report'
         counts = snapshot['cumulative']
@@ -89,7 +132,7 @@ def main():
         for index in range(1,int(counts['planned'])+1):
             detail = request('GET',f'/tasks/{identity}/requests/{index}')
             details.append(detail)
-        save(identity+'-requests',details)
+        save(prefix+identity+'-requests',details)
         stages = [stage for item in details for stage in item.get('mock_stages') or []]
         if scenario == 'backpressure':
             assert any(stage['status'] == 'capacity_rejected' for stage in stages), 'Missing actual Mock capacity rejection'
@@ -100,6 +143,20 @@ def main():
             'terminal_class_counts':dict(Counter(item.get('terminal_class') or 'unknown' for item in samples)),
             'transport_error_class_counts':dict(Counter(item.get('transport_error_class') or 'none_or_unobserved' for item in samples))}
         return counts, stages, classifications
+
+    def discover_comparison_tasks():
+        complete = True
+        for identity in comparison_ids:
+            try:
+                comparison = request('GET','/mock-demo/comparisons/'+identity)
+                save('final-comparison-'+identity,comparison)
+                for field in ('direct_task_id','gateway_task_id'):
+                    task_id = comparison.get(field)
+                    if task_id and task_id not in task_ids: task_ids.append(task_id)
+            except Exception as error:
+                complete = False
+                association_errors.append({'comparison_id':identity,'error':script_failure(error)})
+        return complete
 
     try:
         stdout = (private/'manager.stdout.log').open('wb')
@@ -144,7 +201,7 @@ def main():
                    {item['id'] for item in after_limits[path]['items']} for path in before_limits), 'Invalid preview created a task or comparison'
         save('limits-populations',{'before':before_limits,'after':after_limits})
         checks.append('limits_reject_without_task_or_comparison_creation')
-        for scenario in args.scenarios:
+        for scenario in requested_scenarios:
             population = 64 if scenario == 'failure' else 16
             body = {**base_request,'mock_config':dict(base_request['mock_config']),
                     'mock_demo':{**base_request['mock_demo'],'scenario':scenario,'max_requests':population,'repeat_ratio':.5 if scenario=='cache' else 0}}
@@ -245,11 +302,10 @@ def main():
                                   'tasks':restarted_history,'comparisons':persisted})
         checks.append('actual_manager_process_restart_preserves_task_and_comparison_history')
     except Exception as error:
-        frame=traceback.extract_tb(error.__traceback__)[-1]
-        failure={'type':type(error).__name__,'message':str(error)[:1000],
-                 'file':Path(frame.filename).name,'line':frame.lineno,'function':frame.name}
+        failure=script_failure(error)
     finally:
         if base and token:
+            discover_comparison_tasks()
             for identity in comparison_ids:
                 try: request('POST','/mock-demo/comparisons/'+identity+'/stop',{})
                 except Exception: pass
@@ -258,19 +314,44 @@ def main():
                 except Exception: pass
             try:
                 deadline=time.monotonic()+125
+                idle=False
                 while time.monotonic()<deadline:
                     health=request('GET','/health')
-                    if not health['resource_busy'] and not health['reconciliation_required']:break
+                    if not health['resource_busy'] and not health['reconciliation_required']:
+                        idle=True
+                        break
                     time.sleep(.5)
+                assert idle, 'Cleanup did not establish an idle/reconciled owned runtime'
+                associations_complete=discover_comparison_tasks()
+                for identity in task_ids:
+                    try:
+                        counts, stages, classifications=observe_task(identity,'final-audit','final-audit-')
+                        task_audits.append({'task_id':identity,'success':True,'cumulative':counts,
+                            'mock_stage_count':len(stages),**classifications,
+                            'evidence_prefix':'final-audit-'+identity})
+                    except Exception as error:
+                        task_audits.append({'task_id':identity,'success':False,'error':script_failure(error)})
+                task_audit_complete=associations_complete and all(item['success'] for item in task_audits) and len(task_audits)==len(task_ids)
+                save('complete-task-audit',{'schema':'routecache_all_owned_demo_task_audit_v1',
+                    'success':task_audit_complete,'source_commit':manifest['source_commit'],
+                    'comparison_ids':comparison_ids,'task_ids':task_ids,'tasks':task_audits,
+                    'association_errors':association_errors,'diagnostics_collector_limit_does_not_limit_this_audit':True})
+                if not task_audit_complete and failure is None:
+                    failure={'type':'IncompleteTaskAudit','message':'A comparison identity or complete sealed task evidence could not be verified; inspect complete-task-audit.json'}
                 collect_task_evidence(state/'manager.json',state/'resource.json',evidence/'task-diagnostics',task_ids)
                 request('POST','/mock-demo/runtime/shutdown',{},expected=202)
                 process.wait(timeout=30)
                 cleanup=process.returncode == 0 and not (state/'runtime.json').exists()
             except Exception as error:
-                save('cleanup-error',{'type':type(error).__name__,'message':str(error)[:500]})
+                cleanup_error=script_failure(error)
+                save('cleanup-error',cleanup_error)
+                if failure is None: failure=cleanup_error
         save('mock-demo-http-receipt',{'schema':'routecache_mock_demo_http_receipt_v1','version':'0.3.0',
-             'source_commit':manifest['source_commit'],'success':failure is None and cleanup,
-             'requested_scenarios':args.scenarios,
+             'source_commit':manifest['source_commit'],'success':failure is None and cleanup and task_audit_complete,
+             'validator_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+             'controls_only':args.controls_only,'requested_scenarios':requested_scenarios,
+             'control_http_attempts_file':'control-http-attempts.jsonl','control_http_retries':control_retries,
+             'complete_task_audit':task_audit_complete,
              'checks_passed':checks,'failure':failure,'cleanup_audited_idle':cleanup,
              'task_ids':task_ids,'comparison_ids':comparison_ids,'formal_acceptance':False,
              'performance_target_verdict':'not_assessed','real_model_gpu_tokenizer':'not_used'})
@@ -278,7 +359,7 @@ def main():
             path=private/('manager.'+name+'.log')
             if path.exists():
                 (evidence/path.name).write_text(sanitize(path.read_text(errors='replace'),secrets),encoding='utf-8')
-    if failure or not cleanup:
+    if failure or not cleanup or not task_audit_complete:
         raise SystemExit('Installed Mock demo validation failed; inspect retained actual receipts')
 
 
