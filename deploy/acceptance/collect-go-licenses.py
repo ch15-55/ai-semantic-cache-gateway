@@ -53,7 +53,21 @@ def main():
             shutil.copyfile(path,folder/path.name)
         records.append({'module':module['Path'],'version':module['Version'],'files':[{'path':(folder/path.name).relative_to(args.payload).as_posix(),'sha256':hashlib.sha256(path.read_bytes()).hexdigest()} for path in files]})
     goroot=Path(subprocess.check_output(['go','env','GOROOT'],text=True).strip())
-    shutil.copyfile(goroot/'LICENSE',notices/'Go-LICENSE.txt')
+    go_license=goroot/'LICENSE'
+    if go_license.exists():
+        shutil.copyfile(go_license,notices/'Go-LICENSE.txt')
+    else:
+        override=Path(os.environ.get('ROUTECACHE_GO_LICENSE_FILE',''))
+        if not override.is_absolute() or not override.is_file() or override.is_symlink():
+            raise SystemExit('Missing GOROOT/LICENSE; ROUTECACHE_GO_LICENSE_FILE must name an existing absolute regular file')
+        if subprocess.check_output(['go','env','GOVERSION'],text=True).strip()!='go1.27.1':
+            raise SystemExit('Go license override is pinned to go1.27.1')
+        # Canonical copyright source: https://go.dev/LICENSE. Exact bytes were
+        # retained from the SHA256-verified go1.27.1 CI server payload.
+        content=override.read_bytes()
+        if hashlib.sha256(content).hexdigest()!='911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad':
+            raise SystemExit('Go go1.27.1 license override SHA256 mismatch')
+        (notices/'Go-LICENSE.txt').write_bytes(content)
     (notices/'go-module-inventory.json').write_text(json.dumps(records,indent=2)+'\n')
 
 
