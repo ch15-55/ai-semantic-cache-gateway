@@ -286,14 +286,16 @@ func bootstrapDesktop(state, bundle string) (Config, *desktopRuntime, error) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		resp, err := httpJSON(ctx, "GET", c.GatewayURL+"/admin/models", adminKey, nil)
-		cancel()
 		if err == nil {
 			_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 			resp.Body.Close()
+			cancel()
 			if err == nil && resp.StatusCode == 200 {
 				ready = true
 				break
 			}
+		} else {
+			cancel()
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
