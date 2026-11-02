@@ -6,8 +6,10 @@ import json
 import os
 import subprocess
 import time
+import traceback
 import urllib.error
 import urllib.request
+from collections import Counter
 from pathlib import Path
 from task_evidence import collect_task_evidence, sanitize
 
@@ -17,6 +19,8 @@ def main():
     parser.add_argument('--bundle', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--isolated-build-host', action='store_true')
+    parser.add_argument('--scenarios', nargs='+', choices=('normal','cache','backpressure','failure'),
+                        default=['normal','cache','backpressure','failure'])
     args = parser.parse_args()
     if not args.isolated_build_host or not args.bundle.is_absolute() or not args.output.is_absolute():
         parser.error('Explicit isolated validation host and absolute bundle/output paths required')
@@ -26,12 +30,12 @@ def main():
     evidence, private = output/'evidence', output/'private'
     evidence.mkdir(parents=True); private.mkdir(mode=0o700)
     manifest = json.loads((bundle/'local-demo/runtime-manifest.json').read_text())
-    assert manifest['schema'] == 'routecache_local_demo_runtime_v1' and manifest['version'] == '0.3.0'
+    assert manifest['schema'] == 'routecache_local_demo_runtime_v1' and manifest['version'] == '0.3.0', 'Bundled runtime schema/version mismatch'
     for entry in manifest['files'] + [manifest['gateway_config']]:
         path = (bundle/entry['path']).resolve(strict=True)
-        assert path.is_relative_to(bundle) and path.stat().st_size == entry['bytes']
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == entry['sha256']
-    assert {item['role'] for item in manifest['files']} == {'manager','gateway','mock','loadgen'}
+        assert path.is_relative_to(bundle) and path.stat().st_size == entry['bytes'], 'Bundled path/size mismatch: '+entry['path']
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == entry['sha256'], 'Bundled SHA256 mismatch: '+entry['path']
+    assert {item['role'] for item in manifest['files']} == {'manager','gateway','mock','loadgen'}, 'Bundled executable role inventory mismatch'
     state = private/'runtime-state'
     manager = next(bundle/item['path'] for item in manifest['files'] if item['role'] == 'manager')
     checks, task_ids, comparison_ids, secrets = [], [], [], []
@@ -53,7 +57,7 @@ def main():
         with response:
             status, raw = response.code, response.read(8*1024*1024+1)
         assert len(raw) <= 8*1024*1024, 'API response exceeds bounded evidence budget'
-        assert status in (expected if isinstance(expected, tuple) else (expected,)), (method,path,status)
+        assert status in (expected if isinstance(expected, tuple) else (expected,)), f'{method} {path}: HTTP {status}, expected {expected}'
         return json.loads(raw) if raw else {}
 
     def wait(path, terminal, timeout=150):
@@ -70,13 +74,17 @@ def main():
         snapshot = request('GET','/tasks/'+identity+'/snapshot')
         report = request('GET','/tasks/'+identity+'/report')
         save(identity+'-task',task); save(identity+'-snapshot',snapshot); save(identity+'-report',report)
-        assert task['state'] == 'finalized' and report['accounting_sealed']
-        assert not report['formal_acceptance'] and not report.get('diagnostic_report',False)
+        assert task['state'] == 'finalized' and report['accounting_sealed'], f'{scenario} {identity}: task not finalized/accounting sealed'
+        assert not report['formal_acceptance'] and not report.get('diagnostic_report',False), f'{scenario} {identity}: unexpected formal/diagnostic report'
         counts = snapshot['cumulative']
-        assert not snapshot['provisional'] and counts['http_inflight'] == 0 and counts['unfinished'] == 0
+        assert not snapshot['provisional'] and counts['http_inflight'] == 0 and counts['unfinished'] == 0, f'{scenario} {identity}: final snapshot still provisional/inflight/unfinished'
+        assert counts['planned'] == counts['succeeded']+counts['failed']+counts['unfinished']+counts['not_dispatched'], f'{scenario} {identity}: incomplete planned denominator'
+        assert counts['completed'] == counts['succeeded']+counts['failed'], f'{scenario} {identity}: completed does not equal success plus failure'
+        assert counts['granted']+counts['not_dispatched'] == counts['planned'], f'{scenario} {identity}: granted/unsent population differs from plan'
+        assert counts['failed'] == counts['http_429']+counts['http_503']+counts['other_failures'], f'{scenario} {identity}: failure categories omit failures'
         rendered = json.dumps(report,ensure_ascii=False)
-        assert all(secret not in rendered for secret in secrets if secret)
-        assert 'ci-mock-private-input' not in rendered
+        assert all(secret not in rendered for secret in secrets if secret), f'{scenario} {identity}: report leaked runtime credentials'
+        assert 'ci-mock-private-input' not in rendered, f'{scenario} {identity}: report leaked private input'
         details = []
         for index in range(1,int(counts['planned'])+1):
             detail = request('GET',f'/tasks/{identity}/requests/{index}')
@@ -86,7 +94,12 @@ def main():
         if scenario == 'backpressure':
             assert any(stage['status'] == 'capacity_rejected' for stage in stages), 'Missing actual Mock capacity rejection'
             assert any(stage.get('queue_rule_ms',0)>0 and stage.get('queue_wall_ms',0)>0 for stage in stages), 'Missing actual Mock queue wait'
-        return counts, stages
+        samples = [item.get('sample') or {} for item in details]
+        classifications = {
+            'http_status_counts':dict(Counter(str(item.get('status','unknown')) for item in samples)),
+            'terminal_class_counts':dict(Counter(item.get('terminal_class') or 'unknown' for item in samples)),
+            'transport_error_class_counts':dict(Counter(item.get('transport_error_class') or 'none_or_unobserved' for item in samples))}
+        return counts, stages, classifications
 
     try:
         stdout = (private/'manager.stdout.log').open('wb')
@@ -102,15 +115,15 @@ def main():
                 if descriptor.get('state') == 'ready': break
             except (FileNotFoundError,ValueError): pass
             time.sleep(.2)
-        assert descriptor and descriptor['state'] == 'ready'
-        assert descriptor['manager_pid'] == process.pid and descriptor['version'] == '0.3.0'
+        assert descriptor and descriptor['state'] == 'ready', 'Installed runtime did not publish a ready descriptor'
+        assert descriptor['manager_pid'] == process.pid and descriptor['version'] == '0.3.0', 'Ready descriptor PID/version does not match launched manager'
         token = Path(descriptor['management_token_file']).read_text().strip()
         config = json.loads((state/'manager.json').read_text())
         secrets = [Path(config[key]).read_text().strip() for key in ('management_token_file','gateway_key_file','gateway_admin_key_file')]
         base = descriptor['manager_url']+'/api/v1'
         request('GET','/health',expected=401,authenticated=False)
         health = request('GET','/health'); cap = request('GET','/mock-demo/capabilities')
-        assert cap['available'] and cap['runtime_owned'] and not health['standard_start_enabled']
+        assert cap['available'] and cap['runtime_owned'] and not health['standard_start_enabled'], 'Runtime capability unavailable/unowned or formal execution unexpectedly enabled'
         checks.append('installed_runtime_private_bootstrap_authentication_and_capability')
         save('runtime-identity',{'source_commit':manifest['source_commit'],'manifest':manifest,
              'manager_pid':process.pid,'gateway_pid':descriptor['gateway_pid'],'health':health,'capabilities':cap})
@@ -131,7 +144,7 @@ def main():
                    {item['id'] for item in after_limits[path]['items']} for path in before_limits), 'Invalid preview created a task or comparison'
         save('limits-populations',{'before':before_limits,'after':after_limits})
         checks.append('limits_reject_without_task_or_comparison_creation')
-        for scenario in ('normal','cache','backpressure','failure'):
+        for scenario in args.scenarios:
             population = 64 if scenario == 'failure' else 16
             body = {**base_request,'mock_config':dict(base_request['mock_config']),
                     'mock_demo':{**base_request['mock_demo'],'scenario':scenario,'max_requests':population,'repeat_ratio':.5 if scenario=='cache' else 0}}
@@ -143,29 +156,45 @@ def main():
                 body['mock_config'].update(error_rate=.2,overload_rate=.3,unavailable_rate=.3)
             preview = request('POST','/mock-demo/preview',body)
             plan = preview['plan']
-            assert plan['planned'] == population and plan['new_requests']+plan['repeat_requests'] == population
-            assert len(plan['entries']) == population and len({item['index'] for item in plan['entries']}) == population
+            assert plan['planned'] == population and plan['new_requests']+plan['repeat_requests'] == population, scenario+': preview changed NEW/REPEAT population'
+            assert len(plan['entries']) == population and len({item['index'] for item in plan['entries']}) == population, scenario+': missing/duplicate preview entries'
             save(scenario+'-preview',preview)
             normalized = preview['normalized_request']
             comparison = request('POST','/mock-demo/comparisons',normalized,'ci-demo-'+scenario,expected=(200,201))
             identity = comparison['id']; comparison_ids.append(identity)
             repeated = request('POST','/mock-demo/comparisons',normalized,'ci-demo-'+scenario,expected=(200,201))
-            assert repeated['id'] == identity
+            assert repeated['id'] == identity, scenario+': idempotent comparison created a second identity'
             comparison = wait('/mock-demo/comparisons/'+identity,('finalized','failed','stopped','interrupted'))
             save(scenario+'-comparison',comparison)
-            assert comparison['state'] == 'finalized' and not comparison['formal_acceptance']
-            assert comparison['plan_sha256'] == plan['plan_sha256']
+            assert comparison['state'] == 'finalized' and not comparison['formal_acceptance'], scenario+': comparison not finalized or incorrectly marked formal'
+            assert comparison['plan_sha256'] == plan['plan_sha256'], scenario+': comparison plan differs from preview'
             arms = [observe_task(comparison[key],scenario) for key in ('direct_task_id','gateway_task_id')]
-            assert all(arm[0]['planned'] == population for arm in arms)
+            assert all(arm[0]['planned'] == population for arm in arms), scenario+': arm planned population differs from preview'
             if scenario in ('normal','cache'):
-                assert comparison['comparable'], comparison.get('reasons')
-                assert all(arm[0]['failed'] == 0 and arm[0]['succeeded'] == population for arm in arms)
+                assert comparison['comparable'], scenario+': comparison not comparable: '+str(comparison.get('reasons'))
+                assert all(arm[0]['failed'] == 0 and arm[0]['succeeded'] == population for arm in arms), scenario+': expected complete successful arms'
             elif not comparison['comparable']:
-                assert comparison['reasons'] and all(value is None for value in comparison['improvement_percent'].values())
+                assert comparison['reasons'] and all(value is None for value in comparison['improvement_percent'].values()), scenario+': incomparable arms lack reasons or retain improvement values'
             if scenario == 'failure':
-                for counts, stages in arms:
-                    assert counts['http_429'] > 0 and counts['http_503'] > 0 and counts['failed'] > 0
-                    assert any(stage['status']=='injected_503' for stage in stages), 'Controlled 503 was not observed'
+                observed = {}
+                for name, (counts, stages, classifications) in zip(('direct','gateway'),arms):
+                    observed[name] = {'task_id':comparison[name+'_task_id'],'cumulative':counts,
+                        'mock_stage_count':len(stages),'mock_stage_status_counts':dict(Counter(stage['status'] for stage in stages)),
+                        **classifications}
+                save('failure-observations',{'schema':'routecache_mock_failure_observations_v1','source_commit':manifest['source_commit'],
+                    'comparison_id':identity,'plan_sha256':comparison['plan_sha256'],'arms':observed,
+                    'comparable':comparison['comparable'],'reasons':comparison['reasons'],
+                    'improvement_percent':comparison['improvement_percent'],'formal_acceptance':False,
+                    'gateway_cause_verified':False,'gateway_cause_note':'Actual HTTP classes are retained. Routing rejection, circuit breaking or error translation may change gateway statuses; these samples alone do not establish their cause.'})
+                direct, stages, _ = arms[0]
+                assert direct['http_429'] > 0 and direct['http_503'] > 0 and direct['failed'] > 0, 'failure direct: controlled 429 and 503 were not both observed'
+                assert any(stage['status']=='injected_503' for stage in stages), 'failure direct: actual injected_503 Mock stage missing'
+                gateway, _, classes = arms[1]
+                assert gateway['failed'] > 0 and any(status.isdigit() and int(status) > 0 and status != '200' and count > 0 for status,count in classes['http_status_counts'].items()), 'failure gateway: no actual non200 HTTP failure observed'
+                for name, values in observed.items():
+                    assert sum(values['http_status_counts'].values()) == population, 'failure '+name+': request status population does not match full plan'
+                    assert values['http_status_counts'].get('429',0) == values['cumulative']['http_429'], 'failure '+name+': HTTP 429 classification differs from snapshot'
+                    assert values['http_status_counts'].get('503',0) == values['cumulative']['http_503'], 'failure '+name+': HTTP 503 classification differs from snapshot'
             checks.append(scenario+'_direct_gateway_serial_complete_denominators')
         long_request = {**base_request,'duration_seconds':30,'mock_demo':{**base_request['mock_demo'],'max_requests':64}}
         comparison = request('POST','/mock-demo/comparisons',long_request,'ci-demo-stop',expected=(200,201))
@@ -181,16 +210,16 @@ def main():
         request('POST','/mock-demo/comparisons/'+comparison['id']+'/stop',{})
         stopped=wait('/mock-demo/comparisons/'+comparison['id'],('stopped','failed','interrupted'))
         save('stop-comparison',stopped)
-        assert stopped['state']=='stopped' and not stopped.get('gateway_task_id') and not stopped['comparable']
+        assert stopped['state']=='stopped' and not stopped.get('gateway_task_id') and not stopped['comparable'], 'Stop did not preserve stopped/incomparable state or launched second arm'
         observe_task(stopped['direct_task_id'],'stop')
         checks.append('idempotent_stop_drain_preserves_unsent_and_never_launches_second_arm')
         history=request('GET','/tasks?limit=50')
-        assert set(task_ids).issubset({item['id'] for item in history['items']})
+        assert set(task_ids).issubset({item['id'] for item in history['items']}), 'Finalized tasks missing from history'
         save('history',history)
         checks.append('history_and_sanitized_report_export')
         request('POST','/mock-demo/runtime/shutdown',{},expected=202)
         process.wait(timeout=30)
-        assert process.returncode == 0 and not (state/'runtime.json').exists()
+        assert process.returncode == 0 and not (state/'runtime.json').exists(), 'Idle shutdown did not exit cleanly/remove owned descriptor'
         previous_pid=process.pid
         process=subprocess.Popen([str(manager),'-desktop-mock','-desktop-state',str(state),'-desktop-bundle',str(bundle)],
                                  stdout=stdout,stderr=stderr,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
@@ -203,20 +232,22 @@ def main():
                 if descriptor.get('state')=='ready' and descriptor.get('manager_pid')==process.pid:break
             except (FileNotFoundError,ValueError):pass
             time.sleep(.2)
-        assert descriptor and descriptor['manager_pid']==process.pid and descriptor['state']=='ready'
+        assert descriptor and descriptor['manager_pid']==process.pid and descriptor['state']=='ready', 'Restart did not publish new manager identity as ready'
         token=Path(descriptor['management_token_file']).read_text().strip()
         config=json.loads((state/'manager.json').read_text())
         secrets.extend(Path(config[key]).read_text().strip() for key in ('management_token_file','gateway_key_file','gateway_admin_key_file'))
         base=descriptor['manager_url']+'/api/v1'
         restarted_history=request('GET','/tasks?limit=50')
-        assert set(task_ids).issubset({item['id'] for item in restarted_history['items']})
+        assert set(task_ids).issubset({item['id'] for item in restarted_history['items']}), 'Restart lost original task identities'
         persisted=request('GET','/mock-demo/comparisons')
-        assert set(comparison_ids).issubset({item['id'] for item in persisted['items']})
+        assert set(comparison_ids).issubset({item['id'] for item in persisted['items']}), 'Restart lost original comparison identities'
         save('restarted-history',{'previous_manager_pid':previous_pid,'manager_pid':process.pid,
                                   'tasks':restarted_history,'comparisons':persisted})
         checks.append('actual_manager_process_restart_preserves_task_and_comparison_history')
     except Exception as error:
-        failure={'type':type(error).__name__,'message':str(error)[:1000]}
+        frame=traceback.extract_tb(error.__traceback__)[-1]
+        failure={'type':type(error).__name__,'message':str(error)[:1000],
+                 'file':Path(frame.filename).name,'line':frame.lineno,'function':frame.name}
     finally:
         if base and token:
             for identity in comparison_ids:
@@ -239,6 +270,7 @@ def main():
                 save('cleanup-error',{'type':type(error).__name__,'message':str(error)[:500]})
         save('mock-demo-http-receipt',{'schema':'routecache_mock_demo_http_receipt_v1','version':'0.3.0',
              'source_commit':manifest['source_commit'],'success':failure is None and cleanup,
+             'requested_scenarios':args.scenarios,
              'checks_passed':checks,'failure':failure,'cleanup_audited_idle':cleanup,
              'task_ids':task_ids,'comparison_ids':comparison_ids,'formal_acceptance':False,
              'performance_target_verdict':'not_assessed','real_model_gpu_tokenizer':'not_used'})

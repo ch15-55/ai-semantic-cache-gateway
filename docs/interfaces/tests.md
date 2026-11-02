@@ -102,6 +102,8 @@ Qdrant 1.15.1 匹配源码在 `LocalShard::load` 同步删除 shard 的 `temp_se
 
 变更记录：2026-11-02，修正 Mock HTTP 负测将 0 默认值误当越界值的问题，改用负数验证拒绝，并保存请求前后 task/comparison 人口一致的回执；该检查不单独证明进程数量。`desktop-acceptance.yml` 的显式 `windows_only` 手动输入用于仅复验 Windows 受影响检查，跳过已有通过的 Linux 作业；选择性复验不改写原运行身份或结果。此处仅登记源码变更，实际结论以新隔离回执为准。
 
+变更记录：2026-11-02，根据Windows实际failure对照的完整64请求/臂回执，修正验证器将网关错误状态强求等同直连的断言。受控429/503及injected_503由direct实际证据确认；gateway必须保留实际非200失败，逐臂核对计划、完成、未派发和全部错误分类等式，不能把未知归因成后端503。新增failure-observations.json保存原累计、HTTP状态/Mock stage频数和不可比原因；路由、熔断或错误转换只列可能原因，不能由状态码反推已证因果。异常回执增加文件/行号/函数和明确断言原因。验证工具新增可选`--scenarios normal cache backpressure failure`（一个或多个，默认全部）；回执明确requested_scenarios，选择性补验仍执行stop/history/restart，但不冒称补跑未选择场景。产品、seed、Mock参数与网关协议不变；失败保留且不转为性能PASS。
+
 `.github/workflows/desktop-acceptance.yml` 是独立的候选构建入口，不改变 `repository-hygiene.yml` 或 `run-all.ps1`。首次工作流仅存在于功能分支时由 `feat/desktop-acceptance*` 分支 push 触发；同名前缀 head 的相关路径 PR 也构建。合并到默认分支前不依赖 `workflow_dispatch` 可见性。分支上传由主控在用户授权范围内统一执行，工作流不自行推送、合并、发 release 或部署现环境。
 
 权限固定 `contents: read`；不使用 secrets、`pull_request_target`、仓库写令牌或 self-hosted runner。包括 fork PR 在内均视为不可信代码，只在固定 GitHub hosted Windows/Linux 一次性 runner 上构建及运行本作业所属 Mock HTTP 验证；PR artifacts 仍需审阅，不能自动认证正式 release。现有模型/GPU/向量库/端口、冻结输入和证据目录均不接入。
