@@ -33,6 +33,14 @@ public static class MockDemoScenarioRunner
             try { await new LocalMockRuntime(Path.Combine(privateDir, "missing-bundle"), Path.Combine(privateDir, "missing-runtime")).EnsureAsync(); throw new InvalidOperationException("组件缺失未被拒绝。"); }
             catch (FormatException ex) { checks["specific_startup_failure"] = ex.Message.Contains("runtime-manifest.json") && ex.Message.Contains("安装"); }
             await vm.MockDemo.PreviewAsync(); checks["runtime_ready"] = vm.Connected;
+            foreach (var scenario in vm.MockDemo.Scenarios)
+            {
+                vm.MockDemo.SelectedScenario = scenario;
+                await vm.MockDemo.PreviewAsync();
+                if (vm.MockDemo.PlanEntries.Count != 64) throw new FormatException($"{scenario.Label} 默认完整计划未被服务端接受。");
+            }
+            checks["default_scenario_plans"] = true;
+            vm.MockDemo.SelectedScenario = vm.MockDemo.Scenarios[1]; await vm.MockDemo.PreviewAsync();
             checks["preview"] = vm.MockDemo.PlanEntries.Count > 0 && vm.MockDemo.PlanEntries.Any(e => e.Kind.Equals("NEW", StringComparison.OrdinalIgnoreCase)) && vm.MockDemo.PlanEntries.Any(e => e.Prompt.Contains("[RouteCache demo sample "));
             if (!checks["preview"]) throw new FormatException("计划未包含实际 NEW 编号。");
             await CaptureAsync("02-mock-preview", window, vm, evidence, screenshots);

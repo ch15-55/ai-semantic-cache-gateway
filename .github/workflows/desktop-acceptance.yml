@@ -20,6 +20,11 @@ on:
       - '.github/workflows/desktop-acceptance.yml'
   workflow_dispatch:
     inputs:
+      windows_only:
+        description: Validate only changed desktop code; reuse unchanged Linux, model and L3 receipts
+        type: boolean
+        required: false
+        default: false
       capture_ui:
         description: Capture real initial WPF windows (requires an interactive Windows runner session)
         type: boolean
@@ -54,6 +59,11 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: '10.0.403'
+      - name: Check changed desktop delivery structure
+        shell: pwsh
+        run: |
+          go run ./tools/structurecheck -root $env:GITHUB_WORKSPACE
+          if ($LASTEXITCODE -ne 0) { throw 'Desktop delivery structure check failed.' }
       - name: Restore and build native WPF
         shell: pwsh
         run: |
@@ -199,7 +209,7 @@ jobs:
             ${{ runner.temp }}/routecache-win/*-SHA256SUMS
 
   linux-server:
-    if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'feat/desktop-acceptance')
+    if: (github.event_name != 'pull_request' || startsWith(github.head_ref, 'feat/desktop-acceptance')) && (github.event_name != 'workflow_dispatch' || !inputs.windows_only)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:

@@ -35,6 +35,7 @@ public sealed class MockDemoViewModel : ObservableObject, IDisposable
     {
         this.getApi = getApi; this.canEdit = canEdit; this.canRecover = canRecover ?? canEdit; this.runtimeShutdown = runtimeShutdown ?? (() => { }); this.connect = connect; this.start = start; this.attach = attach; this.refresh = refresh; this.error = error; this.store = store; this.session = session;
         selectedScenario = Scenarios[1]; selectedPath = Paths[1];
+        Settings.Apply(DemoDefaults());
         PreviewCommand = new AsyncCommand(PreviewAsync, () => Editable, HandleError);
         StartCommand = new AsyncCommand(StartAsync, () => Editable, HandleError);
         CompareCommand = new AsyncCommand(CompareAsync, () => Editable || HasPendingComparison && !working && this.canRecover(), HandleError);
@@ -48,6 +49,7 @@ public sealed class MockDemoViewModel : ObservableObject, IDisposable
     public IReadOnlyList<MockDemoScenario> Scenarios { get; } = [new("normal", "正常响应", "低并发、全部 NEW，观察首字及生成"), new("cache", "缓存命中", "先 NEW 后重复，对照真实 HIT 与工作单位"), new("backpressure", "排队与背压", "8 路请求、容量 2，观察实际等待和 503"), new("failure", "受控失败", "受控 429/503 注入，保留全部失败分母")];
     public IReadOnlyList<Choice> Paths { get; } = [new("direct", "直连本任务自有 Mock"), new("gateway", "经过本机 RouteCache 网关")];
     public MockSettingsViewModel Settings { get; } = new();
+    private static MockConfig DemoDefaults() => new() { PrefillMs = 30, DecodeMs = 2, TokensMin = 16, TokensMax = 32, QueueCapMs = 100, PrefixCacheCapacity = 0 };
     public ObservableCollection<MockDemoPlanEntry> PlanEntries { get; } = [];
     public ObservableCollection<MockDemoComparison> Comparisons { get; } = [];
     public MockDemoComparison? SelectedComparison { get => selectedComparison; set { Set(ref selectedComparison, value); OpenComparisonCommand.Refresh(); } }
@@ -82,9 +84,9 @@ public sealed class MockDemoViewModel : ObservableObject, IDisposable
         set
         {
             if (!Editable || value is null || !Set(ref selectedScenario, value)) return;
-            Settings.Apply(new MockConfig());
+            Settings.Apply(DemoDefaults());
             Concurrency = value.Value == "backpressure" ? "8" : "2"; RepeatRatio = value.Value == "normal" ? "0" : "0.5";
-            if (value.Value == "backpressure") { Settings.MaxInflight = "2"; Settings.QueueThreshold = "1"; }
+            if (value.Value == "backpressure") { Settings.MaxInflight = "2"; Settings.QueueThreshold = "1"; Settings.QueueSlopeMs = "100"; Settings.QueueCapMs = "500"; }
             if (value.Value == "failure") { Settings.ErrorRate = "0"; Settings.OverloadRate = "0.2"; Settings.UnavailableRate = "0.2"; }
             InvalidatePreview();
         }

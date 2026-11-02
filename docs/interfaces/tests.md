@@ -100,6 +100,8 @@ Qdrant 1.15.1 匹配源码在 `LocalShard::load` 同步删除 shard 的 `temp_se
 
 变更记录：2026-11-02，新增 0.3.0 安装包一键 Mock 与四场景 CI 定义；本地未编译/执行，待同候选隔离作业。
 
+变更记录：2026-11-02，修正 Mock HTTP 负测将 0 默认值误当越界值的问题，改用负数验证拒绝，并保存请求前后 task/comparison 人口一致的回执；该检查不单独证明进程数量。`desktop-acceptance.yml` 的显式 `windows_only` 手动输入用于仅复验 Windows 受影响检查，跳过已有通过的 Linux 作业；选择性复验不改写原运行身份或结果。此处仅登记源码变更，实际结论以新隔离回执为准。
+
 `.github/workflows/desktop-acceptance.yml` 是独立的候选构建入口，不改变 `repository-hygiene.yml` 或 `run-all.ps1`。首次工作流仅存在于功能分支时由 `feat/desktop-acceptance*` 分支 push 触发；同名前缀 head 的相关路径 PR 也构建。合并到默认分支前不依赖 `workflow_dispatch` 可见性。分支上传由主控在用户授权范围内统一执行，工作流不自行推送、合并、发 release 或部署现环境。
 
 权限固定 `contents: read`；不使用 secrets、`pull_request_target`、仓库写令牌或 self-hosted runner。包括 fork PR 在内均视为不可信代码，只在固定 GitHub hosted Windows/Linux 一次性 runner 上构建及运行本作业所属 Mock HTTP 验证；PR artifacts 仍需审阅，不能自动认证正式 release。现有模型/GPU/向量库/端口、冻结输入和证据目录均不接入。

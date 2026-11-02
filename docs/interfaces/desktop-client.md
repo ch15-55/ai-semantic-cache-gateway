@@ -38,6 +38,8 @@ CI 配置 width/height 指窗口外框 DIP。CI-only 的自有窗口 max-track h
 
 新安装默认进入一级左导航「Mock 测试演示」。四类原生场景卡为 normal/cache/backpressure/failure；默认并发 2、30 秒、总请求 64，两条可编辑输入模板。手动输入每行一条，TXT/JSONL 使用既有严格 UTF-8 有界解析。基础区仅路径/并发/时长/总请求；重复比率、唯一 seed、工作单位时延、容量、队列与三类受控注入位于折叠高级区。所有 Mock 路径（包括旧自定义页）并发不超过 min(服务器能力,200)，201 明确拒绝；真实模型 300 能力不回退。failure 默认 429=.2、503=.2、500=0；三比例之和≤1，受控 503 与容量拒绝不混称。
 
+独立演示使用 M17 的短演示参数：基础首字 30ms、生成间隔 2ms/工作单位、输出 16–32 工作单位、排队上限 100ms、前缀缓存容量 0；背压卡额外设排队增量 100ms、上限 500ms。初次打开和场景切换均应用此本任务预设，避免将旧自定义 Mock 的较长排队预算套入 64 请求/30 秒的一键流程。旧 MockConfig 默认值及后端预算校验不变。安装后 CI 逐卡提交默认 preview，要求四种完整计划都被实际管理服务接受，不在客户端复制后端预算公式。
+
 M17 契约唯一来源为 [Mock demo API v0.3.0](../desktop-acceptance/mock-demo-api.md)。客户端调用 `/mock-demo/capabilities`、`/preview`，显示服务端展开的 NEW 编号、源身份与 REPEAT 引用、计划真实重复比率、时间及 hash；提交服务端 `normalized_request`，不复制计划、排压或测量逻辑。多模板必须全部被服务端接受，不静默截断。实际 HIT 与计划重复比率独立呈现。
 
 一键启动仅校验并调用 `<安装根>/local-demo/acceptance-manager.exe -desktop-mock -desktop-state <本用户私有绝对目录> -desktop-bundle <安装根>`；默认 state 为系统 LocalApplicationData 下 `RouteCache/Desktop/MockDemo`。manifest 四组件的 SHA256/字节数在启动前核对；复用 `<state>/runtime.json` 前核对版本、manifest hash、manager/gateway 的实际 PID/OS 启动时间/可执行路径/摘要，再用自动生成的私有管理 token 核对 authenticated health.resource_id 与 capabilities.runtime_owned。未知旧进程/过期记录不接管、不强杀、不重写；组件缺失、校验/权限/冲突与 35 秒无就绪记录均给出具体原因和修复动作。用户无需 API Key。运行 token 只读私有文件并复用既有 DPAPI session，不进入报告或命令行。
@@ -71,3 +73,5 @@ M17 契约唯一来源为 [Mock demo API v0.3.0](../desktop-acceptance/mock-demo
 2026-11-02：0.3.0 新增一级本机 Mock 演示、受控安装 runtime、M17 服务端计划/串行比较、全局活动锁、原生实际趋势与完整分母；新增纯客户端 self-check 和显式安装包原生场景源码。构建、自检、UI 与实际负载由 root 串行验证，本代理未执行。
 
 2026-11-02：本机切换门禁补齐尚未连接时保存的未知 task/标准 run/比较与全部 pending：原所属目标未核对时不调用 bootstrap、不创建任务、不改目标或清 session。仅已校验的同一 owned descriptor 可恢复旧身份；活动身份恢复后继续锁定新创建。认证空闲 shutdown 成功才清已关闭引用，避免正常关闭服务后重开被旧闭合引用永久阻塞。新增六类纯客户端无启动/无create/无清身份回归源码，未执行。
+
+2026-11-02：保留 38ad77b 安装后默认 preview 的时长不足失败；独立演示改用 M17 已定义的短演示配置，并用实际管理服务逐卡验证默认完整计划。全局 Mock 默认、冻结参数及服务端预算门槛未改；修复需由同候选安装 CI 验证。

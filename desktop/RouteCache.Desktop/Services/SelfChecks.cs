@@ -44,11 +44,14 @@ public static class SelfChecks
         {
             using var vm = new MockDemoViewModel(() => null, () => true, () => Task.CompletedTask, _ => Task.CompletedTask, _ => Task.CompletedTask, () => { }, _ => { }, new SessionStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), "session.dpapi")), new LocalSession());
             var request = vm.BuildRequest(); Require(request.Concurrency == 2 && request.DurationSeconds == 30 && request.MockDemo is { MaxRequests: 64, RepeatRatio: .5 } && request.Inputs.Count == 2);
+            Require(request.MockConfig is { PrefillMs: 30, DecodeMs: 2, TokensMin: 16, TokensMax: 32, QueueCapMs: 100, PrefixCacheCapacity: 0 });
             Require(ClientTaskPolicy.MockConcurrencyLimit(300) == 200 && ClientTaskPolicy.MockConcurrencyLimit(17) == 17 && ClientTaskPolicy.ConcurrencyLimit(300) == 300);
             vm.Concurrency = "201"; Reject(() => vm.BuildRequest()); vm.Concurrency = "200"; Require(vm.BuildRequest().Concurrency == 200);
             vm.SelectedScenario = vm.Scenarios[0]; Require(vm.BuildRequest().MockDemo!.RepeatRatio == 0);
-            vm.SelectedScenario = vm.Scenarios[2]; Require(vm.BuildRequest() is { Concurrency: 8, MockConfig: { MaxInflight: 2, QueueThreshold: 1 } });
+            vm.SelectedScenario = vm.Scenarios[2]; Require(vm.BuildRequest() is { Concurrency: 8, MockConfig: { MaxInflight: 2, QueueThreshold: 1, QueueSlopeMs: 100, QueueCapMs: 500 } });
             vm.SelectedScenario = vm.Scenarios[3]; Require(vm.BuildRequest().MockConfig is { ErrorRate: 0, OverloadRate: .2, UnavailableRate: .2 });
+            vm.SelectedScenario = vm.Scenarios[1]; Require(vm.BuildRequest().MockConfig is { QueueCapMs: 100, MaxInflight: 200, OverloadRate: 0, UnavailableRate: 0 });
+            Require(new MockConfig() is { PrefillMs: 120, DecodeMs: 8, TokensMin: 20, TokensMax: 80, QueueCapMs: 1500, PrefixCacheCapacity: 64 });
         });
         Check("mock_demo_503_injection_is_independent_and_sum_bounded", () =>
         {

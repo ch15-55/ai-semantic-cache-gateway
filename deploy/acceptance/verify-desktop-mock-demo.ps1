@@ -31,7 +31,7 @@ if (-not $ui.WaitForExit(240000)) { throw 'Installed native Mock demo scenario t
 $receiptPath = Join-Path $uiOutput 'mock-demo-scenario-receipt.json'
 $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
 if ($ui.ExitCode -ne 0 -or -not $receipt.success -or $receipt.process_id -ne $ui.Id -or $receipt.version -ne '0.3.0') { throw 'Installed native Mock demo scenario failed.' }
-foreach ($check in @('visible_entry','limits','specific_startup_failure','runtime_ready','preview','native_observations','stop_drained','export','history','runtime_shutdown')) {
+foreach ($check in @('visible_entry','limits','specific_startup_failure','runtime_ready','default_scenario_plans','preview','native_observations','stop_drained','export','history','runtime_shutdown')) {
     if ($receipt.checks.$check -ne $true) { throw "Missing actual native UI check: $check" }
 }
 if (@($receipt.screenshots).Count -lt 1) { throw 'Native Mock demo screenshots missing.' }

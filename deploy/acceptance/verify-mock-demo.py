@@ -121,11 +121,16 @@ def main():
                 'queue_threshold':16,'queue_slope_ms':80,'queue_cap_ms':1000,'prefix_cache_capacity':0,
                 'prefix_hit_factor':.25,'max_inflight':200,'error_rate':0,'overload_rate':0,'unavailable_rate':0},
             'mock_demo':{'scenario':'normal','path':'direct','max_requests':16,'repeat_ratio':0}}
-        for field, value in (('concurrency',0),('concurrency',int(cap['max_concurrency'])+1),('duration_seconds',0),('inputs',[])):
+        before_limits = {path: request('GET',path) for path in ('/tasks?limit=50','/mock-demo/comparisons')}
+        for field, value in (('concurrency',-1),('concurrency',int(cap['max_concurrency'])+1),('duration_seconds',-1),('inputs',[])):
             request('POST','/mock-demo/preview',{**base_request,field:value},expected=400)
         request('POST','/mock-demo/preview',{**base_request,'mock_demo':{**base_request['mock_demo'],'max_requests':int(cap['max_requests'])+1}},expected=400)
         request('POST','/mock-demo/preview',{**base_request,'mock_config':{**base_request['mock_config'],'unavailable_rate':1.01}},expected=400)
-        checks.append('limits_reject_before_process_or_task_creation')
+        after_limits = {path: request('GET',path) for path in before_limits}
+        assert all({item['id'] for item in before_limits[path]['items']} ==
+                   {item['id'] for item in after_limits[path]['items']} for path in before_limits), 'Invalid preview created a task or comparison'
+        save('limits-populations',{'before':before_limits,'after':after_limits})
+        checks.append('limits_reject_without_task_or_comparison_creation')
         for scenario in ('normal','cache','backpressure','failure'):
             population = 64 if scenario == 'failure' else 16
             body = {**base_request,'mock_config':dict(base_request['mock_config']),
