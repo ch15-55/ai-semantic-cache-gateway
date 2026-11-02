@@ -106,7 +106,7 @@ func TestWindowsOwnedConsoleBreak(t *testing.T) {
 	}
 	helper := func() ([]byte, error) {
 		cmd := command("signal")
-		configureLoadgenProcess(cmd) // helper starts without its parent's console
+		configureOwnedProcess(cmd) // helper must detach its own initial console before attaching target
 		return cmd.CombinedOutput()
 	}
 	writeIdentity(started.Add(-time.Second))
