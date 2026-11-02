@@ -187,7 +187,20 @@ public sealed class MockDemoViewModel : ObservableObject, IDisposable
         if (!Editable) throw new FormatException("活动或待确认请求期间不能更改输入。");
         var file = await InputParser.ReadFileAsync(path); var parsed = InputParser.ParseText(file.Text, file.JsonLines); imported = parsed.Prompts; inputText = string.Join("\n", imported); ChangedInput(); Status = $"已导入 {imported.Count:N0} 条原始模板；不截断、不丢弃。";
     }
-    private async Task ShutdownAsync() { if (!Editable) return; await getApi()!.ShutdownMockRuntimeAsync(); runtimeShutdown(); RuntimeStatus = "已请求所属本机服务空闲退出。请等待运行记录移除后升级；再次演示会重新验证并启动。"; }
+    internal async Task ShutdownAsync()
+    {
+        if (!Editable) throw new FormatException("仍有活动、待确认身份或操作正在完成；请先等待停止排空和归账，再关闭本机服务。");
+        if (getApi() is not AcceptanceApi api || capabilities?.RuntimeOwned != true) throw new FormatException("当前没有已验证的所属本机服务连接，未发送关闭请求。");
+        Working(true);
+        try
+        {
+            var acknowledgement = await api.ShutdownMockRuntimeAsync();
+            if (!acknowledgement.TryGetProperty("state", out var state) || state.GetString() != "stopping") throw new FormatException("本机服务关闭响应缺少 stopping 确认；保留原服务身份，请核对运行记录。");
+            runtimeShutdown();
+            RuntimeStatus = "所属服务已接受空闲关闭，已断开本机观察连接。请等待运行记录移除后升级；再次演示会重新验证并启动。";
+        }
+        finally { Working(false); }
+    }
     public async Task HistoryAsync() { var items = await getApi()!.MockComparisonsAsync(); Comparisons.Clear(); foreach (var item in items.Items) Comparisons.Add(item); OnPropertyChanged(nameof(SelectedComparison)); OpenComparisonCommand.Refresh(); }
     private async Task OpenSelectedAsync() { if (SelectedComparison is null) return; session.MockComparisonId = SelectedComparison.Id; store.Save(session); ApplyComparison(await getApi()!.MockComparisonAsync(SelectedComparison.Id)); Watch(); }
     private void HandleError(Exception ex) { Status = ex is FormatException or ApiException ? ex.Message : "操作未完成，请检查本机组件状态与服务连接后重试。"; error(ex); }

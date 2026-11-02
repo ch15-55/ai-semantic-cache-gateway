@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -29,8 +30,9 @@ func processStartedAt(pid int) (time.Time, error) {
 	return time.Unix(0, creation.Nanoseconds()).UTC(), nil
 }
 
-// A tiny owned helper attaches only to the child's console and sends a break to
-// that child's process group. No process enumeration or unowned PID signalling.
+// CREATE_NEW_CONSOLE does not establish a targetable CREATE_NEW_PROCESS_GROUP.
+// A helper may broadcast only after proving this console contains the owned
+// child and itself, and no other processes.
 func signalOwnedProcess(cmd *exec.Cmd) error {
 	start, e := processStartedAt(cmd.Process.Pid)
 	if e != nil {
@@ -40,9 +42,15 @@ func signalOwnedProcess(cmd *exec.Cmd) error {
 	if e != nil {
 		return e
 	}
-	helper := exec.Command(self, "-desktop-signal", strconv.Itoa(cmd.Process.Pid), "-desktop-signal-start", start.Format(time.RFC3339Nano), "-desktop-signal-image", cmd.Path)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	helper := exec.CommandContext(ctx, self, "-desktop-signal", strconv.Itoa(cmd.Process.Pid), "-desktop-signal-start", start.Format(time.RFC3339Nano), "-desktop-signal-image", cmd.Path)
 	helper.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	return helper.Run()
+	err := helper.Run()
+	if ctx.Err() != nil {
+		return errors.New("owned console signal helper timed out")
+	}
+	return err
 }
 func runDesktopSignal(pid int, started, image string) error {
 	expected, e := time.Parse(time.RFC3339Nano, started)
@@ -73,11 +81,42 @@ func runDesktopSignal(pid int, started, image string) error {
 		return callError
 	}
 	defer kernel.NewProc("FreeConsole").Call()
-	ret, _, callError = kernel.NewProc("GenerateConsoleCtrlEvent").Call(1, uintptr(uint32(pid)))
+	// AttachConsole resets handlers. A NULL handler ignores CTRL_C only, so use
+	// a real CTRL_BREAK handler to keep this broadcast helper alive.
+	observed := make(chan struct{}, 1)
+	handler := syscall.NewCallback(func(event uint32) uintptr {
+		if event == 1 {
+			select {
+			case observed <- struct{}{}:
+			default:
+			}
+			return 1
+		}
+		return 0
+	})
+	ret, _, callError = kernel.NewProc("SetConsoleCtrlHandler").Call(handler, 1)
 	if ret == 0 {
 		return callError
 	}
-	return nil
+	var members [2]uint32
+	ret, _, callError = kernel.NewProc("GetConsoleProcessList").Call(uintptr(unsafe.Pointer(&members[0])), uintptr(len(members)))
+	if ret == 0 {
+		return callError
+	}
+	self := uint32(os.Getpid())
+	if ret != 2 || !((members[0] == uint32(pid) && members[1] == self) || (members[1] == uint32(pid) && members[0] == self)) {
+		return errors.New("owned console contains unknown or missing process members; signal refused")
+	}
+	ret, _, callError = kernel.NewProc("GenerateConsoleCtrlEvent").Call(1, 0)
+	if ret == 0 {
+		return callError
+	}
+	select {
+	case <-observed:
+		return nil
+	case <-time.After(2 * time.Second):
+		return errors.New("owned console break delivery was not observed by helper")
+	}
 }
 
 func configureLoadgenProcess(cmd *exec.Cmd) {

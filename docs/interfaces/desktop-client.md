@@ -50,6 +50,8 @@ M17 契约唯一来源为 [Mock demo API v0.3.0](../desktop-acceptance/mock-demo
 
 新增 `--ci-mock-demo-scenario <absolute-output-dir>` 与旧 CI 场景并存，仅认可既有 GITHUB_ACTIONS/fixture 双门禁；使用安装目录真实组件与 output/private 独立状态，检查原生入口、计划、运行观测、200 边界、具体启动错误、停止归账、历史、报告与空闲 shutdown。`mock-demo-scenario-receipt.json` 分列实际 checks、失败与原生 WPF 渲染截图 hash/实际视口/DPI；四比较由 M15 独立真实 HTTP 场景核验，UI receipt 明确 not_run_by_ui_scenario。private 目录不得上传 artifact。
 
+空闲 shutdown 在请求期间锁定新的演示操作；收到 `state=stopping` 确认后才清除闭合引用并取消/断开本机观察连接。服务端拒绝时保留身份及具体错误。CI 不通过 async-void 命令忽略关闭错误：先要求命令可用，再等待同一关闭方法与 runtime marker 清除；回执记录关闭前后非秘密状态，接受但 marker 未清除与命令不可用分别报错。原生截图可在专属 CI 内通过 WPF 滚动到指标、趋势和请求链路区域，记录实际滚动偏移与可见区域身份；不操作本机鼠标键盘，仍为 WPF 控件渲染而非物理屏幕截图。
+
 ## 禁止事项
 
 不得绕过网关、把 SSE 分块当 tokenizer token、平均多个 P99、用配置并发代替 HTTP 在途，或把 Mock/回放数据包装为真实模型验收。不得在未授权的当前压测主机执行预览与构建。
@@ -75,3 +77,5 @@ M17 契约唯一来源为 [Mock demo API v0.3.0](../desktop-acceptance/mock-demo
 2026-11-02：本机切换门禁补齐尚未连接时保存的未知 task/标准 run/比较与全部 pending：原所属目标未核对时不调用 bootstrap、不创建任务、不改目标或清 session。仅已校验的同一 owned descriptor 可恢复旧身份；活动身份恢复后继续锁定新创建。认证空闲 shutdown 成功才清已关闭引用，避免正常关闭服务后重开被旧闭合引用永久阻塞。新增六类纯客户端无启动/无create/无清身份回归源码，未执行。
 
 2026-11-02：保留 38ad77b 安装后默认 preview 的时长不足失败；独立演示改用 M17 已定义的短演示配置，并用实际管理服务逐卡验证默认完整计划。全局 Mock 默认、冻结参数及服务端预算门槛未改；修复需由同候选安装 CI 验证。
+
+2026-11-02：保留 7f62239 安装后 shutdown 超时及最终二次 Dispose 异常证据；桌面关闭改为收到 stopping 后取消观察连接，MainViewModel 释放幂等；CI 直接等待相同关闭方法并记录具体前后状态，补充真实滚动视口内的指标/趋势/链路渲染。未加长关闭时限，待同候选 CI 执行。

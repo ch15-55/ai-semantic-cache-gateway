@@ -22,7 +22,9 @@ Direct只使用安装资源清单中、本任务刚启动并核对过身份的Mo
 
 新增snapshot.mock_queue_observation来自所属Mock实际/metrics的waiting/running；累计/滚动metric.mock_queue来自真实request_id对应stage.queue_wall_ms，多个backend尝试身份歧义时留null。running包含waiting，不能相加；gateway_queue_ms始终缺测null。Mock decode仍ms/work_unit，真实token TPOT仍按原可靠证明门禁。
 
-新增 `-desktop-mock -desktop-state ABS -desktop-bundle ABS` 消费安装内四exe与gateway模板的SHA256/bytes/version清单，随机私有密钥、loopback动态端口、M15模板占位替换、所属gateway子进程；不需要用户key、模型、GPU或下载。state下manager.json/resource.json及runtime.json详见新契约；descriptor保存真实OS进程创建时刻、exe/hash、resource_id、manifest hash，health新增resource_id/mock_max_concurrency。重复bootstrap不接管未知PID，旧pending/runtime/资源marker一律保留并具体报错。POST /mock-demo/runtime/shutdown只允许所属闲置runtime，排空后关管理器和自有gateway；异常或强制关闭保留诊断。Windows自有子进程使用隐藏独立console，辅助进程核对PID/OS创建时间/image后仅向其process group发送CTRL_BREAK，失败才有限兜底强制停止本进程句柄。
+新增 `-desktop-mock -desktop-state ABS -desktop-bundle ABS` 消费安装内四exe与gateway模板的SHA256/bytes/version清单，随机私有密钥、loopback动态端口、M15模板占位替换、所属gateway子进程；不需要用户key、模型、GPU或下载。state下manager.json/resource.json及runtime.json详见新契约；descriptor保存真实OS进程创建时刻、exe/hash、resource_id、manifest hash，health新增resource_id/mock_max_concurrency。重复bootstrap不接管未知PID，旧pending/runtime/资源marker一律保留并具体报错。POST /mock-demo/runtime/shutdown只允许所属闲置runtime，排空后关管理器和自有gateway；异常或强制关闭保留诊断。Windows自有子进程使用隐藏独立console；辅助进程先核对PID/OS创建时间/image，Attach后重新注册真实CTRL_BREAK handler，再用固定两槽GetConsoleProcessList证明仅目标和helper。列表溢出、缺失或未知成员均拒绝；只有已证明独占的console允许以group=0广播CTRL_BREAK。helper吞自身事件并在2秒内核对已收到，整个helper由5秒CommandContext限制；网关随后保留原8秒退出等待及仅本进程句柄强停兜底，强停或错误仍保留marker。没有console快照与广播间对恶意同账户附加进程的原子隔离保证。
+
+Windows信号语义依据微软 [GenerateConsoleCtrlEvent](https://learn.microsoft.com/en-us/windows/console/generateconsolectrlevent)、[GetConsoleProcessList](https://learn.microsoft.com/en-us/windows/console/getconsoleprocesslist)、[SetConsoleCtrlHandler](https://learn.microsoft.com/en-us/windows/console/setconsolectrlhandler)：CREATE_NEW_CONSOLE不是可用PID定向组；Attach会重置handler，NULL handler不能忽略BREAK。
 
 
 完整 DTO 与错误语义参见 `docs/desktop-acceptance/api-contract.md`。监听仅数字 loopback 地址；远程通过安装者配置的 HTTPS ingress 或 SSH 转发。所有 `/api/v1/*`，包括 health、SSE、文件下载，均要求管理 Bearer token。`/connectors/<id>/v1/chat/completions` 单独验证服务端网关凭据，只允许 POST，不使用管理令牌。
@@ -153,3 +155,5 @@ run 公共字段精确为 `{id,approval_id,state,created_at,updated_at,material_
 | 2026-11-02 | 新独立候选实现能力协商至 300、保留旧缺省 200；增加默认关闭的受控 usage/logprobs byte 证明与条件真实 TPOT、明确分块时序估算及不可用原因、真实缓存层级统计，并接入本地引擎/标准只读模块路由。源码及测试待下一隔离 CI，不追溯修改旧 CI/evidence 结论。 |
 
 变更记录：2026-11-02，0.3.0 新增有界本机Mock bootstrap、共享预览/派发验证、四场景、Direct/Gateway串行对照、真实Mock队列观测与200并发硬门；保留旧真实/标准准入。新增单元及显式CI bundle进程测试源码；本次实施代理未运行编译、服务、负载或测试，统一验证由主代理串行执行。
+
+变更记录：2026-11-02，根据原38ad77b包在自有闲置bootstrap关闭时网关被迫强停、marker保留的实际复现，修复Windows独立console错误PID组定向。仅在console成员严格核清后广播，保留image/创建时刻验证，新增helper超时与自身BREAK确认；新增Windows实际子进程回归，拒绝错误创建时刻并核对目标真实收到BREAK且优雅退出。未修改网关正式源码、旧证据或Linux信号实现；本代理未运行构建与测试，实际回归由主代理隔离串行执行。

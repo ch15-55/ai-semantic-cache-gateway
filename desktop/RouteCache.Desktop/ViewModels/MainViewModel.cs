@@ -18,6 +18,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private readonly ManagementConnection management;
     private readonly LocalMockRuntime localRuntime = new();
     private bool localRuntimeConnected;
+    private bool disposed;
     private AcceptanceApi? api => management.Api;
     private CancellationTokenSource? observation;
     private HealthInfo? health;
@@ -363,6 +364,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         if (HasAnyActiveTask || HasUnconfirmedCreation) throw new FormatException("仍有活动或未确认身份，不能清除本机服务引用。");
         // Only an authenticated idle shutdown acknowledgement permits clearing closed references.
         session.RunId = null; Standard.ClearSavedReference(); MockDemo.ClearClosedReference(); store.Save(session);
+        InvalidateConnection();
     }
     private async Task CreateDemoTaskAsync(CreateTaskRequest request)
     {
@@ -884,7 +886,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         LocalModels?.RefreshAccess(); Standard?.RefreshAccess(); MockDemo?.RefreshAccess();
         OnPropertyChanged(nameof(EditorEnabled)); OnPropertyChanged(nameof(CanConfigureModel)); OnPropertyChanged(nameof(CanExport)); OnPropertyChanged(nameof(ConfigurationEnabled)); OnPropertyChanged(nameof(ConnectionSettingsEnabled));
     }
-    public void Dispose() { observation?.Cancel(); observation?.Dispose(); LocalModels.Dispose(); Standard.Dispose(); MockDemo.Dispose(); management.Dispose(); }
+    public void Dispose() { if (disposed) return; disposed = true; observation?.Cancel(); observation?.Dispose(); observation = null; LocalModels.Dispose(); Standard.Dispose(); MockDemo.Dispose(); management.Dispose(); }
 }
 
 public sealed record FlowNode(string Name, string Detail, bool Observed, string Tone = "normal");
