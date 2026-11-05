@@ -1,0 +1,37 @@
+{
+  "scope": "Original experiment archive references and SHA-256; the current portable package only contains aggregate metrics.",
+  "source_receipts": [
+    {
+      "relative_archive_path": "dg22-cache-c30-infra2-20261105/results-recovery-01/key-metrics.csv",
+      "sha256": "83a284ea23e5156c41f09ce3b13e1bb5a2cd72821a0b43d78ebf530b6c149f67"
+    },
+    {
+      "relative_archive_path": "dg22-parser-pair-20261105/interim/after-arm-04/key-metrics.csv",
+      "sha256": "490e2791b485b06dd488c9848bccbbd38f220cf61916d596cf3f2d8aa5615fd0"
+    },
+    {
+      "relative_archive_path": "dg22-cache-c30-infra2-20261105/MAIN-RESULT.md",
+      "sha256": "695a0349cc9a58880280ec9599f9cb0836c42f8e524ba25de8ff002dc87a65c3"
+    },
+    {
+      "relative_archive_path": "dg22-parser-pair-20261105/RESULT.md",
+      "sha256": "8f81b083fa4a00dcf42e27716774cdcce26ff32e880a5eb9c7aa469550090e52"
+    },
+    {
+      "relative_archive_path": "dg22-cache-c30-followup-20261105/FINAL-RESULT.md",
+      "sha256": "1e69d0d9ce7f55b5706db319aaff55d03dad2bb295fb4a7c83c5dc90e87b555c"
+    },
+    {
+      "relative_archive_path": "dg22-predispatch-screen-20261105/RESULT.md",
+      "sha256": "81209bda5ad9605945e212df3f49a5a44a36fe93fead2c36c5cf8c0406b6c9c9"
+    },
+    {
+      "relative_archive_path": "dg22-parser-offline-20261105/REPORT.md",
+      "sha256": "059ff16531e4c37f50cd8fd8eeff148d83dab2660d248cc7dcb3398eb868033c"
+    }
+  ],
+  "aggregate_file": {
+    "path": "c30-metrics.csv",
+    "sha256": "b39e07466b137057fbf344729e871764f1aa09f806ffa2455780cba2e0776260"
+  }
+}

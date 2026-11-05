@@ -306,11 +306,16 @@ func (o *tokenObserver) finish(s Sample, stream bool) *tokenObservationReport {
 			reason = "unresolved_content_clock"
 		}
 	}
+	if reason == "" && s.CompletionTokens != *r.UsageCompletionTokens {
+		reason = "token_count_mismatch"
+	}
 	if reason != "" {
 		r.Reason = reason
 		return &r
 	}
-	v := float64(s.LastContentElapsedNS-s.FirstContentElapsedNS) / 1e6 / float64(*r.UsageCompletionTokens-1)
+	// The stream measurement already used these content clocks and usage.
+	// Verification qualifies that value; this observer only projects it.
+	v := s.TPOTMS
 	if v <= 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 		r.Reason = "unresolved_content_clock"
 		return &r

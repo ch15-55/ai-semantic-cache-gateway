@@ -31,6 +31,10 @@ func (s *semanticCache) speculateRerank(ctx context.Context, query string, entry
 }
 
 func (s *semanticCache) speculateRerankBatch(ctx context.Context, query string, entries []semanticEntry) *semanticRerankSpeculation {
+	return s.speculateRerankBatchObserved(ctx, query, entries, false)
+}
+
+func (s *semanticCache) speculateRerankBatchObserved(ctx context.Context, query string, entries []semanticEntry, observed bool) *semanticRerankSpeculation {
 	if s == nil || len(entries) == 0 {
 		return nil
 	}
@@ -56,7 +60,11 @@ func (s *semanticCache) speculateRerankBatch(ctx context.Context, query string, 
 			candidates[i].entry = entry
 		}
 		started := time.Now()
-		err := s.rerankMemo.run(child, s.opts, semanticRerankQuery(query), candidates, s.speculativeDependencyAdmission())
+		var observation *SemanticDependencyObservation
+		if observed {
+			observation = &SemanticDependencyObservation{}
+		}
+		err := s.rerankMemo.runObserved(child, s.opts, semanticRerankQuery(query), candidates, observation, s.speculativeDependencyAdmission())
 		s.observeStage("rerank", time.Since(started))
 		// The buffer permits lookup cancellation or metadata mismatch to return
 		// immediately without leaving a worker blocked publishing its result.

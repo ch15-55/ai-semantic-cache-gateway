@@ -114,6 +114,9 @@ type phaseTimeline struct {
 	markHeaders  time.Time
 	markFirst    time.Time
 	markLast     time.Time
+	// A semantic lookup overlapping routing/upstream is reported separately in
+	// the access row; its full span is not an additive TTFT phase.
+	semanticParallel bool
 
 	// 外部观测值：只有真的观测到才写，缺失保持 0 且 observed=false。
 	connWaitMS       float64
@@ -317,7 +320,7 @@ func (p *phaseTimeline) phaseValues() []phaseValue {
 	add(phaseGatewayAuth, elapsedMS(p.origin, p.markAuth), !p.markAuth.IsZero())
 	add(phaseGatewayParse, elapsedMS(p.markAuth, p.markParse), !p.markParse.IsZero())
 	add(phaseCacheExact, elapsedMS(p.markParse, p.markCache), !p.markCache.IsZero())
-	add(phaseCacheSemantic, elapsedMS(p.markCache, p.markSemantic), !p.markSemantic.IsZero())
+	add(phaseCacheSemantic, elapsedMS(p.markCache, p.markSemantic), !p.markSemantic.IsZero() && !p.semanticParallel)
 	// 排队段：入队到出队。没排过队就是"未观测"，不是 0 毫秒。
 	add(phaseQueueWait, elapsedMS(p.markQueue, p.markQueueEnd), !p.markQueue.IsZero() && !p.markQueueEnd.IsZero())
 	// 派发段：从选点结束（或出队）到真正发出上游请求。

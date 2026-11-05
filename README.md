@@ -1,5 +1,7 @@
 # AI智能语义缓存网关（RouteCache Gateway）
 
+> [C30 阶段交付（2026-11-06）](deliverables/routecache-c30-20261106/README.md)：B24 源码、实验候选补丁、原生指标与验收结论。
+
 桌面安装包、CPU 引擎和 L3 资源的下载、SHA256 及实际验证范围见[已验证候选交付](docs/desktop-acceptance/verified-delivery.md)。
 
 Windows 原生桌面验收候选与 Linux 安装包见[评委操作单](docs/desktop-acceptance/guides/judge-quickstart.md)、[本地模型接入](docs/desktop-acceptance/guides/local-models.md)和[实际验证状态](docs/desktop-acceptance/validation-status.json)。候选 `5c07abf` 的 Mock 桌面/安装、真实 CPU 本地模型和独立 L3 已分别通过同候选隔离 CI；正式 D/O、可选 HTTP connector 鉴权及真实部署的限制分别记录，不生成未经批准的性能 PASS。

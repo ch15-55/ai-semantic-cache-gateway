@@ -25,7 +25,8 @@ func usageEvent(n int) []byte {
 	return b
 }
 func tokenSample() Sample {
-	return Sample{StatusCode: 200, ResponseComplete: true, FirstContentObserved: true, FirstContentElapsedNS: 100_000_000, LastContentElapsedNS: 160_000_000}
+	// finish receives the populated stream measurement, never bare clocks.
+	return Sample{StatusCode: 200, ResponseComplete: true, FirstContentObserved: true, FirstContentElapsedNS: 100_000_000, LastContentElapsedNS: 160_000_000, CompletionTokens: 4, TPOTMS: 20}
 }
 
 func TestVerifiedUsageTokensMatchGeneratedBytesAndChunkTiming(t *testing.T) {
@@ -44,9 +45,75 @@ func TestVerifiedTokenBytesPermitUTF8AcrossTokenBoundaries(t *testing.T) {
 	o.observe(observedTokenEvent("!", []int{33}))
 	o.observe(observedTokenEvent("中", []int{0xE4}, []int{0xB8, 0xAD}))
 	o.observe(usageEvent(3))
-	r := o.finish(tokenSample(), true)
+	s := tokenSample()
+	s.CompletionTokens, s.TPOTMS = 3, 30
+	r := o.finish(s, true)
 	if r.State != "valid" || r.ContentBytes != 4 || r.TokenBytes != 4 || r.ContentSHA256 != r.TokenBytesSHA256 {
 		t.Fatal("valid partial UTF-8 tokenizer bytes rejected")
+	}
+}
+
+func TestTokenObservationPreservesMeasuredStreamTPOT(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		events [][]byte
+		reason string
+	}{
+		{"qualified", [][]byte{observedTokenEvent("a", []int{97}), observedTokenEvent("bcd", []int{98}, []int{99}, []int{100}), usageEvent(4)}, ""},
+		{"missing_usage", [][]byte{observedTokenEvent("a", []int{97}), observedTokenEvent("bcd", []int{98}, []int{99}, []int{100})}, "missing_usage"},
+		{"single_content", [][]byte{observedTokenEvent("abcd", []int{97}, []int{98}, []int{99}, []int{100}), usageEvent(4)}, "single_content_event"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n"
+			for _, event := range tc.events {
+				body += "data: " + string(event) + "\n\n"
+			}
+			body += "data: [DONE]\n\n"
+			start := time.Unix(1, 0)
+			ticks := []time.Duration{10 * time.Millisecond, 100 * time.Millisecond, 160 * time.Millisecond, 900 * time.Millisecond, time.Second}
+			i := 0
+			s := Sample{StatusCode: 200, tokenObserver: newTokenObserver(verifiedTokenProfile)}
+			measureStreamWithClock(strings.NewReader(body), &s, start, func() time.Time {
+				if i >= len(ticks) {
+					t.Fatal("unexpected stream clock read")
+				}
+				at := start.Add(ticks[i])
+				i++
+				return at
+			})
+			r := s.tokenObserver.finish(s, true)
+			if s.Error != "" || !s.ResponseComplete {
+				t.Fatalf("invalid test stream: %+v", s)
+			}
+			if tc.reason != "" {
+				if r.State == "valid" || r.Reason != tc.reason || r.TPOTMS != nil {
+					t.Fatalf("unexpected qualification: %+v", r)
+				}
+				return
+			}
+			if s.TPOTMS != 20 || r.State != "valid" || r.TPOTMS == nil || *r.TPOTMS != s.TPOTMS {
+				t.Fatalf("measured TPOT=%v; observer=%+v", s.TPOTMS, r)
+			}
+		})
+	}
+}
+
+func TestTokenObservationRejectsMissingOrMismatchedMeasurement(t *testing.T) {
+	o := newTokenObserver(verifiedTokenProfile)
+	o.observe(observedTokenEvent("a", []int{97}))
+	o.observe(observedTokenEvent("bcd", []int{98}, []int{99}, []int{100}))
+	o.observe(usageEvent(4))
+	for _, value := range []float64{0, -1, math.NaN(), math.Inf(1)} {
+		s := tokenSample()
+		s.TPOTMS = value
+		if r := o.finish(s, true); r.State == "valid" || r.Reason != "unresolved_content_clock" || r.TPOTMS != nil {
+			t.Fatalf("unmeasured TPOT qualified: %+v", r)
+		}
+	}
+	s := tokenSample()
+	s.CompletionTokens = 3
+	if r := o.finish(s, true); r.State == "valid" || r.Reason != "token_count_mismatch" || r.TPOTMS != nil {
+		t.Fatalf("different usage qualified: %+v", r)
 	}
 }
 
@@ -129,7 +196,13 @@ func TestTokenProofDoesNotRetainPrivateContent(t *testing.T) {
 	o.observe(observedTokenEvent(first, b))
 	o.observe(observedTokenEvent("!", []int{33}))
 	o.observe(usageEvent(2))
-	encoded, e := json.Marshal(o.finish(tokenSample(), true))
+	s := tokenSample()
+	s.CompletionTokens, s.TPOTMS = 2, 60
+	r := o.finish(s, true)
+	if r.State != "valid" {
+		t.Fatalf("private-content proof did not qualify: %+v", r)
+	}
+	encoded, e := json.Marshal(r)
 	if e != nil || strings.Contains(string(encoded), first) || strings.Contains(string(encoded), "generated") {
 		t.Fatal("token proof leaked output text or raw token records")
 	}

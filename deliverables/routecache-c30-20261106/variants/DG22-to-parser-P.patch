@@ -1,0 +1,69 @@
+--- a/internal/cache/semantic_question_fact.go
++++ b/internal/cache/semantic_question_fact.go
+@@ -18,21 +18,21 @@
+ 	semanticFactVectorRE      = regexp.MustCompile(`(?i)向量|嵌入|\b(?:vector|vectors|embedding|embeddings)\b`)
+ 	semanticFactCollectionRE  = regexp.MustCompile(`(?i)集合|\b(?:collection|collections)\b`)
+ 	semanticFactScoringRE     = regexp.MustCompile(`打分|排序|评分`)
+-	semanticFactPerCallRE     = regexp.MustCompile(`每次|单次|一次|每轮|单轮|一轮|per call|per request`)
++	semanticFactPerCallRE     = regexp.MustCompile(`每次|单次|一次|每批|单批|一批|每轮|单轮|一轮|重排调用|per call|per request`)
+ 	semanticFactCacheLayerRE  = regexp.MustCompile(`(?:跨副本|跨实例|进程内|本地内存)(?:的)?(?:那|这)?一?层`)
+ 	semanticFactConfirmRE     = regexp.MustCompile(`^(?:对吗|是吗|没错吧|对不对|是否正确)[?？!！\s]*$`)
+ 	semanticFactCourtesyRE    = regexp.MustCompile(`^(?:(?:请|烦请|麻烦|辛苦)(?:你|您)?(?:予以|提供|帮忙)?(?:解释|说明|解答)(?:一下)?|(?:谢谢|感谢|多谢)(?:你|您)?(?:的)?(?:帮助|解释|说明)?)[?？!！\s]*$`)
+ 	semanticFactRerankerRE    = regexp.MustCompile(`(?i)重排|\b(?:rerank|reranker|reranking)\b`)
+-	semanticFactDimensionRE   = regexp.MustCompile(`(?i)维数|维度|多少维|几维|坐标分量|数值分量|多少(?:个)?坐标|几个坐标|\b(?:dimension|dimensions|dimensionality|dims)\b|(?:向量|嵌入)(?:的)?长度.*配置|配置.*(?:向量|嵌入)(?:的)?长度`)
++	semanticFactDimensionRE   = regexp.MustCompile(`(?i)维数|维度|多少维|几维|坐标分量|坐标个数|坐标数量|数值分量|多少(?:个)?坐标|几个坐标|\b(?:dimension|dimensions|dimensionality|dims)\b|(?:向量|嵌入)(?:的)?长度.*配置|配置.*(?:向量|嵌入)(?:的)?长度`)
+ 	semanticFactOtherVectorRE = regexp.MustCompile(`(?i)范数|模长|欧氏|精度|数据类型|\b(?:norm|euclidean|magnitude|dtype|precision)\b`)
+ 	semanticFactRowRE         = regexp.MustCompile(`(?i)条目|记录|键值对|缓存项|键|\b(?:entry|entries|record|records|key|keys)\b`)
+-	semanticFactRowAskRE      = regexp.MustCompile(`(?i)(?:多少|几)(?:个|条|项)?\s*(?:缓存)?(?:条目|记录|键值对|缓存项|键)|(?:条目|记录|键值对|键)(?:数|数量|上限)|how many\s+(?:entries|records|keys)`)
++	semanticFactRowAskRE      = regexp.MustCompile(`(?i)(?:多少|几)(?:个|条|项)?\s*(?:缓存|数据)?(?:条目|记录|键值对|缓存项|键)|(?:条目|记录|键值对|缓存项|键)(?:数|数量|容量|上限)|(?:条目|记录|缓存项|键)(?:最多)?有(?:多少|几)(?:个|条|项)|how many\s+(?:entries|records|keys)`)
+ 	semanticFactCandidateRE   = regexp.MustCompile(`(?i)候选|\b(?:candidate|candidates)\b`)
+-	semanticFactInputRE       = regexp.MustCompile(`(?i)输入|送入|送给|送往|提交|带上|接收|处理|参加|参与|考虑|传入|传给|发送|携带|\b(?:input|receive|accept)\b`)
++	semanticFactInputRE       = regexp.MustCompile(`(?i)输入|送入|送给|送往|提交|带上|所带|接收|处理|参加|参与|考虑|传入|传给|发送|携带|放入|包含|\b(?:input|receive|accept)\b`)
+ 	semanticFactLimitRE       = regexp.MustCompile(`(?i)上限|最多|最大|允许保留|能装|装下|容纳|能保存|能存|能放|可放|容量|\b(?:max|maximum|limit|capacity)\b`)
+ 	semanticFactLifetimeRE    = regexp.MustCompile(`(?i)有效期|有效时间|有效时长|失效窗口|过期窗口|过期时间|过期时长|存活时长|存活时间|生存时间|生存时长|保留时长|保留时间|留存时长|留存时间|留存周期|保存时长|失效时间|\bttl\b`)
+ 	semanticFactTimeAskRE     = regexp.MustCompile(`多久|多长时间|多少时间|什么时候|何时|几秒|几分钟|几小时|几天|how long`)
+-	semanticFactRetainRE      = regexp.MustCompile(`保留|保存|存活|存放|存在|过期|失效|清掉|清理|清除|删除|淘汰`)
++	semanticFactRetainRE      = regexp.MustCompile(`保留|保存|存活|存放|存在|有效|到期|过期|失效|清掉|清理|清除|删除|淘汰`)
+ )
+ 
+ type semanticFactSubjects struct {
+@@ -136,10 +136,18 @@
+ 		if count && limit && subjects.cache && (unit == "字节" || unit == "kb" || unit == "mb" || unit == "gb" || unit == "tb") {
+ 			facts = append(facts, semanticQuestionFact{Subject: "cache", Property: "byte_capacity"})
+ 		}
++		// An explicit reranker per-call candidate-limit noun phrase also
++		// denotes its input bound without requiring a redundant input verb.
++		// Output/selected candidates remain unsupported by this relation.
++		inputBound := subjects.reranker && semanticFactPerCallRE.MatchString(part) && limit &&
++			!strings.Contains(part, "输出") && !strings.Contains(part, "返回") &&
++			!strings.Contains(part, "选出") && !strings.Contains(part, "筛选")
+ 		// A scoring alias needs candidate processing and per-call scope; a
+ 		// lone scoring/ranking word never establishes a reranker subject.
+ 		candidateInput := semanticFactCandidateRE.MatchString(part) &&
+-			(semanticFactInputRE.MatchString(part) ||
++			!strings.Contains(part, "输出") && !strings.Contains(part, "返回") &&
++			!strings.Contains(part, "选出") && !strings.Contains(part, "筛选") &&
++			(semanticFactInputRE.MatchString(part) || inputBound ||
+ 				(subjects.scoring && semanticFactPerCallRE.MatchString(part) && strings.Contains(part, "看到")))
+ 		rerankerInput := subjects.reranker ||
+ 			(subjects.scoring && semanticFactPerCallRE.MatchString(part))
+--- a/internal/cache/semantic_embedding_question.go
++++ b/internal/cache/semantic_embedding_question.go
+@@ -23,7 +23,7 @@
+ 		第一级 第二级 第三级 第四级 第一层 第二层 第三层 第四层 一级 二级 三级 四级 l1 l2 l3 l4
+ 		嵌入向量 嵌入 向量 集合 每条 单条 每个 单个 一个 记录 条目 键值对 键值 缓存项 缓存 层 数据 键
+ 		重排器 重排 接口 服务 候选 列表 打分 调用 请求 每次 单次 一次 每批 单批 一批
+-		默认情况下 默认 缺省 当前 目前 实际 现在 配置项 配置 设置 采用 使用 存放 存储 保存 写入 保留 存活 留在 容纳
++		默认情况下 默认 缺省 当前 目前 实际 现在 配置项 配置 具体 设置 采用 使用 存放 存储 保存 写入 保留 存活 有效 留在 容纳
+ 		最多 最大 上限 有效期 有效时间 有效时长 失效窗口 过期窗口 过期时间间隔 过期时间 过期时长 存活时长 存活时间
+ 		保留时长 保留时间 留存时长 留存时间 保存时长 失效时间 过期 失效 到期 时间间隔 时长 时间
+ 		坐标分量 坐标个数 坐标值 坐标 维度数 维度 维数 向量长度 长度 分量
+@@ -69,7 +69,7 @@
+ 		return original
+ 	}
+ 	for _, clause := range semanticClauseSplit(body) {
+-		if condition := semanticClauseCondition(clause); condition != "" && !semanticEmbeddingRoutineConditionRE.MatchString(condition) {
++		if condition := semanticClauseCondition(clause); condition != "" && !semanticEmbeddingRoutineConditionRE.MatchString(condition) && !strings.HasSuffix(condition, "在默认") {
+ 			return original
+ 		}
+ 	}

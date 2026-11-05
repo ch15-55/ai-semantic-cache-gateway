@@ -1,0 +1,1865 @@
+--- /dev/null
++++ b/cmd/gateway/decode_guard.go
+@@ -0,0 +1,15 @@
++// --- 模块边界声明 ---
++// 模块: M12 进程装配 (cmd/gateway/)
++// 职责: 原样装配 M0 已解析的 S1-DG22 参数。
++// 接口文档: docs/interfaces/gateway.md
++// ---
++package main
++
++import (
++	"maas-smart-gateway/internal/config"
++	"maas-smart-gateway/internal/routing"
++)
++
++func applyDecodeGuardConfig(sc *routing.Config, c config.RoutingDecodeGuardConf) {
++	sc.DecodeGuard = routing.DecodeGuardConfig{Enabled: c.Enabled, FitWindowMS: c.FitWindowMS, CalibrationEndMS: c.CalibrationEndMS, OccupancyBandWidth: c.OccupancyBandWidth, MinimumFitSamples: c.MinimumFitSamples, MinimumCalibrationSamples: c.MinimumCalibrationSamples, MaximumSampleAgeMS: c.MaximumSampleAgeMS, PromptBounds: append([]int(nil), c.PromptBounds...), OutputBounds: append([]int(nil), c.OutputBounds...), ErrorQuantile: c.ErrorQuantile, TradeoffMSPerDMS: c.TradeoffMSPerDMS, InitializationRequests: c.InitializationRequests}
++}
+--- /dev/null
++++ b/cmd/gateway/decode_guard_test.go
+@@ -0,0 +1,23 @@
++package main
++
++import (
++	"maas-smart-gateway/internal/config"
++	"maas-smart-gateway/internal/routing"
++	"testing"
++)
++
++func TestDecodeGuardMapping(t *testing.T) {
++	c := config.Config{}
++	c.Routing.DecodeGuard.Enabled = true
++	d := c.EffectiveDecodeGuard()
++	sc := routing.DefaultConfig()
++	applyDecodeGuardConfig(&sc, d)
++	g := sc.DecodeGuard
++	if !g.Enabled || g.FitWindowMS != 10000 || g.CalibrationEndMS != 20000 || g.TradeoffMSPerDMS != 22.2 || g.InitializationRequests != 4 || g.OccupancyBandWidth != 4 || g.MinimumFitSamples != 8 || g.MinimumCalibrationSamples != 8 || g.MaximumSampleAgeMS != 60000 || g.ErrorQuantile != .95 {
++		t.Fatal(g)
++	}
++	d.PromptBounds[0] = 999
++	if g.PromptBounds[0] != 128 {
++		t.Fatal("mapping shares caller array")
++	}
++}
+--- a/cmd/gateway/main.go
++++ b/cmd/gateway/main.go
+@@ -1030,6 +1030,7 @@
+ 	// `?explain=`，而"按预测耗时与按档预算选点"的那半段永远跑不到。
+ 	applyServiceCurveConfig(&sc, cfg.Routing.ServiceCurve)
+ 	applyPredictionGuardConfig(&sc, cfg.Routing.PredictionGuard)
++	applyDecodeGuardConfig(&sc, cfg.EffectiveDecodeGuard())
+ 
+ 	estimator := estimate.New()
+ 	sched, err := routing.NewScheduler(sc, reg, estimator)
+--- a/config/config.example.yaml
++++ b/config/config.example.yaml
+@@ -426,6 +426,19 @@
+   # ---- 保守 TTFT 预测误差保护（默认关闭）----
+   # 支持 service_curve / weighted_cost。shadow 不改变排序；只有完整成功的后端
+   # 请求会更新 backend × 输出档位残差窗口，缓存回放/合并等待不参与。
++  decode_guard:
++    enabled: false
++    fit_window_ms: 10000
++    calibration_end_ms: 20000
++    occupancy_band_width: 4
++    minimum_fit_samples: 8
++    minimum_calibration_samples: 8
++    maximum_sample_age_ms: 60000
++    prompt_bounds: [128, 512, 2048, 8192]
++    output_bounds: [128, 256, 1024]
++    error_quantile: 0.95
++    tradeoff_ms_per_d_ms: 22.2
++    initialization_requests: 4
+   prediction_guard:
+     enabled: false
+     mode: "shadow"                    # shadow 仅观测；enforce 显式参与现有选点
+--- a/docs/interfaces/api.md
++++ b/docs/interfaces/api.md
+@@ -29,6 +29,14 @@
+ | 其他一切路径 | ❌ 越界 |
+ 
+ ## 对外接口
++
++### S1-DG22 完成事实桥接（2026-11-05）
++
++仅当 M7 返回非 nil `Decision.DecodeGuard` 时，M11 用 `Lease.CommitRegistered(register func()) bool` 包住原 `OnRequestStart → BeginWork` 登记；M7 在与选点快照/预留共用的 gate 中执行回调并移交预留。false 时回调不执行，M11 不调用后端。普通租约仍走原登记及 `Commit`；真实结束仍通过原幂等 inflight 凭据、`FinishWork` 和真实释放路径结算，预测完成不释放工作。
++
++完整成功真实回源的流式请求调用 M7 `ObserveDecodeGuard`，仅接受缓存状态 `DISABLED`/`MISS`，排除取消、失败、不完整响应、重试及非 Mock 计量。T 由现有首可见正文 `firstTokenAt` 减 M7 最终成功选点的 `DecodeGuard.SelectedAt`，同进程 Go 单调时钟直接相减，单位 ms；不是首 role/usage 帧，也不读取日志落盘时间。D 直接搬运 `completed_generation_v2` 已校验的 `response.mock_diagnostic.decode_wall_ms` 目标，单位 `ms/mock_output_work_unit`。长度特征来自原请求的 `Decision.PromptTokens`/`ExpectedOutputTokens`，不以实际输出长度、种子或 Mock 公式作为特征。`ObservedAt=time.Now()` 表示本次在线完成事实已可见的实际回调时刻，M7 依据它决定 fit/calibration/frozen 阶段；初始化及阶段划分由 M7 管理。
++
++访问日志增加不可变 `decode_guard_decision`，以及 `decode_guard_observation_submitted`、实际 `decode_guard_observation_at`、T/D 目标、单位/来源或排除原因。这些字段不进入业务 HTTP 响应；submitted 仅表示上报事实，不保证 M7 将其纳入模型。关闭 DG22 时无新观测调用。S1 的原抽签仍为原选择锚点，M11 不评分、不重抽签、不决定改选。
+ 
+ 2026-11-04（B24 原型）：`cache.l3.execution_core: staged` 复用 modular 请求核心及其适用范围，仅在调度选点前消费本次 `SemanticInput.Progress.Stage1()` 的真实本地规划进度。`candidates` 等待完整原查询结论再决定是否派发；`definite_miss`、`escalate` 立即进入原唯一上游链；更早的查询终结直接解开等待。候选只是必要条件，不替代任何 M8 安全判定；没有新增固定等待宽限、预算或命中捷径。等待不持 M11 选择锁，不创建 M7 预留或 M4 真实工作，始终计入客户端端到端与网关等待。依赖失败/超时沿原 failure-open；客户端取消仍为 499，真实响应 Close、工作释放和查询 join 顺序不变。legacy/modular 原行为不变。新增无正文标量 `request_execution_stage1_verdict`（`candidates`/`definite_miss`/`escalate`/`lookup_complete`/`client_canceled`/`unknown`）与实际单调等待 `request_execution_dispatch_wait_ns`；前者在查询先终结时不推断未消费的规划状态，二者不证明远端工作已减少。工程原型尚无性能成绩。
+ 
+@@ -1166,6 +1174,8 @@
+ 常规 SSE JSON 的可见内容检查先以 `json.Valid` 校验完整事件，再借用原始字节读取 `choices[].delta.content`，不为每个事件反射分配对象。重复键、转义键或匹配字段的大小写变体回退既有 `encoding/json` 解码，以保留字段合并及类型校验语义；无效 JSON、choice/delta 类型错误仍不能计入可见内容。事件边界、原始字节、计量时刻和 Flush 判据均不改变。
+ 
+ ## 变更记录
++
++- 2026-11-05：新增默认关闭的 S1-DG22 事实桥接：用原首可见正文及 M7 `SelectedAt` 的单调时钟差作为 T，只搬运完整真实 Mock 生成计时 D；排除取消、失败、重试与缓存回放。DG22 租约以 `CommitRegistered` 串行交接真实登记和预留；普通路径、真实释放与流式分块不变。新增决策/观测诊断字段及生产路径、排除和排空测试。
+ 
+ 2026-11-04（B24 原型）：增加可选 staged 派发协调，消费 M8 本次真实本地规划通知，仅候选人群在原查询预算内等待，保留原 callback、错误、清理和工作计数边界；新增计划结论及真实派发前等待标量。无性能验收结论。
+ 
+--- a/docs/interfaces/config.md
++++ b/docs/interfaces/config.md
+@@ -20,6 +20,8 @@
+ | 其他一切路径 | ❌ 越界 |
+ 
+ ## 对外接口
++
++2026-11-05：新增独立实验 `routing.decode_guard`（`RoutingDecodeGuardConf`），`enabled=false`。`EffectiveDecodeGuard()`冻结零值默认：fit_window_ms=10000、calibration_end_ms=20000、occupancy_band_width=4、minimum_fit_samples=8、minimum_calibration_samples=8、maximum_sample_age_ms=60000、prompt_bounds=[128,512,2048,8192]、output_bounds=[128,256,1024]、error_quantile=.95、tradeoff_ms_per_d_ms=22.2、initialization_requests=4。仅weighted_cost可启用；负数、非法有限数、逆序边界、校准结束不晚于fit、过短max age拒绝。前4次完整初始化派发不训练，第5次选点为单调时间anchor；初始化数不匹配或出现重试必须拒绝本轮证据。M12原样装配给M7，M11仅搬运完整成功生成的同请求观测；不开新等待队列，不改Mock、缓存或分块。此为S1-DG22，不重开已关闭S2。
+ 
+ 2026-11-04：`cache.l3.execution_core` 字符串，空串或 `legacy` 为默认旧执行路径，`modular` 选择 M11 并行请求协调器，`staged` 在同一核心中消费 M8 的真实 Stage1 进度：有兼容候选才等完整查询，其余三态及早期结束按 M11 契约派发；其它值加载失败。`modular`/`staged` 不要求 `overlap_upstream=true`；`legacy` 时 `overlap_upstream` 保持既有含义。`staged` 沿用原完整查询预算，新增等待计入端到端时间，不增加固定宽限时间。该字段不自动启用 L3 或缓存，不改变预算、存储层、安全阈值和调度配置。消费模块 M11，无 M12 特殊装配；示例 `config/config.example.yaml` 显式 `legacy`。
+ 
+@@ -660,6 +662,8 @@
+ 
+ ## 变更记录
+ 
++2026-11-05：新增缺省关闭的独立S1-DG22配置与`EffectiveDecodeGuard()`；冻结参数、合法值和初始化口径见对外接口，本轮不重开S2。
++
+ - 2026-11-04：新增 execution_core=staged，消费真实 Stage1 进度协调派发；legacy/modular 默认及既有含义不变。
+ - 2026-11-04：新增 execution_core 的 legacy/modular 枚举、默认兼容和严格加载校验。
+ 
+--- a/docs/interfaces/gateway.md
++++ b/docs/interfaces/gateway.md
+@@ -19,6 +19,8 @@
+ | 其他一切路径 | ❌ 越界 |
+ 
+ ## 对外接口
++
++2026-11-05：M12以`Config.EffectiveDecodeGuard()`构造M7 `Config.DecodeGuard`，字段原样传递并复制长度边界slice；不在装配层重训、改选或补零。routing.decode_guard缺省关闭，S1-DG22的配置/观测/预留交接由M0/M7/M11契约共同定义；前4初始化请求与第5次首正式决策的anchor约定必须与运行器核对。
+ 
+ M12 将 `cache.l3.suppress_ambiguous_writeback`（`config.SemanticCacheConfig.SuppressAmbiguousWriteback`，布尔值，缺省 `false`）原样映射到 `cache.SemanticOptions.SuppressAmbiguousWriteback`。开启后由 M8 消费 M11 传递的本请求查找结果，仅在最终 `enforce low_margin` MISS 时阻止新语义记录/Profile 入队；保留 `checkAnswerDrift`、后端响应、L1/L2、原评分和 TTL，M12 不另设判定逻辑。
+ 
+@@ -231,6 +233,8 @@
+ 
+ ## 变更记录
+ 
++2026-11-05：将M0 `EffectiveDecodeGuard()`原样装配至M7；仅复制配置，不增加选点或训练逻辑。
++
+ 2026-11-01：新增 `cache.l3.suppress_ambiguous_writeback` 布尔契约及 M12 原样映射，缺省 `false`；仅抑制本请求最终 enforce low_margin MISS 的新语义写回入队。
+ 
+ 2026-10-29续：修复未配置复检预算时保留旧常数3的装配偏差；接通可选入口连接计时。
+--- a/docs/interfaces/routing.md
++++ b/docs/interfaces/routing.md
+@@ -32,6 +32,69 @@
+ 
+ ## 对外接口
+ 
++### S1-DG22 独立解码 guard（2026-11-05）
++
++`Config.DecodeGuard DecodeGuardConfig` 默认为关闭，配置只由M0传入；
++`DefaultDecodeGuardConfig()` 提供已冻结实验默认，Enabled=true而其余为零时
++NewScheduler补齐同一默认。此候选在S1并发尺度基础上，仅在其真实评分/同分/探索
++首选确定后、原原子准入之前，允许一次受误差限制的改选；不是旧S2去掉R的版本。
++
++配置字段：`Enabled`、`FitWindowMS=10000`、`CalibrationEndMS=20000`、
++`OccupancyBandWidth=4`、`MinimumFitSamples=8`、`MinimumCalibrationSamples=8`、
++`MaximumSampleAgeMS=60000`、`PromptBounds=[128,512,2048,8192]`、
++`OutputBounds=[128,256,1024]`、`ErrorQuantile=.95`、`TradeoffMSPerDMS=22.2`、
++`InitializationRequests=4`。只接受weighted_cost；前4次初始化Pick不训练，首个
++后续成功选择的最终SelectedAt作为本进程native时间锚。实验runner必须证明
++4条初始化全部成功排空且没有重试，否则拒绝该臂，不移动锚点美化结果。
++
++`Decision.DecodeGuard *DecodeGuardDecision`：关闭时为nil；打开后记录
++`Sequence`、`Warmup`、`AnchorAt`、`SelectedAt`、`SnapshotStartedAt`、
++`SnapshotCompletedAt`、`PromptTokens`、`ExpectedOutput`、`Phase`、`Original`、
++`Chosen`、`Nodes`、`Redirected`、`Reason`及DGap/DErrorSum/LowerDecodeSaving/
++UpperFirstBodyLoss/AllowedFirstBodyLoss。SelectedAt是原子reserve成功后、Pick返回前
++既有Decision.DecidedAt同一单调时刻；回传后上下文不再改写导出字段。Nodes的
++`InstanceID/RawInflight/Reserved/ProjectedInflight` 来自另一次统一guard快照，
++不是S1旧评分混读分子；`ProjectedInflight=真实在途+未交接预留+本请求`。
++每node另含占用档、fit/cal样本量、TMS/DMS、ErrorTMS/ErrorDMS、最老/最新可见
++样本时刻、Supported/Reason。关闭/缺测不猜零、不跨node/cell借误差。
++
++`Scheduler.ObserveDecodeGuard(DecodeGuardObservation) bool` 为M11完成路径入口。
++入参含 `Decision *DecodeGuardDecision, InstanceID string, ObservedAt time.Time,
++PromptTokens, ExpectedOutput int, TMS,DMS float64, Valid bool, Source,Unit string`。
++TMS由M11使用首个可见正文的time.Time减SelectedAt，单位ms；DMS只搬运
++completed_generation_v2的实测纯解码，严格单位`ms/mock_output_work_unit`。
++ObservedAt=time.Now仅表示此事实已经可见，不能当后端采样时刻。只有完整成功、
++真实回源、无取消/错误/重试的流式请求可令Valid=true；M11排除缓存HIT/MERGED。
++返回true仅表示被纳入fit或cal；false不表示请求失败。每上下文至多上报一次；
++初始化、未知单位、错误/无效/重复、切点后及不支持cell均不训练。
++
++每node×可见长度档×总在途档独立：前10秒已完成观测拟合完整请求T/D算术均值；
++10～20秒选择且20秒前完成的观测，只计算该固定均值的绝对残差最近秩P95。
++20秒后不再训练/校准。这里是条件关联预测，不是逐step负载、因果R或模型token。
++两边同cell各有8条fit及8条cal、所有使用样本不超过60秒时，才检验：
++`lowerSaving=D原-D替代-E_D原-E_D替代>0` 且
++`max(0,T替代-T原+E_T原+E_T替代)<=22.2*lowerSaving`。
++阈值使用十进制有理比较，不加入未注册epsilon；否则保留S1原首选。
++
++`Scheduler.DecodeGuardSnapshot() DecodeGuardSnapshot` 返回WarmupPicks、NativePicks、
++FitObservations、CalibrationObservations、RejectedObservations、AnchorAt及Phase，
++供真实HTTP链路测试及排空审计；不暴露可写内部状态。
++
++`Lease.CommitRegistered(register func()) bool` 是必要的原子登记桥接，只有
++Decision.DecodeGuard非nil的M11路径调用，其他路径保持原OnRequestStart/BeginWork/
++Commit。register仅可执行真实OnRequestStart与BeginWork，不可回调routing。
++它与guard快照→选择→原tryReserve共用同一锁，防止新选点看到真实计数已加而
++预留尚未移交的双计窗口。回调只执行一次；返回false表示租约已结算/取消或入参
++无效、回调未执行，调用方不可再派发。回调panic时锁会释放、租约尚未commit，
++调用方原有defer Cancel仍可释放预留；已产生的业务副作用由原M11收尾处理。
++Commit/Cancel/真实FinishWork仍各自原义，不新增预测完成或TTL提前释放、第二次reserve
++或新增网关等待队列。guard专用锁是必要短临界区，其等待属于网关选点历时，不能
++隐藏为后端等待；各node真实完成可在采样间发生，记录采样区间不冒充全局物理
++同刻的后端快照。容量失败仍按原tryReserve/剩余候选路径复检并记录回退。
++
++变更记录：2026-11-05，新增独立S1-DG22可选guard、完成事实入参/审计快照及
++CommitRegistered桥接；保留S1旧评分、原过滤/容量门、实际完成语义和所有错误值。
++
+ ### TTFT / TPOT 双池切分 `routing.pools`（2026-10-29）
+ 
+ `routing.pools` 缺省关闭。关闭时候选集合、评分、准入与引入该段之前**逐位一致**：调度器不读池字段，`Decision.PoolClass` 为空串，也不产生任何池相关剔除原因。
+@@ -70,6 +133,8 @@
+ `AffinityFromKey` 是可选扩展接口：`AffinityFromKey(model, instanceID, prefixKey string) float64`。支持它的亲和提供方可复用同一决策中由 `PrefixKeyProvider` 生成的前缀键；不支持或键为空时回退既有 `Affinity(body)`。前缀定义仍由M9决定。关闭热点份额控制时只为既有亲和查询复用键，不启用热点控制。
+ 
+ Pick/Explain 按同一次配置与调度预留/派发份额快照评分，准入提交仍检查实时计数。M4 `StatsFromViews` 聚合完整模型快照；PickExcluding 只排除候选，不改变集群统计口径。
++
++`weighted_cost` 的并发因子使用本次完整模型快照的最大有效在途（`Concurrency + 未提交预留`，下限 1）作为所有候选共享的分母；不再以未触发的单实例硬上限稀释当前负载差。分子沿用实时在途加本次预留快照，归一化仍截顶到 1。`ScoreBreakdown.ConcurrencyScale` 与 `DecisionInputs.concurrency_scale` 记录实际分母。硬过滤、原子预留、租约与其他策略原有归一化保持不变；不把该相对负载因子解释为后端利用率或剩余工作预测。
+ 
+ ### TTFT 排队阶段模型（登记需求，2026-10-02）
+ 
+@@ -2135,6 +2200,7 @@
+ 
+ ## 变更记录
+ 
++- 2026-11-05：S1 候选仅修改 `weighted_cost` 并发归一化：共享完整模型的最大有效在途快照（包含未提交预留，下限 1），单实例硬上限仍只保护准入；新增 `ConcurrencyScale` 及其决策输入证据。评分权重、后端遥测、延迟回退、探索、租约与其他策略不变；是否保留由独立受控验证决定。
+ - 2026-10-13：为加权首字软保护加入可关闭的 TPOT 相对预算和在途上限；未知与陈旧信号不作为慢样本，首字池全部超解码软预算时保留首字保护与原成本优先级。残差完成路径改为增量分位数，稳态零分配。
+ - 2026-10-12：将完成请求 TTFT 校准用于显式启用的加权路由成本平局软选择；复用原配置与窗口，不增加硬过滤或容量拒绝。
+ - 2026-10-12：增加默认 0 的 `WeightedCostMaxDelta`；只在足够可信的尾差出现时扩大成本平局范围，全部容量与回退仍生效。
+--- /dev/null
++++ b/internal/api/decode_guard.go
+@@ -0,0 +1,60 @@
++// --- 模块边界声明 ---
++// 模块: M11 接入层 (internal/api/)
++// 职责: 将完整真实回源的首正文与生成计时事实交给 M7 DG22 观测接口。
++// 接口文档: docs/interfaces/api.md
++// ---
++package api
++
++import (
++	"math"
++	"time"
++
++	"maas-smart-gateway/internal/routing"
++)
++
++// reportDecodeGuardObservation consumes actual in-process event times. The
++// backend's completed-generation timing is a target, never an input feature.
++func (s *Server) reportDecodeGuardObservation(decision *routing.Decision, firstVisibleAt time.Time, sample serviceCurveTPOTSample, fields map[string]any) {
++	if s == nil || s.sched == nil || decision == nil || decision.DecodeGuard == nil || fields == nil {
++		return
++	}
++	fields["decode_guard_observation_submitted"] = false
++	status, statusKnown := fields["status"].(int)
++	cacheState, _ := fields["cache_status"].(string)
++	backendID, _ := fields["backend_id"].(string)
++	if !statusKnown || status < 200 || status >= 300 || fields["backend_generation_complete"] != true ||
++		fields["stream"] != true || (cacheState != cacheStatusDisabled && cacheState != cacheStatusMiss) ||
++		fields["terminal"] != nil && fields["terminal"] != "" ||
++		backendID == "" || backendID != decision.DecodeGuard.Chosen {
++		fields["decode_guard_observation_exclusion"] = "not_complete_successful_backend_stream"
++		return
++	}
++	if retries, exists := fields["retries"]; exists && retries != 0 {
++		fields["decode_guard_observation_exclusion"] = "retried_request"
++		return
++	}
++	if !sample.Valid || sample.Unit != "ms/mock_output_work_unit" ||
++		sample.Source != "response.mock_diagnostic.decode_wall_ms" || sample.TPOTMS <= 0 ||
++		math.IsNaN(sample.TPOTMS) || math.IsInf(sample.TPOTMS, 0) {
++		fields["decode_guard_observation_exclusion"] = "backend_timing_unavailable_or_unit_mismatch"
++		return
++	}
++	selectedAt := decision.DecodeGuard.SelectedAt
++	if selectedAt.IsZero() || firstVisibleAt.IsZero() || !firstVisibleAt.After(selectedAt) {
++		fields["decode_guard_observation_exclusion"] = "missing_select_to_first_visible_interval"
++		return
++	}
++	tMS := float64(firstVisibleAt.Sub(selectedAt)) / float64(time.Millisecond)
++	observedAt := time.Now()
++	s.sched.ObserveDecodeGuard(routing.DecodeGuardObservation{
++		Decision: decision.DecodeGuard, InstanceID: backendID, ObservedAt: observedAt,
++		PromptTokens: decision.PromptTokens, ExpectedOutput: decision.ExpectedOutputTokens,
++		TMS: tMS, DMS: sample.TPOTMS, Valid: true, Source: sample.Source, Unit: sample.Unit,
++	})
++	fields["decode_guard_observation_submitted"] = true
++	fields["decode_guard_observation_at"] = observedAt
++	fields["decode_guard_observed_t_ms"] = tMS
++	fields["decode_guard_observed_d_ms"] = sample.TPOTMS
++	fields["decode_guard_observation_source"] = sample.Source
++	fields["decode_guard_observation_unit"] = sample.Unit
++}
+--- /dev/null
++++ b/internal/api/decode_guard_test.go
+@@ -0,0 +1,153 @@
++// --- 模块边界声明 ---
++// 模块: M11 接入层 (internal/api/)
++// 职责: 验证 DG22 生产观测桥接、排除条件和真实工作排空。
++// 接口文档: docs/interfaces/api.md
++// ---
++package api
++
++import (
++	"context"
++	"io"
++	"math"
++	"net/http"
++	"strings"
++	"testing"
++	"time"
++
++	"maas-smart-gateway/internal/backend"
++	"maas-smart-gateway/internal/routing"
++)
++
++const decodeGuardChatBody = `{"model":"m1","messages":[{"role":"user","content":"hi"}],"max_tokens":16,"stream":true}`
++
++type decodeGuardMockAdapter struct {
++	calls      int
++	failAt     int
++	incomplete bool
++}
++
++func (a *decodeGuardMockAdapter) Do(_ context.Context, endpointID, _ string, _ []byte, _ bool) (*backend.Response, error) {
++	a.calls++
++	if a.calls == a.failAt {
++		return &backend.Response{StatusCode: http.StatusServiceUnavailable, Header: http.Header{}, Body: []byte(`{"error":"retry fixture"}`), EndpointID: endpointID}, nil
++	}
++	// A real pre-body interval keeps the first-visible timestamp distinct from
++	// final selection even on hosts with coarse wall-clock sampling.
++	time.Sleep(3 * time.Millisecond)
++	payload := "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"}}]}\n\n" +
++		"data: {\"choices\":[{\"delta\":{\"content\":\"fixture\"}}]}\n\n"
++	if !a.incomplete {
++		payload += "data: {\"choices\":[],\"usage\":{\"completion_tokens\":16},\"mock_diagnostic\":{\"contract\":\"mock_decode_v1\",\"generation_complete\":true,\"decode_wall_ms\":160,\"output_work_units\":16,\"output_work_unit\":\"mock_output_work_unit\"}}\n\n" +
++			"data: [DONE]\n\n"
++	}
++	return &backend.Response{StatusCode: http.StatusOK, Header: http.Header{}, Stream: io.NopCloser(strings.NewReader(payload)), EndpointID: endpointID}, nil
++}
++
++func (*decodeGuardMockAdapter) Health(context.Context, string, string) error { return nil }
++
++func decodeGuardTestServer(t *testing.T, adapter *decodeGuardMockAdapter) *Server {
++	t.Helper()
++	s, _ := queueTestServer(t, adapter, func(q *routing.QueueConfig) { q.Enabled = false }, func(c *routing.Config) {
++		c.DecodeGuard.Enabled = true
++	})
++	return s
++}
++
++func TestDecodeGuardFedByProductionHandlerAndWorkDrains(t *testing.T) {
++	adapter := &decodeGuardMockAdapter{}
++	s := decodeGuardTestServer(t, adapter)
++	for request := 0; request < 6; request++ {
++		recorder := doChat(t, s, decodeGuardChatBody)
++		if recorder.Code != http.StatusOK {
++			t.Fatalf("request %d: status=%d body=%s", request, recorder.Code, recorder.Body.String())
++		}
++	}
++	snapshot := s.sched.DecodeGuardSnapshot()
++	if snapshot.WarmupPicks != 4 || snapshot.NativePicks != 2 || snapshot.FitObservations != 2 {
++		t.Fatalf("production bridge must skip 4 initialization observations and feed 2 native completions: %+v", snapshot)
++	}
++	for _, view := range s.reg.AllInstances() {
++		if view.Signals.Concurrency != 0 || view.Signals.TokensInflight != 0 || view.Signals.ActiveDecode != 0 {
++			t.Fatalf("real request work leaked: %+v", view.Signals)
++		}
++	}
++}
++
++func TestDecodeGuardProductionRetryAndIncompleteDoNotTrain(t *testing.T) {
++	for _, name := range []string{"retry", "incomplete"} {
++		t.Run(name, func(t *testing.T) {
++			adapter := &decodeGuardMockAdapter{}
++			s := decodeGuardTestServer(t, adapter)
++			for request := 0; request < 4; request++ {
++				if rec := doChat(t, s, decodeGuardChatBody); rec.Code != http.StatusOK {
++					t.Fatal("initialization fixture failed")
++				}
++			}
++			if name == "retry" {
++				adapter.failAt = 5
++			} else {
++				adapter.incomplete = true
++			}
++			doChat(t, s, decodeGuardChatBody)
++			if snapshot := s.sched.DecodeGuardSnapshot(); snapshot.FitObservations != 0 || snapshot.CalibrationObservations != 0 {
++				t.Fatalf("%s incorrectly entered guard history: %+v", name, snapshot)
++			}
++			for _, view := range s.reg.AllInstances() {
++				if view.Signals.Concurrency != 0 || view.Signals.TokensInflight != 0 || view.Signals.ActiveDecode != 0 {
++					t.Fatalf("%s work leaked: %+v", name, view.Signals)
++				}
++			}
++		})
++	}
++}
++
++func TestDecodeGuardCompletionExclusions(t *testing.T) {
++	for _, name := range []string{"hit", "merged", "bypass", "canceled", "failed", "incomplete", "nonstream", "retry", "wrong_unit", "missing_timing", "nonfinite_timing", "wrong_source", "wrong_backend", "no_first_content", "content_before_selection"} {
++		t.Run(name, func(t *testing.T) {
++			s := decodeGuardTestServer(t, &decodeGuardMockAdapter{})
++			selected := time.Now()
++			decision := &routing.Decision{PromptTokens: 5, ExpectedOutputTokens: 16,
++				DecodeGuard: &routing.DecodeGuardDecision{SelectedAt: selected, Chosen: "a"}}
++			fields := map[string]any{"status": 200, "stream": true, "cache_status": cacheStatusDisabled,
++				"backend_generation_complete": true, "backend_id": "a"}
++			sample := serviceCurveTPOTSample{Valid: true, TPOTMS: 10, Source: "response.mock_diagnostic.decode_wall_ms", Unit: "ms/mock_output_work_unit"}
++			first := selected.Add(time.Millisecond)
++			switch name {
++			case "hit":
++				fields["cache_status"] = cacheStatusHit
++			case "merged":
++				fields["cache_status"] = cacheStatusMerged
++			case "bypass":
++				fields["cache_status"] = cacheStatusBypass
++			case "canceled":
++				fields["terminal"] = "client_canceled"
++			case "failed":
++				fields["status"] = 502
++			case "incomplete":
++				fields["backend_generation_complete"] = false
++			case "nonstream":
++				fields["stream"] = false
++			case "retry":
++				fields["retries"] = 1
++			case "wrong_unit":
++				sample.Unit = "ms/backend_output_token"
++			case "missing_timing":
++				sample.Valid = false
++			case "nonfinite_timing":
++				sample.TPOTMS = math.Inf(1)
++			case "wrong_source":
++				sample.Source = "gateway.visible_delivery"
++			case "wrong_backend":
++				fields["backend_id"] = "b"
++			case "no_first_content":
++				first = time.Time{}
++			case "content_before_selection":
++				first = selected.Add(-time.Millisecond)
++			}
++			s.reportDecodeGuardObservation(decision, first, sample, fields)
++			if fields["decode_guard_observation_submitted"] != false {
++				t.Fatalf("invalid target was submitted: %#v", fields)
++			}
++		})
++	}
++}
+--- a/internal/api/server.go
++++ b/internal/api/server.go
+@@ -1295,7 +1295,10 @@
+ 			work = nil
+ 		}
+ 
+-		if inst != nil {
++		registerWork := func() {
++			if inst == nil {
++				return
++			}
+ 			// 登记在途请求，并把凭据记下来：panic 时由最外层的兜底释放，
+ 			// 正常路径由下面 5 处显式 doneMark() 标记收尾。
+ 			guard.start(inst)
+@@ -1325,8 +1328,19 @@
+ 		// 顺序不可颠倒：必须先 OnRequestStart 再 Commit。
+ 		// 反过来会留下一个空窗——预留已释放而真实计数还没加上，
+ 		// 同批次的并发决策看到"这个实例很空"后会一起涌进来。
+-		if lease != nil {
+-			lease.Commit()
++		if lease != nil && decision != nil && decision.DecodeGuard != nil {
++			if !lease.CommitRegistered(registerWork) {
++				fields["status"] = http.StatusInternalServerError
++				fields["error"] = "调度租约已结算，无法登记请求工作量"
++				s.writeErr(w, requestID, ErrGatewayInternal("调度租约已结算"))
++				s.logAccess(fields, start)
++				return
++			}
++		} else {
++			registerWork()
++			if lease != nil {
++				lease.Commit()
++			}
+ 		}
+ 
+ 		sendCtx := ctx
+@@ -2874,6 +2888,7 @@
+ 		// usage 分片或末块 `timings.predicted_n`，量级是单请求输出 Token 数，
+ 		// 远不会溢出 int。
+ 		s.reportDecodeObservation(inst, decision, ttft, trainingTPOT, decodeExposure.Finish(time.Now()), chunks, fields)
++		s.reportDecodeGuardObservation(decision, firstTokenAt, trainingTPOT, fields)
+ 	}
+ 
+ 	// releaseJoin 确保 leader 在任何异常退出路径上都唤醒等待者。
+@@ -4749,6 +4764,9 @@
+ func (s *Server) recordDecisionEvidence(fields map[string]any, dec *routing.Decision, selected string) {
+ 	if dec == nil || selected == "" || dec.DecidedAt.IsZero() {
+ 		return
++	}
++	if dec.DecodeGuard != nil {
++		fields["decode_guard_decision"] = dec.DecodeGuard
+ 	}
+ 	// Preserve the selected backend's decision-time prediction for completion
+ 	// calibration. The nested evidence is diagnostic; M11 needs these scalar
+--- a/internal/config/config.go
++++ b/internal/config/config.go
+@@ -461,6 +461,7 @@
+ 	// PredictionGuard calibrates TTFT predictions from completed backend requests.
+ 	// This rollout currently supports shadow mode only; it never changes selection.
+ 	PredictionGuard RoutingPredictionGuardConf `yaml:"prediction_guard"`
++	DecodeGuard     RoutingDecodeGuardConf     `yaml:"decode_guard"`
+ 
+ 	// InputIsolation 把长输入放进有独立保留容量的池。缺省关闭，选点与引入前一致。
+ 	InputIsolation RoutingInputIsolationConf `yaml:"input_isolation"`
+@@ -2697,6 +2698,9 @@
+ 
+ 	// ---- 完成请求校准的 TTFT shadow 保护 ----
+ 	pg := c.Routing.PredictionGuard
++	if err := c.validateDecodeGuard(); err != nil {
++		errs = append(errs, err)
++	}
+ 	if pg.Enabled && c.RoutingStrategy() != RoutingStrategyServiceCurve && c.RoutingStrategy() != RoutingStrategyWeightedCost {
+ 		errs = append(errs, errors.New("routing.prediction_guard.enabled 要求 routing.strategy=service_curve 或 weighted_cost"))
+ 	}
+--- /dev/null
++++ b/internal/config/decode_guard.go
+@@ -0,0 +1,88 @@
++// --- 模块边界声明 ---
++// 模块: M0 配置契约 (internal/config/)
++// 职责: 独立 S1-DG22 实验的显式配置及校验。
++// 接口文档: docs/interfaces/config.md
++// ---
++package config
++
++import (
++	"fmt"
++	"math"
++)
++
++type RoutingDecodeGuardConf struct {
++	Enabled                   bool    `yaml:"enabled"`
++	FitWindowMS               int     `yaml:"fit_window_ms"`
++	CalibrationEndMS          int     `yaml:"calibration_end_ms"`
++	OccupancyBandWidth        int     `yaml:"occupancy_band_width"`
++	MinimumFitSamples         int     `yaml:"minimum_fit_samples"`
++	MinimumCalibrationSamples int     `yaml:"minimum_calibration_samples"`
++	MaximumSampleAgeMS        int     `yaml:"maximum_sample_age_ms"`
++	PromptBounds              []int   `yaml:"prompt_bounds"`
++	OutputBounds              []int   `yaml:"output_bounds"`
++	ErrorQuantile             float64 `yaml:"error_quantile"`
++	TradeoffMSPerDMS          float64 `yaml:"tradeoff_ms_per_d_ms"`
++	InitializationRequests    int     `yaml:"initialization_requests"`
++}
++
++func (c *Config) EffectiveDecodeGuard() RoutingDecodeGuardConf {
++	d := c.Routing.DecodeGuard
++	if d.FitWindowMS == 0 {
++		d.FitWindowMS = 10000
++	}
++	if d.CalibrationEndMS == 0 {
++		d.CalibrationEndMS = 20000
++	}
++	if d.OccupancyBandWidth == 0 {
++		d.OccupancyBandWidth = 4
++	}
++	if d.MinimumFitSamples == 0 {
++		d.MinimumFitSamples = 8
++	}
++	if d.MinimumCalibrationSamples == 0 {
++		d.MinimumCalibrationSamples = 8
++	}
++	if d.MaximumSampleAgeMS == 0 {
++		d.MaximumSampleAgeMS = 60000
++	}
++	if len(d.PromptBounds) == 0 {
++		d.PromptBounds = []int{128, 512, 2048, 8192}
++	}
++	if len(d.OutputBounds) == 0 {
++		d.OutputBounds = []int{128, 256, 1024}
++	}
++	if d.ErrorQuantile == 0 {
++		d.ErrorQuantile = .95
++	}
++	if d.TradeoffMSPerDMS == 0 {
++		d.TradeoffMSPerDMS = 22.2
++	}
++	if d.InitializationRequests == 0 {
++		d.InitializationRequests = 4
++	}
++	d.PromptBounds = append([]int(nil), d.PromptBounds...)
++	d.OutputBounds = append([]int(nil), d.OutputBounds...)
++	return d
++}
++func (c *Config) validateDecodeGuard() error {
++	d := c.EffectiveDecodeGuard()
++	if d.Enabled && c.RoutingStrategy() != RoutingStrategyWeightedCost {
++		return fmt.Errorf("routing.decode_guard requires weighted_cost")
++	}
++	if d.FitWindowMS < 1 || d.CalibrationEndMS <= d.FitWindowMS || d.OccupancyBandWidth < 1 || d.MinimumFitSamples < 2 || d.MinimumCalibrationSamples < 2 || d.MaximumSampleAgeMS < d.CalibrationEndMS || d.InitializationRequests < 0 {
++		return fmt.Errorf("routing.decode_guard invalid time, sample, occupancy or initialization configuration")
++	}
++	if math.IsNaN(d.ErrorQuantile) || math.IsInf(d.ErrorQuantile, 0) || d.ErrorQuantile <= 0 || d.ErrorQuantile >= 1 || math.IsNaN(d.TradeoffMSPerDMS) || math.IsInf(d.TradeoffMSPerDMS, 0) || d.TradeoffMSPerDMS <= 0 {
++		return fmt.Errorf("routing.decode_guard invalid quantile or tradeoff")
++	}
++	for _, a := range [][]int{d.PromptBounds, d.OutputBounds} {
++		last := 0
++		for _, v := range a {
++			if v <= last {
++				return fmt.Errorf("routing.decode_guard bounds must strictly increase")
++			}
++			last = v
++		}
++	}
++	return nil
++}
+--- /dev/null
++++ b/internal/config/decode_guard_test.go
+@@ -0,0 +1,34 @@
++package config
++
++import (
++	"gopkg.in/yaml.v3"
++	"math"
++	"testing"
++)
++
++func TestDecodeGuardFrozenDefaultsAndYAML(t *testing.T) {
++	var c Config
++	if err := yaml.Unmarshal([]byte("routing:\n  decode_guard:\n    enabled: true\n    tradeoff_ms_per_d_ms: 22.2\n"), &c); err != nil {
++		t.Fatal(err)
++	}
++	d := c.EffectiveDecodeGuard()
++	if !d.Enabled || d.FitWindowMS != 10000 || d.CalibrationEndMS != 20000 || d.MinimumFitSamples != 8 || d.MinimumCalibrationSamples != 8 || d.InitializationRequests != 4 || d.TradeoffMSPerDMS != 22.2 || d.OccupancyBandWidth != 4 {
++		t.Fatal(d)
++	}
++	if err := c.validateDecodeGuard(); err != nil {
++		t.Fatal(err)
++	}
++	d.PromptBounds[0] = 999
++	if c.EffectiveDecodeGuard().PromptBounds[0] != 128 {
++		t.Fatal("mutable defaults")
++	}
++}
++func TestDecodeGuardRejectsUnusableConfiguration(t *testing.T) {
++	for _, edit := range []func(*RoutingDecodeGuardConf){func(d *RoutingDecodeGuardConf) { d.ErrorQuantile = math.NaN() }, func(d *RoutingDecodeGuardConf) { d.TradeoffMSPerDMS = -1 }, func(d *RoutingDecodeGuardConf) { d.CalibrationEndMS = 1 }, func(d *RoutingDecodeGuardConf) { d.PromptBounds = []int{8, 4} }, func(d *RoutingDecodeGuardConf) { d.InitializationRequests = -1 }} {
++		c := Config{}
++		edit(&c.Routing.DecodeGuard)
++		if c.validateDecodeGuard() == nil {
++			t.Fatal(c.Routing.DecodeGuard)
++		}
++	}
++}
+--- /dev/null
++++ b/internal/routing/concurrency_scale_benchmark_test.go
+@@ -0,0 +1,64 @@
++package routing
++
++import (
++	"fmt"
++	"testing"
++
++	"maas-smart-gateway/internal/config"
++	"maas-smart-gateway/internal/registry"
++)
++
++// Offline selection only: no network, backend work or throughput claim.
++func BenchmarkConcurrencyScalePick(b *testing.B) {
++	benchmarkConcurrencyScale(b, false)
++}
++
++func BenchmarkConcurrencyScaleExplain(b *testing.B) {
++	benchmarkConcurrencyScale(b, true)
++}
++
++func benchmarkConcurrencyScale(b *testing.B, explain bool) {
++	for _, nodes := range []int{2, 8, 32, 128} {
++		b.Run(fmt.Sprintf("nodes_%d", nodes), func(b *testing.B) {
++			eps := make([]config.EndpointConfig, nodes)
++			for i := range eps {
++				eps[i] = config.EndpointConfig{ID: fmt.Sprintf("n%03d", i), URL: "http://backend.invalid", Weight: 1}
++			}
++			reg := registry.New(&config.Config{Models: []config.ModelConfig{{Name: "m1", BackendModel: "m1", MaxContext: 32768, Endpoints: eps}}}, registry.Options{})
++			for _, ep := range eps {
++				inst := reg.Get(ep.ID)
++				inst.ForceHealthy()
++				inst.OnRequestDecode(.2, 12, 50)
++				inst.OnRequestStart()
++			}
++			cfg := DefaultConfig()
++			cfg.MaxConcurrencyPerInstance = 1024
++			s, err := NewScheduler(cfg, reg, fakeEstimator{tokens: 100})
++			if err != nil {
++				b.Fatal(err)
++			}
++			defer s.Close()
++			s.SetLogDecisions(true)
++			body := []byte(`{"model":"m1","max_tokens":64,"stream":true}`)
++			b.ReportAllocs()
++			b.ResetTimer()
++			for b.Loop() {
++				if explain {
++					rows, _, _, err := s.Explain("m1", body)
++					if err != nil || len(rows) != nodes {
++						b.Fatalf("Explain: %v, rows=%d", err, len(rows))
++					}
++					continue
++				}
++				_, decision, lease, err := s.Pick("m1", body)
++				if err != nil {
++					b.Fatal(err)
++				}
++				if len(decision.Candidates) != nodes || len(decision.Candidates[0].DecisionInputs) == 0 {
++					b.Fatal("missing decision evidence")
++				}
++				lease.Cancel()
++			}
++		})
++	}
++}
+--- /dev/null
++++ b/internal/routing/concurrency_scale_test.go
+@@ -0,0 +1,213 @@
++package routing
++
++import (
++	"math"
++	"testing"
++	"time"
++
++	"maas-smart-gateway/internal/registry"
++)
++
++func scaleScheduler(t *testing.T, cap int64) (*Scheduler, *registry.Registry) {
++	t.Helper()
++	r := buildRegistry(t, 32768, "a", "b")
++	for _, id := range []string{"a", "b"} {
++		r.Get(id).ForceHealthy()
++	}
++	c := DefaultConfig()
++	c.MaxConcurrencyPerInstance = cap
++	c.TieEpsilon, c.HysteresisBonus, c.ExplorationBonus = 0, 0, 0
++	c.Weights = Weights{Concurrency: .25, EWMATTFT: .2, TPOT: .2}
++	s, err := NewScheduler(c, r, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(s.Close)
++	return s, r
++}
++
++func scaleObservation(r *registry.Registry, id string, ttft, tpot float64, inflight int) {
++	i := r.Get(id)
++	i.OnRequestStart()
++	i.OnRequestEnd(.2, ttft, false)
++	i.OnRequestDecode(.2, tpot, 50)
++	for n := 0; n < inflight; n++ {
++		i.OnRequestStart()
++	}
++}
++
++func scaleRows(t *testing.T, s *Scheduler) map[string]ScoreBreakdown {
++	t.Helper()
++	rows, _, _, err := s.Explain("m1", nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	out := map[string]ScoreBreakdown{}
++	for _, row := range rows {
++		out[row.InstanceID] = row
++	}
++	return out
++}
++
++// Changing a nonbinding admission ceiling must not erase the effect of a
++// burst that arrived after the last external telemetry sample.
++func TestConcurrencyScaleLooseCeilingDoesNotHideCurrentLoad(t *testing.T) {
++	var previous map[string]ScoreBreakdown
++	for _, cap := range []int64{64, 1024, 4096} {
++		s, r := scaleScheduler(t, cap)
++		scaleObservation(r, "a", 120, 8, 48)
++		scaleObservation(r, "b", 240, 16, 16)
++		rows := scaleRows(t, s)
++		if rows["a"].Cost <= rows["b"].Cost {
++			t.Fatalf("current imbalance was hidden by ceiling %d: a=%g b=%g", cap, rows["a"].Cost, rows["b"].Cost)
++		}
++		if previous != nil {
++			for id, row := range rows {
++				if row.Cost != previous[id].Cost || row.ConcurrencyNorm != previous[id].ConcurrencyNorm {
++					t.Fatalf("nonbinding ceiling changed %s score", id)
++				}
++			}
++		}
++		previous = rows
++	}
++}
++
++func TestConcurrencyScalePreservesMeasuredSpeedPreference(t *testing.T) {
++	for _, faster := range []string{"a", "b"} {
++		s, r := scaleScheduler(t, 1024)
++		for _, id := range []string{"a", "b"} {
++			ttft, tpot := 240.0, 16.0
++			if id == faster {
++				ttft, tpot = 120, 8
++			}
++			scaleObservation(r, id, ttft, tpot, 16)
++		}
++		chosen, _, lease, err := s.Pick("m1", nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		lease.Cancel()
++		if chosen.ID != faster {
++			t.Fatalf("speed preference followed ID instead of observation: want %s got %s", faster, chosen.ID)
++		}
++	}
++}
++
++func TestConcurrencyScaleUncommittedBurstAndCancel(t *testing.T) {
++	s, _ := scaleScheduler(t, 1024)
++	s.cfg.Weights = Weights{Concurrency: 1}
++	var leases []*Lease
++	for n := 0; n < 64; n++ {
++		_, _, lease, err := s.Pick("m1", nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		leases = append(leases, lease)
++	}
++	rows := scaleRows(t, s)
++	if math.Abs(float64(rows["a"].EffectiveInflight-rows["b"].EffectiveInflight)) > 1 {
++		t.Fatal("uncommitted work was invisible during the burst")
++	}
++	for _, row := range rows {
++		if row.ConcurrencyScale != 32 || row.ConcurrencyNorm != 1 {
++			t.Fatalf("reservation scale missing: %+v", row)
++		}
++	}
++	for _, lease := range leases {
++		lease.Cancel()
++		lease.Cancel()
++	}
++	if s.TotalReserved() != 0 {
++		t.Fatal("cancellation leaked reservations")
++	}
++	for _, row := range scaleRows(t, s) {
++		if row.ConcurrencyScale != 1 || row.ConcurrencyNorm != 0 {
++			t.Fatal("cancellation did not restore idle state")
++		}
++	}
++}
++
++func TestConcurrencyScaleCommitKeepsRealWorkVisible(t *testing.T) {
++	s, r := scaleScheduler(t, 1024)
++	chosen, _, lease, err := s.Pick("m1", nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	before := scaleRows(t, s)[chosen.ID]
++	i := r.Get(chosen.ID)
++	i.OnRequestStart()
++	work := i.BeginWork(lease.RequiredTokens())
++	lease.Commit()
++	lease.Commit()
++	lease.Cancel()
++	after := scaleRows(t, s)[chosen.ID]
++	if before.EffectiveInflight != 1 || after.EffectiveInflight != 1 || before.ConcurrencyNorm != after.ConcurrencyNorm || s.TotalReserved() != 0 {
++		t.Fatal("reservation-to-real-work handoff changed occupancy")
++	}
++	i.OnRequestEndCanceled()
++	s.FinishWork(work, chosen.ID, OutputClassShort)
++	for _, row := range scaleRows(t, s) {
++		if row.EffectiveInflight != 0 || row.ConcurrencyNorm != 0 {
++			t.Fatal("completed work remained in score")
++		}
++	}
++}
++
++func TestConcurrencyScaleKeepsMissingAndStaleSignalsUnknown(t *testing.T) {
++	s, r := scaleScheduler(t, 1024)
++	scaleObservation(r, "b", 240, 16, 4)
++	r.Get("a").OnRequestStart()
++	unknown := scaleRows(t, s)["a"]
++	if unknown.RawTTFTMS != 240 || unknown.RawTPOTMS != 16 || unknown.GPUNorm != .5 || unknown.QueueNorm != .5 || unknown.DecodeQueueNorm != .5 || unknown.DecodeTokensNorm != .5 {
++		t.Fatal("missing external metrics were treated as idle/fast")
++	}
++	r.Get("a").OnRequestEnd(.2, 1, false)
++	r.Get("a").OnRequestDecode(.2, 1, 50)
++	r.Get("a").SetLastSampleAtForTest(time.Now().Add(-time.Minute))
++	r.Get("a").SetLastDecodeSampleAtForTest(time.Now().Add(-time.Minute))
++	stale := scaleRows(t, s)["a"]
++	if stale.RawTTFTMS != 240 || stale.RawTPOTMS != 16 || !stale.TTFTStale {
++		t.Fatal("stale historical speed bypassed existing fallback")
++	}
++}
++
++func TestConcurrencyScalePickAndExplainAgree(t *testing.T) {
++	s, r := scaleScheduler(t, 1024)
++	scaleObservation(r, "a", 120, 8, 10)
++	scaleObservation(r, "b", 240, 16, 5)
++	s.reserve("a")
++	defer s.Release("a")
++	explained := scaleRows(t, s)
++	_, d, lease, err := s.Pick("m1", nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	lease.Cancel()
++	for _, row := range d.Candidates {
++		want := explained[row.InstanceID]
++		if row.Cost != want.Cost || row.ConcurrencyScale != 11 || row.ConcurrencyScale != want.ConcurrencyScale {
++			t.Fatal("Pick and Explain used different scale")
++		}
++		found := false
++		for _, in := range row.DecisionInputs {
++			if in.Field == "concurrency_scale" && in.Valid && in.Value == row.ConcurrencyScale {
++				found = true
++			}
++		}
++		if !found {
++			t.Fatal("decision omitted scale evidence")
++		}
++	}
++}
++
++func TestConcurrencyScaleOtherStrategyNormalizationUnchanged(t *testing.T) {
++	s, r := scaleScheduler(t, 1024)
++	s.cfg.Strategy = StrategyEstimatedCompletion
++	scaleObservation(r, "a", 120, 8, 10)
++	scaleObservation(r, "b", 240, 16, 5)
++	for _, row := range scaleRows(t, s) {
++		if row.ConcurrencyScale != 1024 || row.ConcurrencyNorm != float64(row.EffectiveInflight)/1024 {
++			t.Fatal("non-weighted strategy normalization changed")
++		}
++	}
++}
+--- /dev/null
++++ b/internal/routing/decode_guard.go
+@@ -0,0 +1,443 @@
++// --- 模块边界声明 ---
++// 模块: M7 调度 (internal/routing/)
++// 职责: 独立S1-DG22条件解码改选、观测及预留交接。
++// 接口文档: docs/interfaces/routing.md
++// ---
++package routing
++
++import (
++	"fmt"
++	"math"
++	"math/big"
++	"sort"
++	"strconv"
++	"time"
++
++	"maas-smart-gateway/internal/registry"
++)
++
++type DecodeGuardConfig struct {
++	Enabled                                                          bool
++	FitWindowMS, CalibrationEndMS, OccupancyBandWidth                int
++	MinimumFitSamples, MinimumCalibrationSamples, MaximumSampleAgeMS int
++	PromptBounds, OutputBounds                                       []int
++	ErrorQuantile, TradeoffMSPerDMS                                  float64
++	InitializationRequests                                           int
++}
++
++func DefaultDecodeGuardConfig() DecodeGuardConfig {
++	return DecodeGuardConfig{FitWindowMS: 10000, CalibrationEndMS: 20000, OccupancyBandWidth: 4,
++		MinimumFitSamples: 8, MinimumCalibrationSamples: 8, MaximumSampleAgeMS: 60000,
++		PromptBounds: []int{128, 512, 2048, 8192}, OutputBounds: []int{128, 256, 1024},
++		ErrorQuantile: .95, TradeoffMSPerDMS: 22.2, InitializationRequests: 4}
++}
++func normalizeDecodeGuardConfig(c DecodeGuardConfig) DecodeGuardConfig {
++	d := DefaultDecodeGuardConfig()
++	for _, pair := range [][2]*int{{&c.FitWindowMS, &d.FitWindowMS}, {&c.CalibrationEndMS, &d.CalibrationEndMS}, {&c.OccupancyBandWidth, &d.OccupancyBandWidth}, {&c.MinimumFitSamples, &d.MinimumFitSamples}, {&c.MinimumCalibrationSamples, &d.MinimumCalibrationSamples}, {&c.MaximumSampleAgeMS, &d.MaximumSampleAgeMS}, {&c.InitializationRequests, &d.InitializationRequests}} {
++		if *pair[0] == 0 {
++			*pair[0] = *pair[1]
++		}
++	}
++	if len(c.PromptBounds) == 0 {
++		c.PromptBounds = d.PromptBounds
++	}
++	if len(c.OutputBounds) == 0 {
++		c.OutputBounds = d.OutputBounds
++	}
++	c.PromptBounds = append([]int(nil), c.PromptBounds...)
++	c.OutputBounds = append([]int(nil), c.OutputBounds...)
++	if c.ErrorQuantile == 0 {
++		c.ErrorQuantile = d.ErrorQuantile
++	}
++	if c.TradeoffMSPerDMS == 0 {
++		c.TradeoffMSPerDMS = d.TradeoffMSPerDMS
++	}
++	return c
++}
++func validateDecodeGuardConfig(c DecodeGuardConfig, strategy string) error {
++	if !c.Enabled {
++		return nil
++	}
++	if strategy != StrategyWeightedCost || c.FitWindowMS < 1 || c.CalibrationEndMS <= c.FitWindowMS || c.OccupancyBandWidth < 1 || c.MinimumFitSamples < 2 || c.MinimumCalibrationSamples < 2 || c.MaximumSampleAgeMS < c.CalibrationEndMS || c.InitializationRequests < 0 || math.IsNaN(c.ErrorQuantile) || math.IsInf(c.ErrorQuantile, 0) || c.ErrorQuantile <= 0 || c.ErrorQuantile >= 1 || math.IsNaN(c.TradeoffMSPerDMS) || math.IsInf(c.TradeoffMSPerDMS, 0) || c.TradeoffMSPerDMS <= 0 {
++		return fmt.Errorf("invalid decode guard configuration")
++	}
++	for _, a := range [][]int{c.PromptBounds, c.OutputBounds} {
++		last := 0
++		for _, v := range a {
++			if v <= last {
++				return fmt.Errorf("decode guard bounds must increase")
++			}
++			last = v
++		}
++	}
++	return nil
++}
++
++type DecodeGuardNode struct {
++	InstanceID                                                         string `json:"instance_id"`
++	RawInflight                                                        int64  `json:"raw_inflight"`
++	Reserved                                                           int64  `json:"reserved"`
++	ProjectedInflight                                                  int64  `json:"projected_inflight"`
++	OccupancyBand                                                      int64  `json:"occupancy_band"`
++	FitSamples, CalibrationSamples                                     int
++	TMS, DMS, ErrorTMS, ErrorDMS                                       float64
++	FitOldestAt, FitLatestAt, CalibrationOldestAt, CalibrationLatestAt time.Time
++	Supported                                                          bool   `json:"supported"`
++	Reason                                                             string `json:"reason"`
++}
++type DecodeGuardDecision struct {
++	observationTaken                                                             bool   // guarded by Scheduler.guardStateMu; not an exported metric
++	Sequence                                                                     uint64 `json:"sequence"`
++	Warmup                                                                       bool   `json:"warmup"`
++	AnchorAt, SelectedAt, SnapshotStartedAt, SnapshotCompletedAt                 time.Time
++	PromptTokens, ExpectedOutput                                                 int
++	Phase                                                                        string `json:"phase"`
++	Original, Chosen                                                             string
++	Nodes                                                                        []DecodeGuardNode `json:"nodes"`
++	Redirected                                                                   bool              `json:"redirected"`
++	Reason                                                                       string            `json:"reason"`
++	DGap, DErrorSum, LowerDecodeSaving, UpperFirstBodyLoss, AllowedFirstBodyLoss float64
++}
++type DecodeGuardObservation struct {
++	Decision                     *DecodeGuardDecision
++	InstanceID                   string
++	ObservedAt                   time.Time
++	PromptTokens, ExpectedOutput int
++	TMS, DMS                     float64
++	Valid                        bool
++	Source, Unit                 string
++}
++type DecodeGuardSnapshot struct {
++	WarmupPicks, NativePicks                                       uint64
++	FitObservations, CalibrationObservations, RejectedObservations uint64
++	AnchorAt                                                       time.Time
++	Phase                                                          string
++}
++type decodeGuardKey struct {
++	node           string
++	prompt, output int
++	occupancy      int64
++}
++type decodeGuardCell struct {
++	fitN                                       int
++	sumT, sumD                                 float64
++	fitOldest, fitLatest, calOldest, calLatest time.Time
++	calT, calD                                 []float64
++}
++type decodeGuardState struct {
++	DecodeGuardSnapshot
++	sequence uint64
++	cells    map[decodeGuardKey]*decodeGuardCell
++}
++
++func dgBand(v int, a []int) int { return sort.Search(len(a), func(i int) bool { return a[i] > v }) }
++func dgKey(node string, load int64, prompt, output int, c DecodeGuardConfig) decodeGuardKey {
++	return decodeGuardKey{node, dgBand(prompt, c.PromptBounds), dgBand(output, c.OutputBounds), (load - 1) / int64(c.OccupancyBandWidth)}
++}
++func dgPhase(anchor, at time.Time, c DecodeGuardConfig) string {
++	if anchor.IsZero() || at.Before(anchor.Add(time.Duration(c.FitWindowMS)*time.Millisecond)) {
++		return "fit"
++	}
++	if at.Before(anchor.Add(time.Duration(c.CalibrationEndMS) * time.Millisecond)) {
++		return "calibration"
++	}
++	return "evaluation"
++}
++func (s *Scheduler) dgStateLocked() *decodeGuardState {
++	if s.decodeGuard == nil {
++		s.decodeGuard = &decodeGuardState{cells: make(map[decodeGuardKey]*decodeGuardCell)}
++	}
++	return s.decodeGuard
++}
++func dgP95(a []float64, q float64) float64 {
++	copyA := append([]float64(nil), a...)
++	sort.Float64s(copyA)
++	return copyA[int(math.Ceil(float64(len(a))*q))-1]
++}
++func dgPrediction(n DecodeGuardNode, prompt, output int, at time.Time, st *decodeGuardState, c DecodeGuardConfig) DecodeGuardNode {
++	n.OccupancyBand = (n.ProjectedInflight - 1) / int64(c.OccupancyBandWidth)
++	m := st.cells[dgKey(n.InstanceID, n.ProjectedInflight, prompt, output, c)]
++	if m == nil {
++		n.Reason = "missing_node_total_occupancy_length_fit_cell"
++		return n
++	}
++	n.FitSamples = m.fitN
++	n.CalibrationSamples = len(m.calT)
++	n.FitOldestAt = m.fitOldest
++	n.FitLatestAt = m.fitLatest
++	n.CalibrationOldestAt = m.calOldest
++	n.CalibrationLatestAt = m.calLatest
++	if m.fitN > 0 {
++		n.TMS = m.sumT / float64(m.fitN)
++		n.DMS = m.sumD / float64(m.fitN)
++	}
++	if m.fitN < c.MinimumFitSamples {
++		n.Reason = "fit_samples_below_registered_minimum"
++		return n
++	}
++	if len(m.calT) < c.MinimumCalibrationSamples {
++		n.Reason = "same_node_same_cell_calibration_below_registered_minimum"
++		return n
++	}
++	maxAge := time.Duration(c.MaximumSampleAgeMS) * time.Millisecond
++	if at.Sub(m.fitOldest) > maxAge || at.Sub(m.calOldest) > maxAge {
++		n.Reason = "registered_maximum_sample_age_exceeded"
++		return n
++	}
++	if !m.fitLatest.Before(at) || !m.calLatest.Before(at) {
++		n.Reason = "future_or_simultaneous_observation_not_visible"
++		return n
++	}
++	n.ErrorTMS = dgP95(m.calT, c.ErrorQuantile)
++	n.ErrorDMS = dgP95(m.calD, c.ErrorQuantile)
++	n.Supported = true
++	n.Reason = "supported_local_total_occupancy_cell"
++	return n
++}
++
++func dgRat(v float64) *big.Rat {
++	r, ok := new(big.Rat).SetString(strconv.FormatFloat(v, 'g', -1, 64))
++	if !ok {
++		panic("nonfinite decode guard statistic")
++	}
++	return r
++}
++func dgDecisionTest(original, alternative DecodeGuardNode, ratio float64, d *DecodeGuardDecision) bool {
++	gap := new(big.Rat).Sub(dgRat(original.DMS), dgRat(alternative.DMS))
++	err := new(big.Rat).Add(dgRat(original.ErrorDMS), dgRat(alternative.ErrorDMS))
++	saving := new(big.Rat).Sub(gap, err)
++	loss := new(big.Rat).Sub(dgRat(alternative.TMS), dgRat(original.TMS))
++	loss.Add(loss, dgRat(original.ErrorTMS))
++	loss.Add(loss, dgRat(alternative.ErrorTMS))
++	if loss.Sign() < 0 {
++		loss.SetInt64(0)
++	}
++	allowed := new(big.Rat).Mul(dgRat(ratio), saving)
++	d.DGap, _ = gap.Float64()
++	d.DErrorSum, _ = err.Float64()
++	d.LowerDecodeSaving, _ = saving.Float64()
++	d.UpperFirstBodyLoss, _ = loss.Float64()
++	d.AllowedFirstBodyLoss, _ = allowed.Float64()
++	if gap.Sign() <= 0 {
++		d.Reason = "original_not_predicted_decode_slower"
++		return false
++	}
++	if gap.Cmp(err) <= 0 {
++		d.Reason = "decode_difference_within_calibrated_error"
++		return false
++	}
++	if loss.Cmp(allowed) > 0 {
++		d.Reason = "conservative_first_body_loss_exceeds_frozen_tradeoff"
++		return false
++	}
++	d.Reason = "one_supported_error_exceeding_redirect"
++	return true
++}
++
++// Caller owns guardPickMu through the subsequent original atomic reservation.
++func (s *Scheduler) applyDecodeGuard(preferred ScoreBreakdown, views []registry.InstanceView, d *Decision, c DecodeGuardConfig) ScoreBreakdown {
++	ctx := &DecodeGuardDecision{Original: preferred.InstanceID, Chosen: preferred.InstanceID, PromptTokens: d.PromptTokens, ExpectedOutput: d.ExpectedOutputTokens, SnapshotStartedAt: time.Now()}
++	s.mu.Lock()
++	for _, v := range views {
++		live := v.Signals.Concurrency
++		if s.reg != nil {
++			if inst := s.reg.Get(v.ID); inst != nil {
++				live = inst.LiveWorkSnapshot().Concurrency
++			}
++		}
++		var reserved int64
++		if r := s.reserved[v.ID]; r != nil {
++			reserved = int64(r.count)
++		}
++		ctx.Nodes = append(ctx.Nodes, DecodeGuardNode{InstanceID: v.ID, RawInflight: live, Reserved: reserved, ProjectedInflight: live + reserved + 1})
++	}
++	s.mu.Unlock()
++	ctx.SnapshotCompletedAt = time.Now()
++	s.guardStateMu.Lock()
++	defer s.guardStateMu.Unlock()
++	st := s.dgStateLocked()
++	st.sequence++
++	ctx.Sequence = st.sequence
++	ctx.AnchorAt = st.AnchorAt
++	ctx.Warmup = st.sequence <= uint64(c.InitializationRequests)
++	if ctx.Warmup {
++		st.WarmupPicks++
++		ctx.Phase = "initialization"
++		ctx.Reason = "initialization_excluded"
++		d.DecodeGuard = ctx
++		return preferred
++	}
++	st.NativePicks++
++	ctx.Phase = dgPhase(st.AnchorAt, ctx.SnapshotCompletedAt, c)
++	d.DecodeGuard = ctx
++	if ctx.Phase != "evaluation" {
++		ctx.Reason = "fit_or_calibration_preserve_S1"
++		return preferred
++	}
++	if len(ctx.Nodes) != 2 {
++		ctx.Reason = "not_exactly_two_known_eligible_candidates"
++		return preferred
++	}
++	original, alternative := -1, -1
++	for i, n := range ctx.Nodes {
++		ctx.Nodes[i] = dgPrediction(n, d.PromptTokens, d.ExpectedOutputTokens, ctx.SnapshotCompletedAt, st, c)
++		if n.InstanceID == preferred.InstanceID {
++			original = i
++		} else {
++			alternative = i
++		}
++	}
++	if original < 0 || alternative < 0 || !ctx.Nodes[original].Supported || !ctx.Nodes[alternative].Supported {
++		ctx.Reason = "both_node_T_D_and_calibration_not_supported"
++		return preferred
++	}
++	if !dgDecisionTest(ctx.Nodes[original], ctx.Nodes[alternative], c.TradeoffMSPerDMS, ctx) {
++		return preferred
++	}
++	for _, b := range d.Candidates {
++		if b.InstanceID == ctx.Nodes[alternative].InstanceID {
++			ctx.Redirected = true
++			ctx.Chosen = b.InstanceID
++			return b
++		}
++	}
++	ctx.Reason = "guard_alternative_not_in_original_scored_candidates"
++	return preferred
++}
++func (s *Scheduler) finishDecodeGuardDecision(d *Decision, chosen string, at time.Time) {
++	if d.DecodeGuard == nil {
++		return
++	}
++	ctx := d.DecodeGuard
++	s.guardStateMu.Lock()
++	defer s.guardStateMu.Unlock()
++	st := s.dgStateLocked()
++	if !ctx.Warmup && st.AnchorAt.IsZero() {
++		st.AnchorAt = at
++	}
++	ctx.AnchorAt = st.AnchorAt
++	ctx.SelectedAt = at
++	ctx.Chosen = chosen
++	if ctx.Redirected && chosen == ctx.Original {
++		ctx.Reason = "atomic_reservation_fallback"
++	}
++}
++
++func (s *Scheduler) ObserveDecodeGuard(o DecodeGuardObservation) bool {
++	if s == nil {
++		return false
++	}
++	s.mu.Lock()
++	c := s.cfg.DecodeGuard
++	s.mu.Unlock()
++	if !c.Enabled {
++		return false
++	}
++	s.guardStateMu.Lock()
++	defer s.guardStateMu.Unlock()
++	st := s.dgStateLocked()
++	reject := func() bool { st.RejectedObservations++; return false }
++	d := o.Decision
++	if d != nil {
++		if d.observationTaken {
++			return reject()
++		}
++		d.observationTaken = true
++	}
++	if d == nil || d.Warmup || !o.Valid || o.Source == "" || o.Unit != "ms/mock_output_work_unit" || o.InstanceID != d.Chosen || o.PromptTokens != d.PromptTokens || o.ExpectedOutput != d.ExpectedOutput || o.ObservedAt.IsZero() || d.SelectedAt.IsZero() || !d.SelectedAt.Before(o.ObservedAt) || math.IsNaN(o.TMS) || math.IsInf(o.TMS, 0) || o.TMS <= 0 || math.IsNaN(o.DMS) || math.IsInf(o.DMS, 0) || o.DMS <= 0 || st.AnchorAt.IsZero() {
++		return reject()
++	}
++	var node *DecodeGuardNode
++	for i := range d.Nodes {
++		if d.Nodes[i].InstanceID == o.InstanceID {
++			node = &d.Nodes[i]
++			break
++		}
++	}
++	if node == nil || node.ProjectedInflight < 1 {
++		return reject()
++	}
++	k := dgKey(o.InstanceID, node.ProjectedInflight, o.PromptTokens, o.ExpectedOutput, c)
++	fitEnd := st.AnchorAt.Add(time.Duration(c.FitWindowMS) * time.Millisecond)
++	calEnd := st.AnchorAt.Add(time.Duration(c.CalibrationEndMS) * time.Millisecond)
++	if o.ObservedAt.Before(fitEnd) {
++		m := st.cells[k]
++		if m == nil {
++			m = &decodeGuardCell{}
++			st.cells[k] = m
++		}
++		m.fitN++
++		m.sumT += o.TMS
++		m.sumD += o.DMS
++		if m.fitOldest.IsZero() || o.ObservedAt.Before(m.fitOldest) {
++			m.fitOldest = o.ObservedAt
++		}
++		if o.ObservedAt.After(m.fitLatest) {
++			m.fitLatest = o.ObservedAt
++		}
++		st.FitObservations++
++		return true
++	}
++	if !d.SelectedAt.Before(fitEnd) && d.SelectedAt.Before(calEnd) && o.ObservedAt.Before(calEnd) {
++		m := st.cells[k]
++		if m == nil || m.fitN < c.MinimumFitSamples || d.SelectedAt.Sub(m.fitOldest) > time.Duration(c.MaximumSampleAgeMS)*time.Millisecond {
++			return reject()
++		}
++		m.calT = append(m.calT, math.Abs(o.TMS-m.sumT/float64(m.fitN)))
++		m.calD = append(m.calD, math.Abs(o.DMS-m.sumD/float64(m.fitN)))
++		if m.calOldest.IsZero() || o.ObservedAt.Before(m.calOldest) {
++			m.calOldest = o.ObservedAt
++		}
++		if o.ObservedAt.After(m.calLatest) {
++			m.calLatest = o.ObservedAt
++		}
++		st.CalibrationObservations++
++		return true
++	}
++	return reject()
++}
++func (s *Scheduler) DecodeGuardSnapshot() DecodeGuardSnapshot {
++	if s == nil {
++		return DecodeGuardSnapshot{}
++	}
++	s.mu.Lock()
++	c := s.cfg.DecodeGuard
++	s.mu.Unlock()
++	s.guardStateMu.Lock()
++	defer s.guardStateMu.Unlock()
++	if s.decodeGuard == nil {
++		return DecodeGuardSnapshot{}
++	}
++	out := s.decodeGuard.DecodeGuardSnapshot
++	out.Phase = dgPhase(out.AnchorAt, time.Now(), c)
++	return out
++}
++
++// CommitRegistered executes real registration at most once, protected from a
++// guard load snapshot until the original reservation has been transferred.
++// False means callback was not executed. No completion prediction is used.
++func (l *Lease) CommitRegistered(register func()) bool {
++	if l == nil || l.s == nil || register == nil {
++		return false
++	}
++	s := l.s
++	s.guardPickMu.Lock()
++	defer s.guardPickMu.Unlock()
++	l.mu.Lock()
++	if l.done {
++		l.mu.Unlock()
++		return false
++	}
++	// Keep the lease unset until registration succeeds. If register panics,
++	// unlock and let the caller's existing deferred Cancel settle the reserve.
++	func() { defer l.mu.Unlock(); register(); l.done = true; l.committed = true }()
++	longInput, poolHeld := l.longInput, l.poolHeld
++	if longInput {
++		s.releaseLongInput(l.instanceID)
++	}
++	if poolHeld {
++		s.releasePoolHold(l.instanceID)
++	}
++	s.releaseReservation(l.instanceID, l.requiredTokens, l.lane)
++	return true
++}
+--- /dev/null
++++ b/internal/routing/decode_guard_test.go
+@@ -0,0 +1,291 @@
++// --- 模块边界声明 ---
++// 模块: M7 调度 (internal/routing/)
++// 职责: S1-DG22单位、时间切分、真实预留与登记交接定向测试。
++// 接口文档: docs/interfaces/routing.md
++// ---
++package routing
++
++import (
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++
++	"maas-smart-gateway/internal/registry"
++)
++
++func dgTestScheduler(t *testing.T) (*Scheduler, *registry.Registry) {
++	t.Helper()
++	r := buildRegistry(t, 32768, "a", "b")
++	for _, id := range []string{"a", "b"} {
++		r.Get(id).ForceHealthy()
++	}
++	c := DefaultConfig()
++	c.DecodeGuard = DefaultDecodeGuardConfig()
++	c.DecodeGuard.Enabled = true
++	c.MaxConcurrencyPerInstance = 1024
++	c.DefaultOutputTokens = 96
++	s, err := NewScheduler(c, r, nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(s.Close)
++	return s, r
++}
++func dgTestContext(node string, selected, anchor time.Time) *DecodeGuardDecision {
++	return &DecodeGuardDecision{Original: node, Chosen: node, SelectedAt: selected, AnchorAt: anchor, PromptTokens: 0, ExpectedOutput: 96, Nodes: []DecodeGuardNode{{InstanceID: "a", ProjectedInflight: 1}, {InstanceID: "b", ProjectedInflight: 1}}}
++}
++func dgTestTrain(t *testing.T, s *Scheduler, anchor time.Time) {
++	t.Helper()
++	s.guardStateMu.Lock()
++	st := s.dgStateLocked()
++	st.AnchorAt = anchor
++	st.sequence = 4
++	s.guardStateMu.Unlock()
++	for _, node := range []string{"a", "b"} {
++		tt, dd := 150.0, 10.0
++		if node == "b" {
++			tt, dd = 100, 20
++		}
++		for _, sec := range []int{1, 11} {
++			for i := range 8 {
++				at := anchor.Add(time.Duration(sec)*time.Second + time.Duration(i)*time.Millisecond)
++				ctx := dgTestContext(node, at.Add(-time.Millisecond), anchor)
++				o := DecodeGuardObservation{Decision: ctx, InstanceID: node, ObservedAt: at, PromptTokens: 0, ExpectedOutput: 96, TMS: tt, DMS: dd, Valid: true, Source: "measured_complete", Unit: "ms/mock_output_work_unit"}
++				if !s.ObserveDecodeGuard(o) {
++					t.Fatalf("training unexpectedly rejected node%s second%d", node, sec)
++				}
++			}
++		}
++	}
++}
++
++func TestDecodeGuardSingleRedirectUsesOriginalS1AndOneReservation(t *testing.T) {
++	for _, fast := range []string{"a", "b"} {
++		t.Run(fast, func(t *testing.T) {
++			s, r := dgTestScheduler(t)
++			anchor := time.Now().Add(-30 * time.Second)
++			dgTestTrain(t, s, anchor)
++			original := "b"
++			if fast == "b" {
++				s.guardStateMu.Lock()
++				for key, m := range s.decodeGuard.cells {
++					m.sumD = float64(m.fitN) * 20
++					if key.node == "b" {
++						m.sumD = float64(m.fitN) * 10
++					}
++				}
++				s.guardStateMu.Unlock()
++				original = "a"
++			}
++			s.cfg.Weights = Weights{EWMATTFT: 1}
++			for _, id := range []string{"a", "b"} {
++				tt := 200.0
++				if id == original {
++					tt = 100
++				}
++				scaleObservation(r, id, tt, 8, 0)
++			}
++			v, d, l, err := s.Pick("m1", nil)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if d.DecodeGuard.Original != original || v.ID != fast || !d.DecodeGuard.Redirected {
++				t.Fatalf("wrong guard choice: %+v", d.DecodeGuard)
++			}
++			if s.totalReserved() != 1 {
++				t.Fatal("guard double reserved")
++			}
++			var work *registry.WorkTicket
++			calls := 0
++			if !l.CommitRegistered(func() { calls++; r.Get(v.ID).OnRequestStart(); work = r.Get(v.ID).BeginWork(l.RequiredTokens()) }) || l.CommitRegistered(func() { calls++ }) || calls != 1 {
++				t.Fatal("registration was not exactly once")
++			}
++			l.Cancel()
++			if s.totalReserved() != 0 || r.Get(v.ID).InFlight() != 1 {
++				t.Fatal("handoff lost or duplicated real occupancy")
++			}
++			r.Get(v.ID).OnRequestEnd(.2, 100, false)
++			s.FinishWork(work, v.ID, OutputClassShort)
++			if r.Get(v.ID).InFlight() != 0 || r.Get(v.ID).TokensInflight() != 0 {
++				t.Fatal("real work leaked")
++			}
++		})
++	}
++}
++func TestDecodeGuardThresholdStrictErrorAndClosedLoss(t *testing.T) {
++	a := DecodeGuardNode{DMS: 20, TMS: 100, ErrorDMS: 5}
++	b := DecodeGuardNode{DMS: 10, TMS: 150, ErrorDMS: 5}
++	var d DecodeGuardDecision
++	if dgDecisionTest(a, b, 22.2, &d) || d.Reason != "decode_difference_within_calibrated_error" {
++		t.Fatal("within-error change")
++	}
++	a.ErrorDMS = 2
++	b.ErrorDMS = 1
++	a.ErrorTMS = 5
++	b.ErrorTMS = 5
++	b.TMS = 245.4
++	if !dgDecisionTest(a, b, 22.2, &d) {
++		t.Fatal("closed ratio boundary rejected")
++	}
++	b.TMS = 245.400001
++	if dgDecisionTest(a, b, 22.2, &d) {
++		t.Fatal("above ratio accepted")
++	}
++}
++func TestDecodeGuardTimeSplitUnitDedupAndFrozenFuture(t *testing.T) {
++	s, _ := dgTestScheduler(t)
++	anchor := time.Now().Add(-30 * time.Second)
++	dgTestTrain(t, s, anchor)
++	before := s.DecodeGuardSnapshot()
++	if before.FitObservations != 16 || before.CalibrationObservations != 16 {
++		t.Fatalf("bad fit/cal counts: %+v", before)
++	}
++	for _, tt := range []struct {
++		selected, observed int
++		unit               string
++	}{{9, 11, "ms/mock_output_work_unit"}, {19, 21, "ms/mock_output_work_unit"}, {25, 26, "ms/mock_output_work_unit"}, {1, 2, "ms/model_token"}} {
++		ctx := dgTestContext("a", anchor.Add(time.Duration(tt.selected)*time.Second), anchor)
++		if s.ObserveDecodeGuard(DecodeGuardObservation{Decision: ctx, InstanceID: "a", ObservedAt: anchor.Add(time.Duration(tt.observed) * time.Second), ExpectedOutput: 96, TMS: 100, DMS: 10, Valid: true, Source: "done", Unit: tt.unit}) {
++			t.Fatal("cross-cut/future/mixed-unit sample trained")
++		}
++	}
++	ctx := dgTestContext("a", anchor.Add(time.Second), anchor)
++	o := DecodeGuardObservation{Decision: ctx, InstanceID: "a", ObservedAt: anchor.Add(2 * time.Second), ExpectedOutput: 96, TMS: 150, DMS: 10, Valid: true, Source: "done", Unit: "ms/mock_output_work_unit"}
++	if !s.ObserveDecodeGuard(o) || s.ObserveDecodeGuard(o) {
++		t.Fatal("observation not exactly once")
++	}
++	after := s.DecodeGuardSnapshot()
++	if after.FitObservations != 17 || after.CalibrationObservations != 16 {
++		t.Fatalf("post-cut outcomes changed fixed model: %+v", after)
++	}
++}
++func TestDecodeGuardCellUsesProjectedTotalAndOwnError(t *testing.T) {
++	c := DefaultDecodeGuardConfig()
++	if dgKey("a", 4, 0, 96, c).occupancy != 0 || dgKey("a", 5, 0, 96, c).occupancy != 1 {
++		t.Fatal("projected total bands wrong")
++	}
++	s, _ := dgTestScheduler(t)
++	anchor := time.Now().Add(-30 * time.Second)
++	dgTestTrain(t, s, anchor)
++	s.guardStateMu.Lock()
++	st := s.decodeGuard
++	m := st.cells[dgKey("b", 1, 0, 96, c)]
++	m.calD = []float64{1, 2, 3, 4, 5, 6, 7, 8}
++	b := dgPrediction(DecodeGuardNode{InstanceID: "b", ProjectedInflight: 1}, 0, 96, time.Now(), st, c)
++	a := dgPrediction(DecodeGuardNode{InstanceID: "a", ProjectedInflight: 1}, 0, 96, time.Now(), st, c)
++	missing := dgPrediction(DecodeGuardNode{InstanceID: "a", ProjectedInflight: 5}, 0, 96, time.Now(), st, c)
++	s.guardStateMu.Unlock()
++	if b.ErrorDMS != 8 || a.ErrorDMS != 0 || missing.Supported {
++		t.Fatal("borrowed error, wrong P95 or fallback load")
++	}
++}
++func TestDecodeGuardConcurrentReserveAnd1024RealLifecycles(t *testing.T) {
++	s, r := dgTestScheduler(t)
++	var wg sync.WaitGroup
++	var failed atomic.Int64
++	for range 32 {
++		wg.Add(1)
++		go func() {
++			defer wg.Done()
++			for i := range 32 {
++				v, d, l, err := s.Pick("m1", nil)
++				if err != nil {
++					failed.Add(1)
++					continue
++				}
++				if d.DecodeGuard == nil {
++					failed.Add(1)
++				}
++				if i%2 == 0 {
++					l.Cancel()
++					l.Cancel()
++					if l.CommitRegistered(func() { failed.Add(1) }) {
++						failed.Add(1)
++					}
++				} else {
++					inst := r.Get(v.ID)
++					var work *registry.WorkTicket
++					if !l.CommitRegistered(func() { inst.OnRequestStart(); work = inst.BeginWork(l.RequiredTokens()) }) {
++						failed.Add(1)
++					}
++					l.Cancel()
++					inst.OnRequestEnd(.2, 100, false)
++					s.FinishWork(work, v.ID, OutputClassShort)
++				}
++			}
++		}()
++	}
++	wg.Wait()
++	if failed.Load() != 0 || s.totalReserved() != 0 {
++		t.Fatalf("failed/leaked lifecycle: %d", failed.Load())
++	}
++	for _, id := range []string{"a", "b"} {
++		if r.Get(id).InFlight() != 0 || r.Get(id).TokensInflight() != 0 {
++			t.Fatal("real counters not drained")
++		}
++	}
++}
++func TestDecodeGuardSnapshotCannotSeeHalfCommit(t *testing.T) {
++	s, r := dgTestScheduler(t)
++	_, _, lease, err := s.Pick("m1", nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	started, release := make(chan struct{}), make(chan struct{})
++	done := make(chan struct{})
++	go func() {
++		lease.CommitRegistered(func() { r.Get(lease.InstanceID()).OnRequestStart(); close(started); <-release })
++		close(done)
++	}()
++	<-started
++	picked := make(chan *DecodeGuardDecision, 1)
++	go func() {
++		_, d, l, e := s.Pick("m1", nil)
++		if e == nil {
++			l.Cancel()
++			picked <- d.DecodeGuard
++		} else {
++			picked <- nil
++		}
++	}()
++	select {
++	case <-picked:
++		t.Fatal("guard snapshot observed half real/reservation handoff")
++	case <-time.After(5 * time.Millisecond):
++	}
++	close(release)
++	<-done
++	d := <-picked
++	if d == nil {
++		t.Fatal("next pick failed")
++	}
++	for _, n := range d.Nodes {
++		if n.InstanceID == lease.InstanceID() && n.RawInflight+n.Reserved != 1 {
++			t.Fatalf("handoff double counted: %+v", n)
++		}
++	}
++	r.Get(lease.InstanceID()).OnRequestEnd(.2, 100, false)
++}
++func TestDecodeGuardPanickingRegistrationLeavesReservationCancellable(t *testing.T) {
++	s, _ := dgTestScheduler(t)
++	_, _, l, err := s.Pick("m1", nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	func() {
++		defer func() {
++			if recover() == nil {
++				t.Fatal("expected registration panic")
++			}
++		}()
++		l.CommitRegistered(func() { panic("fixture") })
++	}()
++	if l.Committed() {
++		t.Fatal("panicking callback committed")
++	}
++	l.Cancel()
++	if s.totalReserved() != 0 {
++		t.Fatal("panic stranded reservation")
++	}
++}
+--- a/internal/routing/scheduler.go
++++ b/internal/routing/scheduler.go
+@@ -157,7 +157,8 @@
+ 
+ // Config 是调度器配置。
+ type Config struct {
+-	Weights Weights
++	DecodeGuard DecodeGuardConfig
++	Weights     Weights
+ 	// EWMAAlpha 传递给注册中心用于更新平滑值。
+ 	EWMAAlpha float64
+ 	// MaxConcurrencyPerInstance 是单实例并发上限，超过则从候选中剔除。
+@@ -565,10 +566,12 @@
+ 	// 各归一化后的因子取值（0~1，亲和度为 0~1 的奖励）
+ 	GPUNorm         float64
+ 	ConcurrencyNorm float64
+-	TTFTNorm        float64
+-	QueueNorm       float64
+-	ContextNorm     float64
+-	AffinityNorm    float64
++	// ConcurrencyScale is the shared denominator used for ConcurrencyNorm.
++	ConcurrencyScale float64 `json:"concurrency_scale"`
++	TTFTNorm         float64
++	QueueNorm        float64
++	ContextNorm      float64
++	AffinityNorm     float64
+ 
+ 	// ContextRatio 是"请求需要的上下文 / 实例上限"，用于解释 ContextNorm
+ 	// 为什么高：是"容量浪费"（ratio 很小）还是"逼近上限"（ratio 接近 0.9）。
+@@ -955,11 +958,12 @@
+ 
+ // Decision 是一次调度决策的完整记录。
+ type Decision struct {
+-	Model     string
+-	Chosen    string
+-	Cost      float64
+-	Strategy  string
+-	DecidedAt time.Time `json:"decision_timestamp"`
++	DecodeGuard *DecodeGuardDecision `json:"decode_guard,omitempty"`
++	Model       string
++	Chosen      string
++	Cost        float64
++	Strategy    string
++	DecidedAt   time.Time `json:"decision_timestamp"`
+ 
+ 	// 关键：记录为什么没选别人。这是"决策日志可解释"的核心证据，
+ 	// 也是消融实验（逐个关闭特征看收益变化）的数据基础。
+@@ -1230,10 +1234,13 @@
+ 
+ // Scheduler 实现两阶段调度。
+ type Scheduler struct {
+-	cfg      Config
+-	reg      *registry.Registry
+-	est      Estimator
+-	affinity AffinityProvider
++	guardPickMu  sync.Mutex // guard snapshot -> selection -> successful reservation, and registration handoff
++	guardStateMu sync.Mutex
++	decodeGuard  *decodeGuardState
++	cfg          Config
++	reg          *registry.Registry
++	est          Estimator
++	affinity     AffinityProvider
+ 
+ 	// mu 保护随机源与决策统计。
+ 	mu  sync.Mutex
+@@ -1380,6 +1387,10 @@
+ 	// "新旧行为逐位一致"这条兼容性保证就不成立了。
+ 	if cfg.Strategy == "" {
+ 		cfg.Strategy = StrategyWeightedCost
++	}
++	cfg.DecodeGuard = normalizeDecodeGuardConfig(cfg.DecodeGuard)
++	if err := validateDecodeGuardConfig(cfg.DecodeGuard, cfg.Strategy); err != nil {
++		return nil, err
+ 	}
+ 	if cfg.DecodeCapacity <= 0 {
+ 		cfg.DecodeCapacity = DefaultDecodeCapacity
+@@ -1666,6 +1677,9 @@
+ 	load := s.captureSchedLoad()
+ 
+ 	views := s.reg.Instances(model)
++	if cfg.Strategy == StrategyWeightedCost {
++		load.setConcurrencyScale(views)
++	}
+ 	clusterViews := views
+ 	if len(exclude) > 0 {
+ 		kept := make([]registry.InstanceView, 0, len(views))
+@@ -2359,6 +2373,17 @@
+ 		}
+ 	}
+ 
++	if cfg.DecodeGuard.Enabled {
++		// S1's preference is left intact until here. A single guard snapshot
++		// and any one redirect are serialized through the original reservation.
++		s.guardPickMu.Lock()
++		defer s.guardPickMu.Unlock()
++		preferred = s.applyDecodeGuard(preferred, candidates, decision, cfg.DecodeGuard)
++		if decision.DecodeGuard.Redirected {
++			strategy = "s1_decode_guard_redirect"
++		}
++	}
++
+ 	// ---------- 第三阶段：原子准入 ----------
+ 	//
+ 	// 为什么必须把"检查并发上限"和"占住名额"合成一个原子步骤：
+@@ -2477,6 +2502,7 @@
+ 			for _, v := range candidates {
+ 				if v.ID == c.InstanceID {
+ 					decision.DecidedAt = time.Now()
++					s.finishDecodeGuardDecision(decision, c.InstanceID, decision.DecidedAt)
+ 					if logDecisions {
+ 						attachDecisionInputs(decision, candidates)
+ 					}
+@@ -3329,13 +3355,26 @@
+ // Pick 会在这把锁上排成队。这里在决策开始时读一次，本轮候选共用。
+ // tryReserve 与租约释放仍读实时表，快照不参与准入提交。
+ type schedLoad struct {
+-	maxConc        int64
+-	reserved       map[string]int
+-	reservedTokens map[string]int64
+-	totalReserved  int
+-	dispatches     map[string]float64
+-	dispatchTotal  float64
+-	margin         float64
++	maxConc          int64
++	concurrencyScale int64
++	reserved         map[string]int
++	reservedTokens   map[string]int64
++	totalReserved    int
++	dispatches       map[string]float64
++	dispatchTotal    float64
++	margin           float64
++}
++
++// setConcurrencyScale uses one common pre-selection snapshot for all nodes.
++// Include uncommitted reservations so a burst remains visible before BeginWork.
++// The admission ceiling is a safety limit, not the scale of current demand.
++func (load *schedLoad) setConcurrencyScale(views []registry.InstanceView) {
++	load.concurrencyScale = 1
++	for _, v := range views {
++		if n := v.Signals.Concurrency + int64(load.reserved[v.ID]); n > load.concurrencyScale {
++			load.concurrencyScale = n
++		}
++	}
+ }
+ 
+ // dispatchShare 与 Scheduler.dispatchShare 同一口径，只是不再加锁。
+@@ -3421,6 +3460,9 @@
+ 	views := s.reg.Instances(model)
+ 	if len(views) == 0 {
+ 		return nil, registry.ClusterStats{}, nil, ErrNoEndpoint
++	}
++	if cfg.Strategy == StrategyWeightedCost {
++		load.setConcurrencyScale(views)
+ 	}
+ 
+ 	stats := registry.StatsFromViews(views)
+@@ -3932,16 +3974,21 @@
+ 	}
+ 
+ 	// --- 并发占比 ---
+-	// 归一化基准取"集群当前最大并发"与"实例上限"中的较大者，
+-	// 避免所有实例都空闲时归一化基准为 0 导致除零。
++	// Weighted cost compares current demand; a loose safety ceiling must not
++	// erase the effect of locally added work between backend scrapes. Other
++	// strategies retain their original diagnostic/fallback normalization.
+ 	denom := float64(stats.MaxConcurrency)
+-	maxConc := float64(scfg.MaxConcurrencyPerInstance)
+-	if maxConc > denom {
++	if scfg.Strategy == StrategyWeightedCost {
++		if sc.Load != nil {
++			denom = float64(sc.Load.concurrencyScale)
++		}
++	} else if maxConc := float64(scfg.MaxConcurrencyPerInstance); maxConc > denom {
+ 		denom = maxConc
+ 	}
+ 	if denom <= 0 {
+ 		denom = 1
+ 	}
++	b.ConcurrencyScale = denom
+ 	b.ConcurrencyNorm = clamp01(float64(inflight) / denom)
+ 
+ 	// --- EWMA TTFT ---
+@@ -4349,6 +4396,7 @@
+ 	backend("backend_prefix_hit_rate", s.BackendPrefixCacheHitRate, s.BackendPrefixCacheHitRateVal, false)
+ 	add("gateway_concurrency", s.Concurrency, true, true, "local_ledger", localAt, "")
+ 	add("effective_inflight", b.EffectiveInflight, true, true, "local_ledger", localAt, "")
++	add("concurrency_scale", b.ConcurrencyScale, true, b.Contribution["concurrency"] != 0, "local_ledger", localAt, "")
+ 	add("tokens_inflight", s.TokensInflight, true, true, "local_ledger", localAt, "")
+ 	add("active_decode", s.ActiveDecode, true, true, "local_ledger", localAt, "")
+ 	ttftSource, ttftAt, ttftFallback := "request_path_ewma", s.LastSampleAt, ""

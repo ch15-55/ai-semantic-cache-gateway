@@ -20,6 +20,7 @@ import (
 // Writes happen only in this goroutine; the upstream producer only publishes
 // complete frames into the bounded cache journal.
 func (s *Server) serveLiveSubscriber(w http.ResponseWriter, r *http.Request, sub *cache.LiveSubscription, fields map[string]any, start time.Time, outcome string, headersPrepared bool) {
+	observation := scalarObservationOf(fields)
 	defer sub.Close()
 	if outcome == "MERGE_WAITER" {
 		fields["cache_status"] = cacheStatusMerged
@@ -137,6 +138,10 @@ func (s *Server) serveLiveSubscriber(w http.ResponseWriter, r *http.Request, sub
 			fields["cache_first_visible_seen"] = true
 			fields["cache_first_visible_unix_ns"] = at.UnixNano()
 			fields["first_visible_ttft_ns"] = at.Sub(start).Nanoseconds()
+			observation.flushed(at)
+		}
+		if observation != nil && bytes.Equal(bytes.TrimSpace(frame), []byte("data: [DONE]")) {
+			observation.responseTerminal(time.Now(), "live_sse_done_flush_return")
 		}
 	}
 	fields["sse_frame_count"] = frameCount
@@ -463,7 +468,7 @@ func (s *Server) recordCacheHit(
 	setUnixTimeHeader(w.Header(), "X-Cache-Join-Enter-Unix-Ns", fields["cache_join_enter_unix_ns"])
 	setUnixTimeHeader(w.Header(), "X-Cache-Join-Wake-Unix-Ns", fields["cache_join_wake_unix_ns"])
 	setUnixTimeHeader(w.Header(), "X-Cache-Leader-Complete-Unix-Ns", fields["cache_leader_complete_unix_ns"])
-	w.Header().Set("X-Cache-Layer", lookup.Layer) // 命中即代表"零后端开销"，把缓存年龄一并回传，便于调用方判断新鲜度。
+	w.Header().Set("X-Cache-Layer", lookup.Layer) // 表达交付来源；显式 overlap 路径可能另有已取消的上游工作。
 	w.Header().Set("Age", itoa64(int64(time.Since(lookup.Entry.StoredAt).Seconds())))
 
 	// 命中路径不经过后端，因此不设置 X-Backend-Id：
@@ -503,6 +508,9 @@ func (s *Server) recordCacheHit(
 		}
 	}
 
+	if observation := scalarObservationOf(fields); observation != nil {
+		observation.responseTerminal(time.Now(), "cache_response_write_return")
+	}
 	fields["status"] = http.StatusOK
 	s.logAccess(fields, start)
 }

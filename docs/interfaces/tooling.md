@@ -36,21 +36,21 @@
 
 ## 对外接口
 
-### 独立桌面验收观测适配（0.2.0 candidate，2026-11-02）
+### 可选 HTTP 生命周期与响应观测
 
 仅独立开发树新增，不改变正式冻结负载或旧证据。`-key-env NAME` 从指定环境变量读取业务密钥并覆盖 `-key`；缺少或空值即失败，密钥不进入命令参数。默认关闭的新选项 `-lifecycle-jsonl` 仅受控 trace 可用，每个实际 HTTP 尝试写 `http_start` / `http_terminal`，schema `loadgen_http_lifecycle_v1`，本地身份 `run_id+trace_index`，墙钟与进程单调 `event_elapsed_ns` 并存；终态时刻沿用原 control terminal 取样点，内存中保留其单调信息。写入为有界缓冲的完整 JSONL，不丢事件，约每秒刷新，关闭或写出失败进入原控制失败账。实时在途可按该区间重建；不以 worker 配置代替。
 
 `-presentation-jsonl` 还必须显式启用既有本机合成 Mock `-response-evidence`。它仅保留 trace 身份 1–8 的真实 SSE data 事件，schema `loadgen_presentation_v1`，`content/data/sequence/at/elapsed_ns`；role、usage、DONE 与内容分开，不把 SSE 事件当 token。仅用于已授权合成演示的私有结果文件（0600），不用于普通日志/报告。每个展示响应上限 2MiB，超限明确判观测失败；全部请求的计量分母仍由 CSV/live/control 保留，完整响应另走原始证据归档及其完整性门。管理端约每秒聚合后提供有界内容预览，不逐 token 向界面推送。观测成本包含在实测中，不作扣除。
 
-live 行追加 `generation_ms`（首末可见内容窗口）、`first_content_observed/first_content_elapsed_ns/last_content_elapsed_ns`、`client_tpot_state/generation_state/usage_observed/output_units_valid/mock_work_units` 和非敏感 `request_id`。Mock 诊断的 `decode_tpot_ms` 始终为 ms/Mock工作单位；普通 `usage.completion_tokens` 不自动构成可靠 tokenizer 来源证明，桌面管理层默认展示生成耗时而非真实 TPOT。JSONL/live/CSV/control 的既有列与请求起点保持原义。
+live 行追加 `generation_ms`（首末可见内容窗口）、`first_content_observed/first_content_elapsed_ns/last_content_elapsed_ns`、`client_tpot_state/generation_state/usage_observed/output_units_valid/mock_work_units` 和非敏感 `request_id`。Mock 诊断的 `decode_tpot_ms` 始终为 ms/Mock工作单位；普通 `usage.completion_tokens` 不自动构成可靠 tokenizer 来源证明。JSONL/live/CSV/control 的既有列与请求起点保持原义。
 
 `-token-observation-profile` 默认 `off`，仅 `visible-logprobs-bytes-v1` 可启用；启用只在原请求增加 `logprobs:true`，不因不支持而重发。live 追加 `token_observation` 和条件 `tpot_ms`。逐请求使用 `usage.completion_tokens=N`，须与真实 `choices[0].logprobs.content[]` 生成 token 条目数一致；每项非空 bytes 必须为 0–255 整数，其串接字节长度与 SHA256 必须与可见内容一致。每个内容事件还须与同事件 token bytes 对齐，首个内容事件恰含一个 token，确保首末内容时域对应 `(N−1)`；跨 token UTF-8 分割允许。证明不保留私密正文/token 文本，观测总字节上限 4MiB、token数上限1048576。
 
 合格流式成功回源请求以 `(last_content_elapsed_ns-first_content_elapsed_ns)/1e6/(N-1)` 计算 ms/token，固定标记 `timing_basis=content_event_receive_estimate`，表示接收时序估算。缓存回放、Mock、缺 usage/logprobs、计数/字节冲突、首事件多token、单事件、reasoning/tool/audio/refusal/prediction、多choice、异常或不完整流均 unavailable/null 并保留具体 reason，不进入可靠 TPOT 分布。首事件多token为 `ambiguous_content_event_tokens`，token记录与内容分离为 `unaligned_content_token_events`；TTFT仍按原首个有效内容时钟，role-only/空事件不算。
 
-300-worker 仅独立自定义能力验证，不改变网关每实例200、Mock queue/inflight或任何正式冻结容量；管理服务 capabilities仍决定客户端可提交上限。旧CLI/冻结协议默认profile为off，既有CSV列与结果口径不变。
+300-worker 仅独立自定义能力验证，不改变网关每实例200、Mock queue/inflight或任何正式冻结容量。旧CLI/冻结协议默认profile为off，既有CSV列与结果口径不变。
 
-变更记录：2026-11-02，独立桌面 candidate 新增可关闭的环境密钥、HTTP 生命周期与受限私有 SSE 展示，不宣称已通过运行验证。
+变更记录：2026-11-02，新增可关闭的环境密钥、HTTP 生命周期与受限私有 SSE 展示，不宣称已通过运行验证。
 
 变更记录：2026-11-02，中断恢复收口可靠token逐事件字节及时域验证、明确缺测原因与300-worker传输边界；仅源码/静态检查，运行验证交隔离CI。
 
@@ -909,13 +909,13 @@ go run ./tools/structurecheck -root <绝对路径>
 
 六条路径和判据见该目录 `frozen-plan.json`。HTTP 必须由 `X-Cache-Layer` 区分 L1/L2/L3；普通 `HIT` 不足以判定层级。Mock 生成 TPOT 只能从完成的 `mock_request_stages.decode_wall_ms / output_work_units` 计算；缓存回放速率不得计作生成 TPOT。L3 启用时必须使用真实本地 embedding、reranker 与向量服务，或清楚标记成 Mock 依赖；依赖就绪失败的 D/E 不得产生性能结论。该工具没有路由、缓存策略或 Mock 参数调优能力。
 
-### 验收客户端的可选真实 token 观测（2026-11-02）
+### 可选真实 token 观测（2026-11-02）
 
-`loadgen -token-observation-profile visible-logprobs-bytes-v1` 只供独立验收管理层为已登记能力的真实模型显式启用，缺省 `off`。开启后在原请求增加 `logprobs:true`，不自动重发不支持的业务请求；manifest 记录 profile、`logprobs_request_enabled` 和接收时序估算口径。关闭时不改变请求字段、冻结时钟、旧 CSV/summary 候选字段或调度语义。
+`loadgen -token-observation-profile visible-logprobs-bytes-v1` 仅为已登记能力的真实模型显式启用，缺省 `off`。开启后在原请求增加 `logprobs:true`，不自动重发不支持的业务请求；manifest 记录 profile、`logprobs_request_enabled` 和接收时序估算口径。关闭时不改变请求字段、冻结时钟、旧 CSV/summary 候选字段或调度语义。
 
 现有 `usage_observed/output_units_valid/client_tpot_state` 只证明既有 usage 的整数形状，不能单独升级为可靠 tokenizer 来源。新 live 逐请求增加 `token_observation`：以有效 `usage.completion_tokens` 为 N，以 `choices[0].logprobs.content[]` 的真实 token 条目及 bytes 范围证明，核对条目数=N、token bytes 与可见 content 的长度及 SHA256 完全一致；证明不留正文/token 字符串。reasoning/tool/function/audio/refusal/prediction/multichoice、缺字段或计数/byte 矛盾、缓存/Mock、未完整结束、N≤1、单内容事件、首末时钟不可用均保留原因并不给 TPOT；不以 SSE 块数或对完成文本重新 tokenize 代替真实生成 token 数。
 
-合格 TPOT 公式 `(last_content-first_content)/(N-1)`、ms/token，时间端点仍是原内容事件接收时刻，`timing_basis=content_event_receive_estimate`，多 token 合并到同一接收事件时必须明确属于分块时序估算，不能声称逐 token 精确时间。新 profile 的 live `tpot_ms` 只输出合格值；旧 CSV/summary TPOT 候选仍属旧口径，管理层不得据此越过新证明。统计按请求级 nearest-rank，样本量一直保留，缺样本无正式验收结论。
+合格 TPOT 公式 `(last_content-first_content)/(N-1)`、ms/token，时间端点仍是原内容事件接收时刻，`timing_basis=content_event_receive_estimate`，多 token 合并到同一接收事件时必须明确属于分块时序估算，不能声称逐 token 精确时间。新 profile 的 live `tpot_ms` 只输出合格值；旧 CSV/summary TPOT 候选仍属旧口径，不得据此越过新证明。统计按请求级 nearest-rank，样本量一直保留，缺样本无正式验收结论。
 
 loadgen 既有闭环 worker/shard 支持 300，无需提高 gateway/Mock 承载阈值。位置 p 属于 worker p%workers；每 worker 最多一条 HTTP，实际 worker 数不超过有限 trace 数。HTTP 在途仍从实际 start/terminal 区间归账，不能用配置 worker 数补曲线。新增针对性测试只应在隔离 CI 运行，不在正式压测主机执行。
 
@@ -942,8 +942,6 @@ loadgen 既有闭环 worker/shard 支持 300，无需提高 gateway/Mock 承载�
 ## 变更记录
 
 2026-11-02：独立验收候选新增默认关闭的 `-token-observation-profile visible-logprobs-bytes-v1`，以 usage 与真实生成 token bytes/hash 一致性提供条件 TPOT，明确接收分块估算及不可用原因；未知模型/Mock 不解锁，旧 CSV/summary 候选不能冒称新证明。增加 300-worker HTTP 区间/分片与 token 负例测试源码；正式压测原目录与冻结协议不改，执行证据以相应隔离 CI 回执为准。
-
-候选 `5c07abf` 的独立 CPU 模型回执包含两条各 512-token 的有效证明及重算 P99，短输出 token 数不匹配时仍为 null；该结果只说明接收分块时序估算，不是正式性能资格。本次 main 集成及其重新构建产物须独立验证，不能沿用候选二进制的通过结论。
 
 2026-10-31 / 0.1.1 联合复核：修复外部 stop 原因 `normal_completion` 与内部正常完成来源混淆的问题；受控退出及性能摘要不再按父进程原因文本判正常。补充 cancel、超长输入、stdout 写入失败、stdout 阻塞期间独立排空取消及确认前资格晚 HTTP 开始的定向回归；公共控制字段与默认 CSV 列顺序不变。
 

@@ -21,7 +21,7 @@
 
 | 路径 | 允许读写 |
 | --- | --- |
-| `internal/api/ingress_timing.go`、`internal/api/server.go`、`errors.go`、`retry.go`、`cache_handler.go`、`observability.go`、`affinity.go`、`admin_models.go`、`test_fixture.go` | ✅ 本模块 |
+| `internal/api/ingress_timing.go`、`internal/api/scalar_observation.go`、`internal/api/server.go`、`request_execution.go`、`errors.go`、`retry.go`、`cache_handler.go`、`observability.go`、`affinity.go`、`admin_models.go`、`test_fixture.go` | ✅ 本模块 |
 | `internal/api/*_test.go` | ✅ 本模块 |
 | `internal/backend/`、`internal/cache/`、`internal/registry/`、`internal/routing/`、`internal/prefix/`、`internal/ratelimit/`、`internal/metrics/`、`internal/accesslog/`、`internal/estimate/` | ❌ 只通过各自接口文档描述的接口调用，**不修改** |
 | `internal/config/` | ❌ 只读 |
@@ -29,6 +29,30 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+2026-11-04（B24 原型）：`cache.l3.execution_core: staged` 复用 modular 请求核心及其适用范围，仅在调度选点前消费本次 `SemanticInput.Progress.Stage1()` 的真实本地规划进度。`candidates` 等待完整原查询结论再决定是否派发；`definite_miss`、`escalate` 立即进入原唯一上游链；更早的查询终结直接解开等待。候选只是必要条件，不替代任何 M8 安全判定；没有新增固定等待宽限、预算或命中捷径。等待不持 M11 选择锁，不创建 M7 预留或 M4 真实工作，始终计入客户端端到端与网关等待。依赖失败/超时沿原 failure-open；客户端取消仍为 499，真实响应 Close、工作释放和查询 join 顺序不变。legacy/modular 原行为不变。新增无正文标量 `request_execution_stage1_verdict`（`candidates`/`definite_miss`/`escalate`/`lookup_complete`/`client_canceled`/`unknown`）与实际单调等待 `request_execution_dispatch_wait_ns`；前者在查询先终结时不推断未消费的规划状态，二者不证明远端工作已减少。工程原型尚无性能成绩。
+
+2026-11-04：modular 核心新增 `invoke(sendCtx, callback) (response, error, called)`，实际传入完整 `WithRequestID`、scalar trace 与连接等待包装后的发送 context。若该 context 在检查时已取消，不进入 adapter callback，`called=false`；legacy 仍无条件调用一次 callback。scalar trace 包装不发布派发事件，只在 callback 进入时提交 dispatch、Do 计数和 Do 起止观测。进入 callback 后的取消、错误或 panic 都不能追溯成 skip；panic 沿原清理/传播路径处理。
+
+仅 pre-adapter skip 新增 `request_execution_pre_adapter_skips`、`request_execution_pre_adapter_skip_elapsed_ns`、`request_execution_pre_adapter_skip_cause` 与 `request_execution_pre_adapter_callback_entered:false`；cause 仅 `cache_won` / `client_canceled` / `deadline_exceeded` / `context_canceled`，不记录任意 context cause 文本。真实 callback 进入则标 `request_execution_pre_adapter_callback_entered:true`。没有调用时不补 Do 起止、headers 或 dispatch 事件，不投上游失败票；若无缓存答复且客户端仍在，失败归属记录 `gateway_pre_adapter`。既有 Close→真实工作释放与缓存不能掩盖已发生上游故障的边界保留。
+
+该见证只证明本次 callback 未调用，不保证检查之后不会取消；callback 已进入时，即使生产 HTTPAdapter 最终未写出 HTTP，也仍是实际 Do 调用，远端工作保持未知。历史缺阶段 ID、成本门和计分规则不改变；此变更无压力成绩，不宣称解决所有取消竞态或性能目标。
+
+2026-11-04：`cache.l3.execution_core` 缺省/`legacy` 保留既有 `overlap_upstream` 行为；`modular` 选择 `request_execution.go` 的独立请求协调器，不依赖 `overlap_upstream=true`。首版仅接管已启用 L3、流式、complete-replay 且 Join 确认 leader 的精确 MISS；其余协议、exact HIT、非流式和 live-fanout 复用原路径。M3 适配/SSE、M8 安全与存储、M4/M7 预留和真实工作生命周期直接复用当前父版本 v19-r2 的接口与测试，连接处另行验证。
+
+新协调器拥有一个查询任务和一个生成 context，以互斥状态转换选择缓存或上游。合法 HIT 先获胜时取消未采用的生成；成功上游响应头先返回而查询未结束时，选择该响应、取消查询并停止等待，迟到 HIT 不得反向取消已选上游。响应头仅是选择边界，不是首正文或生成结束；真实工作仍同步关闭同一 reader 后才释放。失败/非成功上游不触发提前选择，仍接收缓存结论；同时发生的真实上游错误不因缓存 HIT 被掩盖。被放弃的查询结果不用于新的语义 profile 写回，记录 `request_execution_semantic_writeback_skipped`；独立 L1/L2 和 Join 完成不受影响。协调器选择状态不能伪装成 M8 签发的最终 lookup；未放弃分支仍原样传入实际结果，因此 low_margin 的私有绑定与抑制规则不变。
+
+终态访问记录前同步取消并 join 查询，保留 `request_execution_core`、`request_execution_selected_outcome`、`request_execution_lookup_abandoned`、`request_execution_cleanup_*`、实际查询完成时刻及迟到 HIT/panic 字段。查询诊断和观察对象必须等 join 后才读取，不能与取消中的任务并发读取。原 `semantic_overlap_*` 的派发/取消/响应关闭/真实工作释放字段沿用。DONE 后的 cleanup 仍计入完整请求生命周期；原生 SSE 指标和真实 HTTP reader-end 分开保留，结构改善不代表性能收益。不增加 HTTP 路由、响应头或 M2 标签。
+
+2026-11-04：`cache.l3.overlap_upstream` 缺省 `false`。显式开启时，仅 L3 已启用、流式、complete-replay 且 `Join` 已确认 leader 的精确 MISS 可以把 L3 查询与唯一上游等待重叠；live-fanout、非流式、非 leader 和默认关闭路径保持串行。查询仍使用原 L3 预算，独立子 context 只取消未采用的生成；MISS 继续使用同一个上游响应，不重复派发。缓存结论未决前不向客户端输出任何正文、不启动第二次重试；上游选点失败也必须先接收已启动的 L3 结论，合法 HIT 可成功。相同精确键的 leader 在缓存 HIT 后用完整条目完成 Join，不能用 Fail 导致等待者再次生成。
+
+HIT 选择会真实取消生成 context，等待同步 `Adapter.Do` 返回，并同步 `Response.Close`（若有响应），之后才中立释放在途与 WorkTicket，再回放缓存。缓存选择前已经发生的真实上游错误保留上游失败归因；缓存胜出引起的取消不记后端错误、客户端 499 或完成生成样本。不增加 HTTP 路由、响应头名或 M2 标签。`X-Backend-Id`/`X-Route-Strategy` 在最终缓存回放前删除，物理尝试单列访问日志，缓存来源不代表零后台成本。
+
+取消中立必须同时满足本请求生成 context 的 cause 为缓存胜出，且返回错误匹配 `context.Canceled` 或该缓存取消 cause（含包装）；并发返回的 `UnexpectedEOF` 等非取消故障仍保留真实失败归因。响应所有权 defer 在首个 Do 之前注册，保证已经得到响应后发生语义 panic、客户端取消或重试时，真实 `Close` 返回先于 WorkTicket 与实例在途释放；不能只用 context cause 证明上游无故障，也不能只用 panic helper 的测试代替实际 handler 的收口验证。
+
+新增无正文访问标量 `semantic_overlap_enabled`、`semantic_overlap_do_calls`、`semantic_overlap_attempt_backend_id`、`semantic_overlap_lookup_start_elapsed_ns`/`lookup_done_elapsed_ns`、`semantic_overlap_cancel_requested_elapsed_ns`、`semantic_overlap_do_return_elapsed_ns`、`semantic_overlap_response_close_elapsed_ns`、`semantic_overlap_work_released_elapsed_ns`、`semantic_overlap_returned_status`、可选 `semantic_overlap_do_error` 与 `semantic_overlap_upstream_failed_before_cache_selection`。elapsed 均为本请求 handler 单调起点到真实事件；未发生的事件不填 0。`semantic_overlap_remote_end_elapsed_ns` 和 `semantic_overlap_canceled_output_work_units` 保持 `null`：Do 返回/Close 返回只证明本地 RPC/读流所有权闭合，不是远端物理停止 ACK，也不提供取消工作量。Mock 的完整已解析请求阶段日志可另按 request ID 核查实际取消和已执行 Mock 单位，不得从 HIT 推断未生成。
+
+重叠路径仍测量真实 `semantic_query_ms` 独立 span；`phase_segments` 中不把这个与选路/上游重叠的 span 再作为可加 `cache_semantic` 段累加。原串行分段口径不变。并行的缓存/上游等待、取消及同步清理均计入客户端端到端时间。
 
 ### 可选HTTP/1入口计时（2026-10-29续）
 
@@ -151,7 +175,7 @@ func New(cfg *config.Config, log *accesslog.Logger, adapter backend.Adapter, sel
 | `GET /healthz` | **无** | 进程存活。只检查网关自身 |
 | `GET /readyz` | **无** | 就绪检查。至少一个模型有候选实例 |
 | `GET /debug/instances` | 业务密钥 | 实例实时信号与熔断状态；POST action=reset 另需管理密钥 |
-| `GET /debug/cache` | 管理密钥 | 缓存分层统计 |
+| `GET /debug/cache` | 业务密钥 | 只读缓存分层统计；`POST /debug/cache?action=reset` 另需管理密钥 |
 | `POST /__test/cache/seed` | 业务密钥；仅显式测试开关启用且 loopback | 预置单条隔离诊断缓存项；仅接受 `test-*` 租户与已配置的 `test-*` 模型 |
 | `GET /debug/affinity` | 管理密钥 | 亲和目录统计 |
 | `GET /debug/ratelimit` | 管理密钥 | 限流统计 |
@@ -173,7 +197,7 @@ func New(cfg *config.Config, log *accesslog.Logger, adapter backend.Adapter, sel
 | `/admin/reload` | POST | 405 |
 | `/__test/cache/seed` | POST | 405；默认未启用时返回 404 |
 
-独立 M17 启动适配的最小只读 shape（2026-11-02 按 candidate 源码核对）：注册中心开启时 `{ "enabled": true, "instances": [{ "id": "...", "model": "...", "healthy": true, "breaker": "closed", "signals": { ... } }] }`；关闭时 `enabled:false` 且无候选列表。准备阶段只核对本任务刚注册的实例 ID/model/healthy，不修改/reset 其他实例，不发推理。不依赖 signals 缺失字段推断健康。GET 使用业务密钥（原实现 `authorize`）；管理写操作继续使用 admin 密钥。该 shape 补记不是运行验证。
+实例只读响应：注册中心开启时 `{ "enabled": true, "instances": [{ "id": "...", "model": "...", "healthy": true, "breaker": "closed", "signals": { ... } }] }`；关闭时 `enabled:false` 且无候选列表。不依赖 signals 缺失字段推断健康。GET 使用业务密钥（原实现 `authorize`）；管理写操作继续使用 admin 密钥。
 
 #### 隔离缓存预置入口
 
@@ -237,6 +261,24 @@ M3 精确识别的本机 dial 端口/缓冲/句柄耗尽仍返回既有 HTTP 502
 
 业务请求访问日志保留同一个 `request_id`，并可附带 `gateway_decision_started_elapsed_ms`、`gateway_decision_completed_elapsed_ms`、`gateway_dispatch_started_elapsed_ms` 与 `gateway_dispatch_attempts_elapsed_ms`。服务曲线候选诊断还可记录每个候选的 `predicted_queue_wait_ms`、`predicted_prefill_ms`、`ttft_budget_ms`、`tpot_budget_ms`、`ttft_slack_ms`、`tpot_slack_ms`、`max_slack_ratio`、`violation_reason`、`service_curve_base_tpot_ms`、`service_curve_amplification`；queue 曲线字段 `queue_prediction_source`、`queue_model_confidence`、`queue_model_samples`、`queue_model_knee_pressure`、`queue_model_slope_ms_per_pressure`、`queue_model_valid` 与可选 `shadow_predicted_queue_wait_ms` 只读复制自 M7。同一响应阶段样本只进入后续决策的窗口，不回写当前请求。`observed_shadow` 的 `predicted_queue_wait_ms` 仍是控制选路的 legacy 预测，`shadow_predicted_queue_wait_ms` 只供对照。其他候选预测值也只读复制自 M7，预测 TPOT = 基准 TPOT × amplification。候选也可包含 `decode_load_comparison`：同一观测快照中的 `backlog_source`、有效模式下的 `backlog_output_units` / `tokens_per_stream`，历史与修正口径各自的 backlog、tokens-per-stream、load、amplification 与 `*_tpot_ms`，以及当前 prompt、预计输出、安全余量、knee 与 slope。默认/`legacy` 的选点仍使用冻结历史占比；`shadow` 只读计算两套值；仅 `output_only` 选择修正口径。它们均为网关本地从请求接收起算的单调 elapsed 毫秒或无单位比率；既有 `first_visible_content_ttft_ms` 也属于网关本地计时。字段只用于访问日志诊断，不加入业务 HTTP 响应。后端阶段由 M13 使用同一 request ID 写入 Mock 日志，客户端阶段由 loadgen 自己计时；报告须分别呈现三套计时，不能跨进程直接相减。
 
+### 有界请求标量观测（2026-11-03）
+
+复用 `metrics.latency_phases.enabled`。关闭时不创建 scalar observer、不挂新增 `httptrace`、不输出以下字段。开启时普通已鉴权 tenant/model 可观察无正文数值；原 `MAAS_GATEWAY_ENABLE_L3_DIAGNOSTICS` 的 loopback/test-* 完整 `SemanticTrace` 限制不变。
+
+每个既有 request access log 增加 `handler_enter_unix_ns`，直接取 handler 原有 `start := time.Now()` 的 UnixNano，不从日志时间或 Accept 字段推算。`gateway_observation` 是不可变快照：
+
+- `v:1`；`attempts` 最多 `maxRetries+1` 项，每项含 `adapter_dispatch`、`wrote_request_first`、`wrote_request_last`、`wrote_request_count`、`write_errors`。dispatch 表示调用 Adapter.Do 前取样，绝不表示已写上游；WroteRequest 表示 HTTP transport 请求写出回调（可能有错误/内部重试），公有 HTTPAdapter 黑盒测试验证 context trace 传播。未回调时端点为 null，count=0 不证明没有实际写出。
+- `upstream_first_visible` 复用已有完整 SSE 可见 content 事件的实际时刻，排除 role-only/usage/[DONE]，不是原始首 body 字节；`downstream_first_visible_flush_return` 表示对应 Flush 已返回，不能证明客户端接收。live subscriber 以自身真实写出后的时刻记录，producer 向 journal 的 Flush 不冒充客户端 Flush。
+- `response_terminal` 是已测终结写出/Flush 返回，`response_terminal_kind` 为 `nonstream_write_return` / `cache_response_write_return` / `sse_done_flush_return` / `live_sse_done_flush_return`；表示调用返回而非成功交付。缺少该见证时为 null/空枚举，不能用错误响应已记录推断终结写出时刻。`handler_finalize` 在公共 logAccess 入口另行取样，包含此前 drain/缓存等工作，既非网络 EOF 也非 handler 返回时刻。
+
+所有事件对象为 `{unix_ns,elapsed_ns}`：epoch 直接取该事件实际 `time.Time`，duration 使用同进程单调时钟减 handler start，真测零保留 0、缺事件为 null。非流式不伪造可见首内容；cache replay 只提供已见证的返回事件、不伪造 upstream/可见 Flush。两进程 epoch 差只能作有符号、受墙钟误差影响的辅助观测；不使用总体 P99 相减或 epoch 投影。
+
+M11 在同一开关开启时为 `SemanticInput.Observer` 提供请求独立的 `cache.SemanticObserver`，在 `LookupSemantic` 返回后将不可变 `SemanticLookupResult.Observation` 写入 `semantic_observation`，字段、固定枚举、各段 wait/work 与共享任务来源详见 M8 `cache.md`。nil 快照缺席；不启用完整 trace、不新增 HTTP 头、不改 payload、缓存/路由判定或取消预算。共享依赖与请求等待可重叠，不能相加冒充独占阶段。
+
+candidate14 仅扩展 M8 所有的有界 workflow/pool 标量及实际 slot hold 统计，具体 JSON 字段和单位以 M8 `cache.md` 为准。M11 不筛除新公开字段，也不重建或归零查询结果：非流式直接将完整 `semanticLookup` 传给 `StoreSemantic`，流式将同一结果随 `streamCacheCtx` 传入完整响应收尾。因此原不可变 `Observation` marker 可用于 M8 在请求所属的 speculative/profile 任务上显式继承 observer bool，无需新增 M11/M12 开关；无 marker 的 profile 不计时，不得变为实例 sticky 开关或在日志快照后回写。新增 request 字段仍只在非 nil `semantic_observation` 内可见；M8 Stats 经既有业务密钥鉴权的 `GET /debug/cache` 原样序列化，其覆盖面必须标明 `observer_workers_only`，不能冒充所有请求/后台任务或完整池生命周期。固定有界字段仍会增加单条 access JSON 与 debug Stats 字节数；M8 当前报告 Go snapshot struct 实测 504 B（不等于 JSON 大小），本轮单个 `semantic_observation` JSON 设计上界为 1536 B，须由 M8 freeze 实测证明，M11 此处不宣称大小验收已通过。该设计上界不改变既有窗口、日志总量或准入额度保护；不把缺测填零或把计数差推成完整生命周期。
+
+额外存储仅请求内固定事件和最多两条尝试；无每 token 时间序列、全局 map 或新增日志行。transport 回调只改独立加锁记录；live producer/subscriber 的标量记录加锁。logAccess 复制数值快照后移除私有指针，迟到回调不能修改已经输出的日志；取消不为等待观测而延长请求。
+
 ### 请求级 TTFT/TPOT 分段归因（2026-10-29）
 
 `metrics.latency_phases.enabled` 打开后，网关为每条请求记录一条**分段时间线**，并在访问日志里给出 `phase_segments`（各段毫秒数），`GET /debug/latency-phases` 给出聚合视图。缺省关闭：关闭时不分配样本缓冲，请求路径上不产生额外计时，行为逐位不变。
@@ -286,6 +328,8 @@ type Principal struct {
 | --- | --- |
 | `authorize(r) *APIError` | 业务接口鉴权。`api_keys` 命中即可；`allow_anonymous` 时放行 |
 | `authorizeAdmin(r) *APIError` | 管理接口鉴权。用 `admin_api_keys`；**默认不回落业务密钥** |
+
+`GET /debug/cache` 实际调用 `authorize`，只认业务 `api_keys`（或原有匿名条件），不是 `authorizeAdmin`。仅列在 `admin_api_keys` 的管理密钥不会自动成为业务密钥，调用该 GET 会返回 401 / `invalid_api_key`；不能据此放宽白名单或开启 admin fallback。只有 `POST /debug/cache?action=reset` 走 `authorizeAdmin`：有效业务密钥不具备该管理权限时返回 403 / `admin_forbidden`，有效管理密钥可执行 reset。只读 Stats 采集使用业务凭据，reset 保持管理凭据；两者不能互换。
 
 **管理密钥与业务密钥必须分离**：`/admin/*` 能改模型拓扑。若与业务密钥共用白名单，任何能调推理接口的业务方都能改路由。
 
@@ -652,9 +696,9 @@ const maxRetries = 1  // 最多重试 1 次（即总共 2 次尝试）
 
 **关键语义：POST 与 DELETE 只在当前进程内生效（`"persisted": false`）。** 重启后丢失。需要持久化请写入配置文件后调用 `/admin/reload`。
 
-独立桌面 candidate 的真实 JSON 适配（2026-11-02）：当前 `config.ModelConfig`/`EndpointConfig` 只有 YAML tags，POST 解码不会自动识别带下划线的 YAML 键。客户端须发送 Go JSON 字段名，例如 `Name`、`BackendModel`、`CacheRevision`、`MaxContext`、`Endpoints` 以及端点的 `ID`、`URL`、`Weight`、`MetricsAdapter`；不要将 YAML 的 `backend_model/cache_revision/metrics_adapter` 直接当 POST 字段。`Name/Endpoints/ID/URL` 的不区分大小写匹配不能证明其他字段已生效。此处记录既有实际行为，不改冻结配置或 POST 语义。
+JSON 适配：当前 `config.ModelConfig`/`EndpointConfig` 只有 YAML tags，POST 解码不会自动识别带下划线的 YAML 键。客户端须发送 Go JSON 字段名，例如 `Name`、`BackendModel`、`CacheRevision`、`MaxContext`、`Endpoints` 以及端点的 `ID`、`URL`、`Weight`、`MetricsAdapter`；不要将 YAML 的 `backend_model/cache_revision/metrics_adapter` 直接当 POST 字段。`Name/Endpoints/ID/URL` 的不区分大小写匹配不能证明其他字段已生效。此处记录既有实际行为，不改冻结配置或 POST 语义。
 
-GET 响应仍为 `{ok:true,models:[{name,backend_model,max_context,endpoints:[{id,url,weight,healthy,...}]}]}` 的 snake_case 快照；独立 candidate 纯新增每模型 `cache_revision` 以核对配置声明值。空值仍遵循原有内部回退规则，不等于凭空生成新版本。M17 必须回读模型名、实际后端名、端点 ID/URL 与非空任务缓存版本，核对失败时禁止负载。回归用实际 `config.ModelConfig` JSON 编解码再经 POST/GET 验证，不能仅用模拟服务自己定义的错误字段契约。
+GET 响应为 `{ok:true,models:[{name,backend_model,cache_revision,max_context,endpoints:[{id,url,weight,healthy,...}]}]}` 的 snake_case 快照；每模型 `cache_revision` 用于核对配置声明值。空值仍遵循原有内部回退规则，不等于凭空生成新版本。回归用实际 `config.ModelConfig` JSON 编解码再经 POST/GET 验证，不能仅用模拟服务自己定义的错误字段契约。
 
 这是刻意的设计：内核与配置分离，声明式 reload 是权威来源。**声明式 reload 会移除配置文件里没有的模型与实例**——这样「回滚一次错误变更」只需恢复文件再 reload，不需要精确记住改过什么。
 
@@ -1122,6 +1166,22 @@ tpot_crosscheck_consistent=true
 常规 SSE JSON 的可见内容检查先以 `json.Valid` 校验完整事件，再借用原始字节读取 `choices[].delta.content`，不为每个事件反射分配对象。重复键、转义键或匹配字段的大小写变体回退既有 `encoding/json` 解码，以保留字段合并及类型校验语义；无效 JSON、choice/delta 类型错误仍不能计入可见内容。事件边界、原始字节、计量时刻和 Flush 判据均不改变。
 
 ## 变更记录
+
+2026-11-04（B24 原型）：增加可选 staged 派发协调，消费 M8 本次真实本地规划通知，仅候选人群在原查询预算内等待，保留原 callback、错误、清理和工作计数边界；新增计划结论及真实派发前等待标量。无性能验收结论。
+
+- 2026-11-04：modular 接管最终发送 context 的 adapter 调用边界；区分 pre-adapter skip 与已进入的真实调用，scalar 包装与派发提交分离，legacy 保持调用行为。
+
+- 2026-11-04：新增可选 modular 请求协调器及其原子选择、失效查询取消和终态 join 契约；legacy 继续默认。
+
+2026-11-04 candidate19-r2：独立 overlay 在冻结 v19 实际 handler 上复现三项缺口：语义 panic 漏 Response.Close、客户端取消时 Close 未结束即释放在途、缓存 cause 掩盖非取消故障。保留 v19 六源与原始失败；r2 提前登记响应所有权 defer，未采用响应先 Close 再归账，并收紧取消错误判定。协议无新增阈值、路由、头名或指标标签。
+
+2026-11-04 candidate19：新增默认关闭的 L3/唯一上游等待重叠；只对流式 complete-replay Join leader 生效。保留唯一上游、先收完被取消的 Do/Close 再释放真实工作、独立取消成本/未知远端工作及原错误归因；平行 semantic span 不重复进入可加分段。访问行新增本地 `semantic_overlap_do_start_elapsed_ns` 到 Do-return 的调用区间，returned-status 在无响应时为 null；均不代表远端执行时钟。
+
+2026-11-03 v16-doc：纠正 `GET /debug/cache` 被误写为管理密钥的文档错误，按实际 Router/handler 登记只读业务鉴权与 POST reset 管理鉴权；未改生产鉴权、白名单、fallback 或响应。业务/管理/无效凭据经隔离 overlay 的真实 Handler Router 验证。
+
+2026-11-03 candidate14：登记 M8 workflow/pool、observer_workers_only slot hold 的自动 JSON 可见范围和原 request marker 两路写回传递；M11 生产接线、响应、鉴权及完整 trace 边界不变。
+
+2026-11-03：复用 latency_phases 开关新增有界、无正文的真实请求事件及 M8 immutable scalar snapshot 访问日志。默认关闭；原完整 trace 限制及所有 HTTP 响应、缓存/路由、取消和预算不变。加入 HTTPAdapter context/httptrace 公有黑盒、开关等价、缓存/非流式/错误取消、缺测与迟到回调并发测试。
 
 2026-11-01：流式与非流式语义写回显式传递当前请求最终查询结果，支持 M8 可选的歧义写回准入；不改 HTTP 路由、响应头、错误码及评分规则。
 

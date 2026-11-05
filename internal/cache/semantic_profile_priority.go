@@ -34,6 +34,14 @@ func (s *semanticCache) profileIdleDelay() time.Duration {
 // spare dependency slot without queueing ahead of
 // queries. The single profile worker holds that slot until the task completes.
 func (s *semanticCache) acquireProfileWork(ctx context.Context, refresh ...<-chan time.Time) (func(), bool) {
+	return s.acquireProfileWorkObserved(ctx, false, refresh...)
+}
+
+func (s *semanticCache) acquireProfileWorkObserved(ctx context.Context, observed bool, refresh ...<-chan time.Time) (func(), bool) {
+	var counter *semanticSlotCounter
+	if observed && s.sem != nil {
+		counter = s.slotObservations.acquireCall(semanticSlotProfile)
+	}
 	quiesce := s.semanticQuiesceSignal()
 	started := time.Now()
 	maxDefer := s.opts.QueryBudget
@@ -67,7 +75,7 @@ func (s *semanticCache) acquireProfileWork(ctx context.Context, refresh ...<-cha
 			if cap(s.sem) == 1 || cap(s.sem)-len(s.sem) > 1 {
 				select {
 				case s.sem <- struct{}{}:
-					release := func() { <-s.sem }
+					release := semanticObservedSlotRelease(func() { <-s.sem }, counter)
 					if ctx.Err() != nil {
 						release()
 						return nil, false

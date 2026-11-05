@@ -102,6 +102,10 @@ cache:
     mode: "enforce"
     # 仅抑制本请求最终 enforce low_margin MISS 的新语义记录/Profile 入队，默认关闭。
     suppress_ambiguous_writeback: false
+    # 研究开关：语义判断与唯一上游并行；命中也可能产生真实取消工作，默认关闭。
+    overlap_upstream: false
+    # modular 并行查询；staged 仅在 Stage1 有候选时等完整查询；legacy 保留原语义。
+    execution_core: legacy
     knowledge_revision: '${ROUTECACHE_L3_KNOWLEDGE_REVISION}'
     context_window_tokens: 32768
     chunk_tokens: 2048

@@ -323,7 +323,8 @@ type SemanticStats struct {
 	Skips SemanticSkips `json:"skips"`
 	// Stage 是分阶段计数与延迟。`query_p95_ms` 只有总量，无法回答
 	// 「27ms 花在哪一段」，所以每一段各自成环。
-	Stage SemanticStageStats `json:"stage"`
+	Stage           SemanticStageStats            `json:"stage"`
+	SlotObservation *SemanticSlotObservationStats `json:"slot_observation"`
 	// Index 是第一阶段本地索引的状态（就绪、条目数、新鲜度）。
 	Index SemanticIndexStats `json:"stage1_index"`
 	// BreakerState 是 L3 依赖熔断的当前状态：0 闭、1 开。
@@ -482,6 +483,7 @@ func (o *Orchestrator) semanticStats() SemanticStats {
 		DroppedProfiles: s.dropped.Load(), Failures: s.failures.Load(), Timeouts: s.timeouts.Load(),
 		Rejections: s.rejections.snapshot(), QueryP95MS: s.latencyP95MS(),
 		Skips: skips, Stage: stage,
+		SlotObservation:      s.slotObservations.snapshot(),
 		Index:                SemanticIndexStats{Ready: idx.Ready, Entries: idx.Entries, Keys: idx.Keys, AgeMS: idx.AgeMS},
 		BreakerState:         s.breaker.state(time.Now()),
 		FalsePositives:       s.falsePositives.Load(),

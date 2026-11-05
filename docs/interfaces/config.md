@@ -21,6 +21,8 @@
 
 ## 对外接口
 
+2026-11-04：`cache.l3.execution_core` 字符串，空串或 `legacy` 为默认旧执行路径，`modular` 选择 M11 并行请求协调器，`staged` 在同一核心中消费 M8 的真实 Stage1 进度：有兼容候选才等完整查询，其余三态及早期结束按 M11 契约派发；其它值加载失败。`modular`/`staged` 不要求 `overlap_upstream=true`；`legacy` 时 `overlap_upstream` 保持既有含义。`staged` 沿用原完整查询预算，新增等待计入端到端时间，不增加固定宽限时间。该字段不自动启用 L3 或缓存，不改变预算、存储层、安全阈值和调度配置。消费模块 M11，无 M12 特殊装配；示例 `config/config.example.yaml` 显式 `legacy`。
+
 2026-10-29 新增 upstream.max_concurrent_dials（非负，0保留旧行为）；独立限制并发建连，消费模块M3/M12。尾延迟示例显式16；活动连接容量仍由max_conns_per_host决定。
 
 2026-10-29变更记录：`routing.strategy`新增显式值`first_token`，消费模块M7；缺省仍为`weighted_cost`。以近期观测TTFT作为毫秒排序成本，`tie_epsilon`在该策略下是相对最佳TTFT的比例；未知观测回退中位数/`ttft_normalize_ms`。复用既有容量、队列与释放事件，不新增阈值字段。示例见`config/config.first-token.example.yaml`。不与仅供weighted_cost/service_curve的prediction_guard混用。
@@ -189,6 +191,7 @@ L3 由 M8 实现并由 M12 装配。**L3 缺失或 `enabled: false` 时不得创
 | `enabled` | 配置缺失时 `false`；正式样例为 `true` | L3 总开关；启用时必须同时 `cache.enabled: true`。离线开发样例可显式关闭，生产样例不得关闭。 |
 | `mode` | `shadow` / `enforce`；启用时必填 | `shadow` 只记录候选、分数与评估，**绝不返回缓存答案**；`enforce` 才允许经全部安全门控后返回答案。 |
 | `suppress_ambiguous_writeback` | 布尔值，缺省 `false` | M8 消费，M12 映射到 `SemanticOptions.SuppressAmbiguousWriteback`。开启时仅对本请求最终 `enforce` 模式的 `low_margin` MISS 阻止新语义记录/Profile 入队；保留 `checkAnswerDrift`、后端响应、L1/L2、原评分和 TTL。不额外限制模式或启用状态，不会隐式启用 L3。 |
+| `overlap_upstream` | 布尔值，缺省 `false` | M11 直接消费。仅 L3 已启用、流式、完整回放且已确定 singleflight leader 的请求可将语义判断与唯一上游等待并行；live fanout 及其他路径沿用串行。命中时可能已有真实上游工作，必须取消并关闭本地响应后才释放真实工作凭据，不能记为零后台成本；MISS 采用同一请求，不重复派发。此开关不改变安全阈值、输入或查询预算，不隐式启用 L3；远端停止时刻未获证明时保持未知。 |
 | `knowledge_revision` | 启用时必填，非空字符串 | 检索语料、系统提示词或知识快照的版本边界；变更时必须更新，避免跨版本命中。 |
 | `context_window_tokens` | 启用时正整数；样例 32768 | 标定上下文窗口，单位 token；不应由实现写死。 |
 | `chunk_tokens` / `chunk_overlap_tokens` | 正整数 / 非负整数，且 overlap < chunk；样例 2048 / 256 | Context Profile 的分块长度与重叠量，单位 token。 |
@@ -657,7 +660,12 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 
 ## 变更记录
 
+- 2026-11-04：新增 execution_core=staged，消费真实 Stage1 进度协调派发；legacy/modular 默认及既有含义不变。
+- 2026-11-04：新增 execution_core 的 legacy/modular 枚举、默认兼容和严格加载校验。
+
 2026-11-01：新增 `cache.l3.suppress_ambiguous_writeback` 布尔契约及 M12 原样映射，缺省 `false`；仅抑制本请求最终 enforce low_margin MISS 的新语义写回入队。
+
+2026-11-04：新增缺省关闭的 `cache.l3.overlap_upstream`，仅由 M11 编排消费；唯一上游、singleflight、实际取消工作与计数释放边界见上方契约。工程候选开关，不代表已测收益。
 
 2026-10-14：新增非负 `server.http2_max_concurrent_streams`，0保持默认，供M12设置单连接流上限。
 

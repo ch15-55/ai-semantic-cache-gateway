@@ -139,12 +139,12 @@ func (c *semanticCacheVectors) predict(ctx context.Context, query semanticEntry,
 		items = items[:limit]
 	}
 	candidates, _ := hybridCandidates(query, vector, items, opts)
+	candidates = shortlistForRerank(candidates, opts.RerankCandidates)
 	// Do not occupy a model slot for a prediction that cannot pass the real
 	// lookup's existing veto. Actual remote retrieval is still required.
 	if semanticCertainRejection(query, candidates, opts.Score.Threshold) != 0 {
 		return nil
 	}
-	candidates = shortlistForRerank(candidates, opts.RerankCandidates)
 	if ctx.Err() != nil || len(candidates) == 0 {
 		return nil
 	}

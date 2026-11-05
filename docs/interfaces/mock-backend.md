@@ -27,6 +27,14 @@
 
 ## 对外接口
 
+### 独立 Mock 演示任务选项（0.3.0）
+
+新增 `-deterministic-request-seed`，默认 false。关闭时继续使用原共享 PRNG、原条件采样次序及全部延迟/容量默认值。显式开启时，用实际 seed、`encoding/json` 对已解析 `messages` 的确定性编码及用途 `error/overload/unavailable/queue/tokens` 分别求 SHA256，前 8 字节 little-endian 派生各用途的 PRNG。相同 NEW 输入的输出工作量和受控失败选择不受其他请求被缓存跳过或排队分支影响；`max_tokens` 仍按原规则截断。该选项只供明确的独立演示任务，不改变历史正式协议。时序、在途、容量与调度仍实测，不承诺同耗时或性能达标。
+
+`/admin/status` 与 `/admin/config` 增加 `deterministic_request_seed`、`deterministic_request_profile`（开启为 `seed-messages-sha256-v1`，关闭为 `legacy-rng`）。仅开启该选项时，响应 `X-Request-Id` 回传来值，缺失则生成本请求随机 ID；阶段记录使用同 ID。它支持直连 Mock 的真实关联，不生成网关 backend_id 或队列数据。
+
+新增任务级 `-unavailable-rate`，默认 0，受控返回 HTTP 503，实际值在 status/config 的 `unavailable_rate`。非零时取值 0–1 且与 error/overload 率之和不得超过 1；0 不增加随机抽样。依次通过原 error-rate（默认状态 500）、overload-rate（429）后才检查 unavailable-rate，所以实际边际比例不直接等于配置值。阶段状态为 `injected_503`，不增加 `rejected` 容量拒绝计数；真实容量耗尽继续使用 `capacity_rejected`，真实 queue 继续来自原在途等待模型。独立演示管理层统一验证三率范围及和，不混淆受控注入与真实容量证据。
+
 2026-10-31：新增可选 `-rng-seed`（`int64`，默认 `0`）。`0` 继续在进程启动时以 `time.Now().UnixNano()` 播种；正数直接播种现有 `math/rand` PRNG，负数启动失败。启动日志与 `/admin/status.rng_seed` 保存实际有效种子，默认模式也不把实际种子写成 `0`。种子仅在启动时选择，`/admin/reset` 不重播种。此开关只固定可控制的复现变量，不改变 `randInt`/`randFloat`、20..80 默认输出分布、队列抖动、延迟曲线、容量、前缀或输出构造，不是优化开关。
 
 相同种子只保证相同 PRNG 调用顺序下的取数序列。输出长度仍由随机抽取并受请求 `max_tokens` 上限约束，不由输入或 request ID 确定。路由、并发顺序、缓存跳过和队列抖动调用会改变每请求的取数归属，因此相同种子**不保证 D/G/O 对应请求具有相同输出长度或 body**。正式实验须在看到 O 结果前冻结每轮每节点的 seed，D/G/O 同轮使用相应节点的同一 seed 与同一新二进制，并保留实际 usage/分布和完整输出；不得挑 seed 追分，旧二进制与旧轮次不追认使用本开关。
@@ -129,7 +137,7 @@ profile 数值可由 `-tpot-batch-threshold`、`-tpot-batch-slope`、`-tpot-max-
 
 ### HTTP 接口
 
-独立桌面 candidate（0.2.0，2026-11-02）追加 `-seed <int64>` 与 `-version`。显式 seed（包括 0）初始化本实例随机源；省略仍采用时间 seed。`GET /admin/status` 追加实际 `seed` 与程序 `version`，status/config 都追加实际 `overload_rate` 便于核对 429 注入参数。seed 仅控制随机源，不保证并发调度、请求到达次序和耗时相同；不得以 seed 相同声明两轮严格配对。新客户端按任务启动所属独立实例并保存全部参数，不修改正式压测使用的 Mock、默认容量或冻结参数。此改动尚待独立 CI 运行验证。
+附加选项 `-seed <int64>` 与 `-version`：显式 seed（包括 0）初始化本实例随机源；省略仍采用时间 seed。`GET /admin/status` 提供实际 `seed` 与程序 `version`，status/config 都提供实际 `overload_rate` 便于核对 429 注入参数。seed 仅控制随机源，不保证并发调度、请求到达次序和耗时相同；不得以 seed 相同声明两轮严格配对。
 
 | 方法与路径 | 用途 | 备注 |
 | --- | --- | --- |
@@ -259,6 +267,7 @@ Mock 的默认标签值是 `mock`，而 `config/config.dev.yaml` 里那个模型
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-02 | 版本 0.3.0；新增默认关闭的任务级请求确定性随机选项、关联响应 ID 和默认 0 的受控 503 注入，保留旧共享 PRNG 与默认曲线。新增回归源码，执行结果以同候选隔离 CI 为准。 |
 | 2026-10-31 | 新增默认0兼容时间播种的 `-rng-seed` 与实际有效种子状态/启动日志；保留全部随机分布及物理曲线，明确跨 D/G/O 不保证每请求同长度，禁止事后挑 seed。 |
 | 2026-10-30 | 登记 Mock 指标口径：Mock 请求延迟**可以**统计 P50/P95/P99（最近秩）；TTFT 为客户端首个非空正文，TPOT 为首末正文窗口 ÷（输出单位数 − 1）；结论只适用于对应仿真协议。明确区分 **Mock 输出工作单位 / SSE 内容事件 / 真实 tokenizer token** 三者，Mock TPOT 只能表述为「毫秒 / Mock 输出工作单位」，缓存回放不计入生成 TPOT。**未改任何 Mock 运行行为、参数默认值或输出规律。** |
 | 2026-10-28 | 新增默认不生效的 `-tpot-duration`，用于高速输出实验的亚毫秒精度等待时间；新增精确配置状态字段 `tpot_duration_ns`。保留原整数参数、默认延迟、sleep 循环、聚合和批处理规则；配置等待时间不等于实测输出速度。 |

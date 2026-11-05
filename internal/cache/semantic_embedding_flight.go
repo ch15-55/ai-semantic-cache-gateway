@@ -30,11 +30,12 @@ type semanticEmbeddingMemoEntry struct {
 type semanticEmbeddingWaiter struct{ ctx context.Context }
 
 type semanticEmbeddingFlight struct {
-	done    chan struct{}
-	cancel  context.CancelFunc
-	waiters map[*semanticEmbeddingWaiter]struct{}
-	vector  []float64
-	err     error
+	done        chan struct{}
+	cancel      context.CancelFunc
+	waiters     map[*semanticEmbeddingWaiter]struct{}
+	vector      []float64
+	err         error
+	observation *semanticWorkObservation
 }
 
 func (f *semanticEmbeddingFlights) epoch() uint64 {
@@ -67,16 +68,24 @@ func (f *semanticEmbeddingFlights) remember(ctx context.Context, opts SemanticOp
 }
 
 func (f *semanticEmbeddingFlights) run(ctx context.Context, opts SemanticOptions, query semanticEntry, admission ...semanticDependencyAdmission) ([]float64, error) {
+	return f.runObserved(ctx, opts, query, nil, admission...)
+}
+
+func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts SemanticOptions, query semanticEntry, observation *SemanticDependencyObservation, admission ...semanticDependencyAdmission) (vector []float64, resultErr error) {
+	if observation != nil {
+		*observation = SemanticDependencyObservation{}
+		defer func() { semanticObserveStatus(observation, resultErr) }()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	query.Question = semanticModelQuestion(query.Question)
+	query.Question = semanticEmbeddingModelQuestion(query)
 	budget := opts.QueryBudget
 	if opts.Embedding.Timeout > 0 && (budget <= 0 || opts.Embedding.Timeout < budget) {
 		budget = opts.Embedding.Timeout
 	}
 	if opts.ProfileQueueCapacity <= 0 || budget <= 0 {
-		return directSemanticEmbedding(ctx, opts.Embedding, query.Question, admission...)
+		return directSemanticEmbeddingObserved(ctx, opts.Embedding, query.Question, observation, admission...)
 	}
 	key := semanticEmbeddingFlightKey(opts.Embedding, query)
 	f.mu.Lock()
@@ -90,6 +99,9 @@ func (f *semanticEmbeddingFlights) run(ctx context.Context, opts SemanticOptions
 				if err := ctx.Err(); err != nil {
 					return nil, err
 				}
+				if observation != nil {
+					observation.Mode, observation.RPCObserved = "memo", true
+				}
 				return vector, nil
 			}
 			f.order.Remove(element)
@@ -99,7 +111,7 @@ func (f *semanticEmbeddingFlights) run(ctx context.Context, opts SemanticOptions
 	call := f.flights[key]
 	if call == nil && len(f.flights) >= opts.ProfileQueueCapacity {
 		f.mu.Unlock()
-		return directSemanticEmbedding(ctx, opts.Embedding, query.Question, admission...)
+		return directSemanticEmbeddingObserved(ctx, opts.Embedding, query.Question, observation, admission...)
 	}
 	var workCtx context.Context
 	generation := f.generation
@@ -107,6 +119,7 @@ func (f *semanticEmbeddingFlights) run(ctx context.Context, opts SemanticOptions
 		var cancel context.CancelFunc
 		workCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), budget)
 		call = &semanticEmbeddingFlight{done: make(chan struct{}), cancel: cancel, waiters: make(map[*semanticEmbeddingWaiter]struct{})}
+		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if f.flights == nil {
 			f.flights = make(map[[sha256.Size]byte]*semanticEmbeddingFlight)
 		}
@@ -116,13 +129,29 @@ func (f *semanticEmbeddingFlights) run(ctx context.Context, opts SemanticOptions
 	call.waiters[waiter] = struct{}{}
 	f.mu.Unlock()
 	if workCtx != nil {
+		if observation != nil {
+			observation.Mode = "new"
+		}
 		go f.work(workCtx, opts, query.Question, key, generation, call, admission...)
+	} else if observation != nil {
+		observation.Mode = "join"
 	}
 	defer f.leave(key, call, waiter)
+	var sharedStarted time.Time
+	if observation != nil {
+		sharedStarted = time.Now()
+	}
 	select {
 	case <-ctx.Done():
+		if observation != nil {
+			observation.SharedWait = semanticObservedSince(sharedStarted)
+		}
 		return nil, ctx.Err()
 	case <-call.done:
+		if observation != nil {
+			observation.SharedWait = semanticObservedSince(sharedStarted)
+		}
+		semanticCopyWork(observation, call.observation)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
@@ -207,6 +236,10 @@ func directSemanticEmbedding(ctx context.Context, service SemanticServiceOptions
 		return nil, err
 	}
 	defer release()
+	if w := semanticWorkObserver(ctx); w != nil {
+		started := time.Now()
+		defer func() { w.phase.Work = semanticObservedSince(started) }()
+	}
 	vector, err := embed(ctx, service, question)
 	if err != nil {
 		return nil, err
@@ -218,6 +251,15 @@ func directSemanticEmbedding(ctx context.Context, service SemanticServiceOptions
 		return nil, errors.New("embedding 响应缺少有限向量")
 	}
 	return vector, nil
+}
+
+func directSemanticEmbeddingObserved(ctx context.Context, service SemanticServiceOptions, question string, observation *SemanticDependencyObservation, admission ...semanticDependencyAdmission) ([]float64, error) {
+	if observation != nil {
+		observation.Mode = "direct"
+	}
+	ctx, worker := semanticObserveWork(ctx, observation != nil)
+	defer semanticCopyWork(observation, worker)
+	return directSemanticEmbedding(ctx, service, question, admission...)
 }
 
 func validSemanticEmbeddingVector(vector []float64) bool {
@@ -238,10 +280,12 @@ func semanticEmbeddingFlightKey(service SemanticServiceOptions, query semanticEn
 	writeSemanticRerankKey(digest, service.Model)
 	identity := sha256.Sum256([]byte(service.APIKey))
 	_, _ = digest.Write(identity[:])
-	writeSemanticRerankKey(digest, semanticModelQuestion(query.Question))
+	writeSemanticRerankKey(digest, semanticEmbeddingModelQuestion(query))
 	for _, scope := range []string{query.TenantScope, query.ModelScope, query.RevisionScope, query.KnowledgeScope, query.ConstraintScope, query.ExtraScope, query.PromptScope} {
 		writeSemanticRerankKey(digest, scope)
 	}
+	writeSemanticRerankKey(digest, query.Evidence)
+	writeSemanticRerankKey(digest, query.Session)
 	var key [sha256.Size]byte
 	copy(key[:], digest.Sum(nil))
 	return key

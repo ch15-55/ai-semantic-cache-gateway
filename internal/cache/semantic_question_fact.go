@@ -178,7 +178,7 @@ func semanticQuestionFactFrom(text string) semanticQuestionFact {
 				layerText = context
 			}
 			fact.Layer = extractSemanticBaseSlots(layerText)[string(slotCacheLayer)]
-			if strings.Contains(fact.Layer, "|") {
+			if strings.ContainsAny(fact.Layer, "|?") {
 				return semanticQuestionFact{Ambiguous: true}
 			}
 		}

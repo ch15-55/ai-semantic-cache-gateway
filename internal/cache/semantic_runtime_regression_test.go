@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -88,9 +89,71 @@ func TestSemanticRuntimeCertainRejectionIsConservative(t *testing.T) {
 	q := semanticEntry{Question: "半开阶段不会把流量全放过吧？"}
 	good := semanticCandidate{entry: q, semantic: .9}
 	bad := semanticCandidate{entry: semanticEntry{Question: "流式响应不会被完整缓存下来，对吗？"}, semantic: 1}
-	for _, candidates := range [][]semanticCandidate{nil, {good}, {good, bad}, {{entry: q, semantic: .89}, bad}} {
+	for _, candidates := range [][]semanticCandidate{nil, {good}, {good, bad}, {{entry: q, semantic: .89}, bad, good}} {
 		if reason := semanticCertainRejection(q, candidates, .9); reason != 0 {
 			t.Fatalf("incomplete proof rejected candidates: %d", reason)
+		}
+	}
+}
+
+func TestSemanticRuntimeMixedCertainRejectionSkipsModel(t *testing.T) {
+	for _, mode := range []string{"enforce", "shadow"} {
+		for _, shortlist := range []bool{false, true} {
+			for _, observed := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/shortlist=%t/observed=%t", mode, shortlist, observed), func(t *testing.T) {
+					service := newStage1CountingService(t)
+					defer service.Close()
+					store := newStage1FakeStore()
+					o := newStage1TestCache(t, service, store, func(opts *SemanticOptions) {
+						disabled := false
+						opts.Stage1.Enabled = &disabled
+						opts.Mode = mode
+						opts.Tuning.MaxConcurrentQueries = 1
+						if shortlist {
+							opts.RerankCandidates = 1
+						}
+					})
+					const question = "半开阶段不会把流量全放过吧？"
+					stage1Seed(t, o, "流式响应不会被完整缓存下来，对吗？", "wrong target")
+					compatible := stage1Seed(t, o, question, "compatible answer")
+					if shortlist {
+						compatible.Vector = []float64{.95, .3122498999, 0}
+					} else {
+						compatible.Vector = []float64{.85, .5267826876, 0}
+					}
+					store.put(compatible)
+					input := stage1TestInput("tenant-a", question)
+					if observed {
+						input.Observer = &SemanticObserver{}
+					}
+					result := o.semantic.lookup(context.Background(), input)
+					if result.Hit || result.Failed || result.Reason != "target_mismatch" || result.Score != 0 || result.Margin != 0 {
+						t.Fatalf("certain mixed miss was not returned honestly: %+v", result)
+					}
+					if observed {
+						wantMode := "mixed_veto"
+						if shortlist {
+							wantMode = "shortlist_veto"
+						}
+						if result.Observation == nil || result.Observation.Rerank.Mode != wantMode {
+							t.Fatalf("missing early-veto provenance: %+v", result.Observation)
+						}
+						rank := result.Observation.Rerank
+						if rank.Caller.Observed || rank.Work.Observed || rank.GateWait.Observed || rank.SharedWait.Observed || rank.RPCObserved {
+							t.Fatalf("unexecuted rerank acquired invented facts: %+v", rank)
+						}
+					} else if result.Observation != nil {
+						t.Fatal("disabled observer unexpectedly returned a snapshot")
+					}
+					if embed, rerank := service.calls(); embed != 1 || rerank != 0 {
+						t.Fatalf("unnecessary model work: embedding=%d rerank=%d", embed, rerank)
+					}
+					search, _, _ := store.counts()
+					if search != 1 || o.semantic.wouldHits.Load() != 0 || len(o.semantic.sem) != 0 {
+						t.Fatal("miss skipped actual retrieval, promoted shadow hit, or leaked capacity")
+					}
+				})
+			}
 		}
 	}
 }
@@ -120,10 +183,10 @@ func TestSemanticRuntimeRejectedPredictionStillUsesUpdatedStore(t *testing.T) {
 
 func TestSemanticRuntimeCanceledProfileDoesNotReuseVector(t *testing.T) {
 	s, _, _ := profilePriorityTestCache(t)
-	s.rememberEmbedding("query", []float64{1, 0, 0})
+	s.rememberEmbedding(semanticEntry{Question: "query"}, []float64{1, 0, 0})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	vector, err := s.embedQuestion(ctx, "query")
+	vector, err := s.embedQuestion(ctx, semanticEntry{Question: "query"})
 	if !errors.Is(err, context.Canceled) || vector != nil {
 		t.Fatal("canceled profiling reused a vector and continued work")
 	}

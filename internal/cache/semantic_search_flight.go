@@ -32,6 +32,7 @@ type semanticSearchFlight struct {
 	result          semanticSearchOutcome
 	err             error
 	resetGeneration uint64
+	observation     *semanticWorkObservation
 }
 
 var errSemanticSearchRefresh = errors.New("semantic search metadata refreshed")
@@ -75,11 +76,19 @@ func semanticQdrantSearchKey(store *qdrantSemanticStore, q semanticEntry, vector
 }
 
 func (f *semanticSearchFlights) run(ctx context.Context, opts SemanticOptions, store *qdrantSemanticStore, q semanticEntry, vector []float64, limit int, ids []string, admission ...semanticDependencyAdmission) (semanticSearchOutcome, error) {
+	return f.runObserved(ctx, opts, store, q, vector, limit, ids, nil, admission...)
+}
+
+func (f *semanticSearchFlights) runObserved(ctx context.Context, opts SemanticOptions, store *qdrantSemanticStore, q semanticEntry, vector []float64, limit int, ids []string, observation *SemanticDependencyObservation, admission ...semanticDependencyAdmission) (result semanticSearchOutcome, resultErr error) {
+	if observation != nil {
+		*observation = SemanticDependencyObservation{}
+		defer func() { semanticObserveStatus(observation, resultErr) }()
+	}
 	if err := ctx.Err(); err != nil {
 		return semanticSearchOutcome{}, err
 	}
 	if opts.QueryBudget <= 0 || opts.Tuning.MaxConcurrentQueries <= 0 {
-		return admittedSemanticSearch(ctx, store, q, vector, limit, ids, admission...)
+		return observedSemanticSearch(ctx, store, q, vector, limit, ids, observation, admission...)
 	}
 	digest := semanticQdrantSearchKey(store, q, vector, limit, ids)
 	capacity := opts.Tuning.MaxConcurrentQueries
@@ -95,15 +104,21 @@ func (f *semanticSearchFlights) run(ctx context.Context, opts SemanticOptions, s
 		retiredFull := len(f.retired) > 0
 		f.mu.Unlock()
 		if retiredFull {
+			if observation != nil {
+				observation.Mode, observation.Gate = "rejected", "retired_capacity"
+				observation.Remaining = semanticObservedRemaining(ctx)
+				observation.RPCObserved = true
+			}
 			return semanticSearchOutcome{}, errSemanticDependencyBusy
 		}
-		return admittedSemanticSearch(ctx, store, q, vector, limit, ids, admission...)
+		return observedSemanticSearch(ctx, store, q, vector, limit, ids, observation, admission...)
 	}
 	var workCtx context.Context
 	if call == nil {
 		var cancel context.CancelFunc
 		workCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), opts.QueryBudget)
 		call = &semanticSearchFlight{done: make(chan struct{}), cancel: cancel, resetGeneration: f.resetGeneration}
+		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if f.flights == nil {
 			f.flights = make(map[semanticSearchFlightKey]*semanticSearchFlight)
 		}
@@ -112,17 +127,33 @@ func (f *semanticSearchFlights) run(ctx context.Context, opts SemanticOptions, s
 	call.waiters++
 	f.mu.Unlock()
 	if workCtx != nil {
+		if observation != nil {
+			observation.Mode = "new"
+		}
 		// Keep the worker independent of caller-owned mutable input slices/maps.
 		q = cloneSemanticEntry(q)
 		vector = append([]float64(nil), vector...)
 		ids = append([]string(nil), ids...)
 		go f.work(workCtx, store, q, vector, limit, ids, key, call, opts.QueryBudget, admission...)
+	} else if observation != nil {
+		observation.Mode = "join"
 	}
 	defer f.leave(key, call)
+	var sharedStarted time.Time
+	if observation != nil {
+		sharedStarted = time.Now()
+	}
 	select {
 	case <-ctx.Done():
+		if observation != nil {
+			observation.SharedWait = semanticObservedSince(sharedStarted)
+		}
 		return semanticSearchOutcome{}, ctx.Err()
 	case <-call.done:
+		if observation != nil {
+			observation.SharedWait = semanticObservedSince(sharedStarted)
+		}
+		semanticCopyWork(observation, call.observation)
 		if err := ctx.Err(); err != nil {
 			return semanticSearchOutcome{}, err
 		}
@@ -141,6 +172,15 @@ func (f *semanticSearchFlights) run(ctx context.Context, opts SemanticOptions, s
 		}
 		return copySemanticSearchOutcome(call.result, q, time.Now()), nil
 	}
+}
+
+func observedSemanticSearch(ctx context.Context, store *qdrantSemanticStore, q semanticEntry, vector []float64, limit int, ids []string, observation *SemanticDependencyObservation, admission ...semanticDependencyAdmission) (semanticSearchOutcome, error) {
+	if observation != nil {
+		observation.Mode = "direct"
+	}
+	ctx, worker := semanticObserveWork(ctx, observation != nil)
+	defer semanticCopyWork(observation, worker)
+	return admittedSemanticSearch(ctx, store, q, vector, limit, ids, admission...)
 }
 
 func (f *semanticSearchFlights) work(ctx context.Context, store *qdrantSemanticStore, q semanticEntry, vector []float64, limit int, ids []string, key semanticSearchFlightKey, call *semanticSearchFlight, budget time.Duration, admission ...semanticDependencyAdmission) {

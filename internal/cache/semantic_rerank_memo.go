@@ -34,11 +34,12 @@ func (m *semanticRerankMemo) prime(ctx context.Context, opts SemanticOptions, qu
 type semanticRerankWaiter struct{ ctx context.Context }
 
 type semanticRerankFlight struct {
-	done    chan struct{}
-	cancel  context.CancelFunc
-	waiters map[*semanticRerankWaiter]struct{}
-	scores  []semanticRerankMemoScore
-	err     error
+	done        chan struct{}
+	cancel      context.CancelFunc
+	waiters     map[*semanticRerankWaiter]struct{}
+	scores      []semanticRerankMemoScore
+	err         error
+	observation *semanticWorkObservation
 }
 
 type semanticRerankMemoEntry struct {
@@ -53,10 +54,28 @@ type semanticRerankMemoScore struct {
 }
 
 func (m *semanticRerankMemo) run(ctx context.Context, opts SemanticOptions, query string, candidates []semanticCandidate, admission ...semanticDependencyAdmission) error {
+	return m.runObserved(ctx, opts, query, candidates, nil, admission...)
+}
+
+func (m *semanticRerankMemo) runObserved(ctx context.Context, opts SemanticOptions, query string, candidates []semanticCandidate, observation *SemanticDependencyObservation, admission ...semanticDependencyAdmission) (resultErr error) {
+	return m.runPoolObserved(ctx, opts, query, candidates, observation, nil, admission...)
+}
+
+func (m *semanticRerankMemo) runPoolObserved(ctx context.Context, opts SemanticOptions, query string, candidates []semanticCandidate, observation *SemanticDependencyObservation, pool *SemanticPoolObservation, admission ...semanticDependencyAdmission) (resultErr error) {
+	if observation != nil {
+		*observation = SemanticDependencyObservation{}
+		defer func() { semanticObserveStatus(observation, resultErr) }()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if opts.ProfileQueueCapacity <= 0 || opts.TTL <= 0 || len(candidates) == 0 {
+		if observation != nil {
+			observation.Mode = "direct"
+		}
+		var worker *semanticWorkObservation
+		ctx, worker = semanticObserveWork(ctx, observation != nil)
+		defer semanticCopyWork(observation, worker, pool)
 		return admittedSemanticRerank(ctx, opts, query, candidates, admission...)
 	}
 	key := semanticRerankMemoKey(opts.Reranker, query, candidates)
@@ -74,6 +93,9 @@ func (m *semanticRerankMemo) run(ctx context.Context, opts SemanticOptions, quer
 				candidates[i].logit, candidates[i].rerank = score.logit, score.rerank
 			}
 			m.mu.Unlock()
+			if observation != nil {
+				observation.Mode, observation.RPCObserved = "memo", true
+			}
 			return nil
 		}
 		m.order.Remove(element)
@@ -86,6 +108,12 @@ func (m *semanticRerankMemo) run(ctx context.Context, opts SemanticOptions, quer
 	call := m.flights[key]
 	if call == nil && (budget <= 0 || len(m.flights) >= opts.ProfileQueueCapacity) {
 		m.mu.Unlock()
+		if observation != nil {
+			observation.Mode = "direct"
+		}
+		var worker *semanticWorkObservation
+		ctx, worker = semanticObserveWork(ctx, observation != nil)
+		defer semanticCopyWork(observation, worker, pool)
 		return m.runDirect(ctx, opts, query, candidates, key, generation, admission...)
 	}
 	waiter := &semanticRerankWaiter{ctx: ctx}
@@ -95,6 +123,7 @@ func (m *semanticRerankMemo) run(ctx context.Context, opts SemanticOptions, quer
 		var cancel context.CancelFunc
 		workCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), budget)
 		call = &semanticRerankFlight{done: make(chan struct{}), cancel: cancel, waiters: make(map[*semanticRerankWaiter]struct{})}
+		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if m.flights == nil {
 			m.flights = make(map[[sha256.Size]byte]*semanticRerankFlight)
 		}
@@ -108,13 +137,29 @@ func (m *semanticRerankMemo) run(ctx context.Context, opts SemanticOptions, quer
 	call.waiters[waiter] = struct{}{}
 	m.mu.Unlock()
 	if workCtx != nil {
+		if observation != nil {
+			observation.Mode = "new"
+		}
 		go m.runFlight(workCtx, opts, query, work, key, generation, call, admission...)
+	} else if observation != nil {
+		observation.Mode = "join"
 	}
 	defer m.leaveFlight(key, call, waiter)
+	var sharedStarted time.Time
+	if observation != nil {
+		sharedStarted = time.Now()
+	}
 	select {
 	case <-ctx.Done():
+		if observation != nil {
+			observation.SharedWait = semanticObservedSince(sharedStarted)
+		}
 		return ctx.Err()
 	case <-call.done:
+		if observation != nil {
+			observation.SharedWait = semanticObservedSince(sharedStarted)
+		}
+		semanticCopyWork(observation, call.observation, pool)
 		if err := ctx.Err(); err != nil {
 			return err
 		}
