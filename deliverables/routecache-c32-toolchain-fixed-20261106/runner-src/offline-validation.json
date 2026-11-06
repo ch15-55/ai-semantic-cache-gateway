@@ -1,0 +1,56 @@
+{
+  "passed": true,
+  "run_source_sha256": "3a435cc98846a5b0e8eb2064a27272f3a3c0ec52edfc4471e267013c5dd9d850",
+  "actual_services_started": 0,
+  "http_calls": 0,
+  "cases": {
+    "D": {
+      "mock_and_gateway_start_calls": [
+        "mock",
+        "mock-slow"
+      ],
+      "cli": {
+        "passed": true,
+        "urls": [
+          "http://127.0.0.1:41001",
+          "http://127.0.0.1:41002"
+        ],
+        "url_selection_strategy": "round_robin",
+        "workers": 4,
+        "record_processors": 2,
+        "duration": 600,
+        "cap": 48000,
+        "concurrency": 32
+      },
+      "gateway_config_verified": false
+    },
+    "G": {
+      "mock_and_gateway_start_calls": [
+        "mock",
+        "mock-slow",
+        "gateway"
+      ],
+      "cli": {
+        "passed": true,
+        "urls": [
+          "http://127.0.0.1:41003"
+        ],
+        "url_selection_strategy": "round_robin",
+        "workers": 4,
+        "record_processors": 2,
+        "duration": 600,
+        "cap": 48000,
+        "concurrency": 32
+      },
+      "gateway_config_verified": true
+    }
+  },
+  "parent_frozen_code_reused": true,
+  "incompatible_native_arguments_rejected": [
+    "--concurrency",
+    "--benchmark-duration",
+    "--record-processors",
+    "--request-count",
+    "--workers-max"
+  ]
+}

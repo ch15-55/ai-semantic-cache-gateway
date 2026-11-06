@@ -1,0 +1,2 @@
+[aiperf.plugins]
+rc_native_end_observer = rc_native_end_observer:plugins.yaml

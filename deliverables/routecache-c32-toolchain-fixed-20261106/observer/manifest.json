@@ -1,0 +1,97 @@
+{
+  "schema": "C32_fixed_observer_v1",
+  "effective_source": {
+    "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+    "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+    "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+    "caps": {
+      "records_per_PID": 48000,
+      "bytes_per_PID": 49152000,
+      "line_bytes": 1024,
+      "writers": 2,
+      "status_bytes": 4096
+    },
+    "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+  },
+  "files": {
+    "rc_native_end_observer/__init__.py": {
+      "path": "<suite>\\observer\\rc_native_end_observer\\__init__.py",
+      "bytes": 80,
+      "sha256": "043129901ef47eb218a25819e7344c4ee3619f26c245684353e87e9b62e02e20"
+    },
+    "rc_native_end_observer/observer.py": {
+      "path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+      "bytes": 11114,
+      "sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531"
+    },
+    "rc_native_end_observer/plugins.yaml": {
+      "path": "<suite>\\observer\\rc_native_end_observer\\plugins.yaml",
+      "bytes": 212,
+      "sha256": "5201dd88f5cf4d35376e5d33c8d9cdb8d9a4bbc90b55041d7185a12c207f0e82"
+    },
+    "rc_native_end_observer-0.1.dist-info/METADATA": {
+      "path": "<suite>\\observer\\rc_native_end_observer-0.1.dist-info\\METADATA",
+      "bytes": 125,
+      "sha256": "ebae56d19e5e56d3bb754fc0a7d53b2866b9717aee17232a41dee927f60c827e"
+    },
+    "rc_native_end_observer-0.1.dist-info/entry_points.txt": {
+      "path": "<suite>\\observer\\rc_native_end_observer-0.1.dist-info\\entry_points.txt",
+      "bytes": 78,
+      "sha256": "24a8b500bb9fe8b9331b2f4953d7dd444fa7eb78e4e0a12eace76347d817b29c"
+    },
+    "fixed_service_identity.py": {
+      "path": "<suite>\\observer\\fixed_service_identity.py",
+      "bytes": 16060,
+      "sha256": "a056213f6dcc60a3b9eb38d86df9767af5b47932d4464482ec15857af6470ff5"
+    },
+    "identity_shim/sitecustomize.py": {
+      "path": "<suite>\\observer\\identity_shim\\sitecustomize.py",
+      "bytes": 686,
+      "sha256": "bd0d6c7282291b0aa1bc28eaebb3cb4be6c9b609fc7a106acfadfb58f17c1cce"
+    },
+    "test_native_end_observer.py": {
+      "path": "<suite>\\observer\\test_native_end_observer.py",
+      "bytes": 13529,
+      "sha256": "2659457f0a1aed1b4dbfdb2dd0a5f5488bfdbb6375a109cd9323856aa9470db5"
+    },
+    "test_long_observer.py": {
+      "path": "<suite>\\observer\\test_long_observer.py",
+      "bytes": 11033,
+      "sha256": "fefe85b1b64d12bb05cb32c9037afd16f4805e9cc6f5bdd67653dc54987b35eb"
+    },
+    "validate.py": {
+      "path": "<suite>\\observer\\validate.py",
+      "bytes": 3936,
+      "sha256": "c0eb525717f55b9b678b06cb9549f874e66a6af1b5b295b5139bdb67328509ef"
+    },
+    "offline-validation.log": {
+      "path": "<suite>\\observer\\offline-validation.log",
+      "bytes": 4956,
+      "sha256": "de811cddb06a27674beb689d8db562b7b15f9ac42e2ddb671dca895009401576"
+    },
+    "offline-validation.json": {
+      "path": "<suite>\\observer\\offline-validation.json",
+      "bytes": 929,
+      "sha256": "02b26673ab6ef8963583f8ddc1f4d58f69e9d3c10fd048481c0a8852b9c1231f"
+    }
+  },
+  "old_observer_unchanged": {
+    "path": "<experiment-root>\\native-record-end-observer-v2\\rc_native_end_observer\\observer.py",
+    "bytes": 10227,
+    "sha256": "c57a9a93d5bbbfbd979487463b553c53be1e936c0bffe73dc9664597db2f420c"
+  },
+  "strict_live_campaign_root": "<experiment-root>\\l32fx",
+  "sidecar_directory": "native-record-end-v1",
+  "service_identity_directory": "native-service-identity-v1",
+  "observer_name": "rc_native_end_v1",
+  "enable_env": "ROUTECACHE_NATIVE_END_OBSERVER_V1=1",
+  "pythonpath_prepend": "<suite>\\observer",
+  "binder": "fixed_service_identity.bindenv(batch, original_env)",
+  "sidecar_gate": "fixed_service_identity.verify_sidecars(batch, starts_by_UUID, session_by_UUID); require passed",
+  "service_gate": "fixed_service_identity.verify(batch, worker_ids, workers=4, record_processors=2); require passed",
+  "maximum_storage_bytes_per_arm": 98316289,
+  "maximum_storage_explanation": "Both exact native RP2 writers may independently reach48000*1024 bytes; no even allocation assumption. Two4096-byte statuses,4096-byte registry and1-byte lock are additional. Line cap includes newline; oversize rows fail distinctly.",
+  "timing_boundary_changed": false,
+  "native_record_or_metric_mutation": false,
+  "offline_validation_passed": true
+}

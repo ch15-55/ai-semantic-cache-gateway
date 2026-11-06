@@ -1,0 +1,688 @@
+{
+  "schema": "C32_fixedtool_actual600_conservative_forecast_audit_v1",
+  "passed_audit": true,
+  "scope": "Independent read-only conservative forecast; no performance load, no archive/deletion or historical mutation",
+  "inventory_snapshot_from_root": {
+    "gate_bytes": 24778895757,
+    "limit_bytes": 25769803776,
+    "headroom_bytes": 990908019,
+    "headroom_MiB": 945.0035276412964,
+    "complete_root_count": 13,
+    "remeasurement_required_before_any_admission": true
+  },
+  "arms": [
+    {
+      "arm": 1,
+      "role": "D",
+      "issue_seconds": 600,
+      "successful_requests": 11820,
+      "resource_samples": 307,
+      "first_sample_elapsed_seconds": 10.969000000040978,
+      "last_sample_elapsed_seconds": 623.7820000000065,
+      "first_sample_evidence_bytes": 44136,
+      "peak_evidence_bytes": 37965520,
+      "categories": {
+        "other": {
+          "stored_bytes": 80593,
+          "decoded_or_prearchive_original_bytes": 89494,
+          "files": 66
+        },
+        "inventory": {
+          "stored_bytes": 158028,
+          "decoded_or_prearchive_original_bytes": 158028,
+          "files": 2
+        },
+        "logs": {
+          "stored_bytes": 2572058,
+          "decoded_or_prearchive_original_bytes": 10607750,
+          "files": 18
+        },
+        "resources": {
+          "stored_bytes": 1448651,
+          "decoded_or_prearchive_original_bytes": 1448651,
+          "files": 1
+        },
+        "native_export": {
+          "stored_bytes": 12641149,
+          "decoded_or_prearchive_original_bytes": 102913954,
+          "files": 5
+        },
+        "observer": {
+          "stored_bytes": 5361936,
+          "decoded_or_prearchive_original_bytes": 5361936,
+          "files": 6
+        },
+        "qdrant": {
+          "stored_bytes": 0,
+          "decoded_or_prearchive_original_bytes": 0,
+          "files": 0
+        }
+      },
+      "archived_Qdrant_original_pages": [],
+      "old_observer_stored_bytes_subtracted": 5361936,
+      "old_Qdrant_prearchive_original_bytes_subtracted": 0,
+      "remaining_observed_live_bytes": 32603584,
+      "remaining_bytes_per_completed_request": 2758.340439932318,
+      "request_scaling": {
+        "safety_cap": 48000,
+        "margin_factor": 2,
+        "formula": "ceil((actual600_live_peak - exact_old_observer_stored - exact_G_Qdrant_prearchive_original)/actual600_success_count * 48000 * 2)",
+        "bytes": 264800683
+      },
+      "new_observer_all_writer_hard_bound_bytes": 98316289,
+      "Qdrant_fixed_allocation_and_growth_reserve_bytes": 0,
+      "active_conservative_bytes": 363116972,
+      "closed_retained_conservative_bytes": 363116972,
+      "mmap_handling": "not subtracted or separately discounted; any live mmap already included in variable bytes, scaled and doubled",
+      "closed_archive_discount": 0
+    },
+    {
+      "arm": 2,
+      "role": "G",
+      "issue_seconds": 600,
+      "successful_requests": 20097,
+      "resource_samples": 276,
+      "first_sample_elapsed_seconds": 12.203000000037719,
+      "last_sample_elapsed_seconds": 627.5310000000172,
+      "first_sample_evidence_bytes": 92947176,
+      "peak_evidence_bytes": 174175456,
+      "categories": {
+        "other": {
+          "stored_bytes": 598920,
+          "decoded_or_prearchive_original_bytes": 607829,
+          "files": 93
+        },
+        "inventory": {
+          "stored_bytes": 160397,
+          "decoded_or_prearchive_original_bytes": 160397,
+          "files": 2
+        },
+        "logs": {
+          "stored_bytes": 23919370,
+          "decoded_or_prearchive_original_bytes": 429397949,
+          "files": 26
+        },
+        "resources": {
+          "stored_bytes": 1561456,
+          "decoded_or_prearchive_original_bytes": 1561456,
+          "files": 1
+        },
+        "native_export": {
+          "stored_bytes": 21074837,
+          "decoded_or_prearchive_original_bytes": 165915139,
+          "files": 5
+        },
+        "observer": {
+          "stored_bytes": 7431744,
+          "decoded_or_prearchive_original_bytes": 7431744,
+          "files": 6
+        },
+        "mmap": {
+          "stored_bytes": 10693654,
+          "decoded_or_prearchive_original_bytes": 10693654,
+          "files": 1
+        },
+        "qdrant": {
+          "stored_bytes": 3794041,
+          "decoded_or_prearchive_original_bytes": 90719550,
+          "files": 78
+        }
+      },
+      "archived_Qdrant_original_pages": [
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/raft_state.json.gz",
+          "original_bytes": 355,
+          "stored_bytes": 235,
+          "restore_mapping_source_sha256": "e2f1fca31b37ba1f32b2189d8f5b8a2bc90a37770cbc5fd177fd25c628868c14"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/aliases/data.json.gz",
+          "original_bytes": 2,
+          "stored_bytes": 32,
+          "restore_mapping_source_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/config.json.gz",
+          "original_bytes": 628,
+          "stored_bytes": 347,
+          "restore_mapping_source_sha256": "8e020a157cb49cb93aaae592feba9dc5900943b4cc4fddca2f4eb499b4c7d36a"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/payload_index.json.gz",
+          "original_bytes": 217,
+          "stored_bytes": 131,
+          "restore_mapping_source_sha256": "e0437d9f09c68490ac4c882a1350d0c7bbb819a8d73089f7206bc74b86cdbe6d"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/shard_key_mapping.json.gz",
+          "original_bytes": 2,
+          "stored_bytes": 45,
+          "restore_mapping_source_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/version.info.gz",
+          "original_bytes": 5,
+          "stored_bytes": 38,
+          "restore_mapping_source_sha256": "58d43e4a63e9ceeb4de10005bc5b9b20625fba97cc2ad833490379079062fafb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/newest_clocks.json.gz",
+          "original_bytes": 103,
+          "stored_bytes": 127,
+          "restore_mapping_source_sha256": "f0e35e7454ece4721d48e3ed053ecf2bb18dff19ab9808df47234ffd2bfd8272"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/replica_state.json.gz",
+          "original_bytes": 87,
+          "stored_bytes": 108,
+          "restore_mapping_source_sha256": "7f0ec2495199d5c65261b3ec0e59a551e85ed4987b342a9bb87ffa6378e1cb73"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/shard_config.json.gz",
+          "original_bytes": 21,
+          "stored_bytes": 59,
+          "restore_mapping_source_sha256": "65066de734166009a72a33b3e77c38e0c61565edae6492fbce864738e2f38328"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/wal/.wal.gz",
+          "original_bytes": 0,
+          "stored_bytes": 25,
+          "restore_mapping_source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/wal/closed-744.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 572373,
+          "restore_mapping_source_sha256": "2c9230100c0c01b6b44a353f3666aee8f950bc31d50480d5d9842239359b4243"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/wal/closed-988.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 574097,
+          "restore_mapping_source_sha256": "37161837554a1aab72d4654c1d2057af84307aaf9126ef900963445f5223cb5a"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/wal/first-index.gz",
+          "original_bytes": 17,
+          "stored_bytes": 49,
+          "restore_mapping_source_sha256": "945329f2bfd8c45dcdd8dcb49a7ef25b21406ef38a5fc9de157a8d08f6815d93"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/wal/open-6.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 10091,
+          "restore_mapping_source_sha256": "dd81d3bb40847313e40df4c4758ce04b88fca1a5703a2c52d5f4ba9dba8dcc47"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/wal/open-7.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1070,
+          "restore_mapping_source_sha256": "42b9a8460bf03c1ad635122671e2419ecd6a1c2a2b57a8df8363d9c0641d957a"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/mutable_id_tracker.mappings.gz",
+          "original_bytes": 25557,
+          "stored_bytes": 22488,
+          "restore_mapping_source_sha256": "d39f10d9b407982aee07a74d10814150a9135a4ae762a999f18684ebdd78c72e"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/mutable_id_tracker.versions.gz",
+          "original_bytes": 9736,
+          "stored_bytes": 1914,
+          "restore_mapping_source_sha256": "f7cf2a57813ac0233f8dbb48afda7036262fffa041b69ef65b233a94c2acb605"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/segment.json.gz",
+          "original_bytes": 240,
+          "stored_bytes": 191,
+          "restore_mapping_source_sha256": "f27d3aeca914a5352d3d696760fbf673c929dcd6bf570b06a19382dae4522a37"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/version.info.gz",
+          "original_bytes": 5,
+          "stored_bytes": 38,
+          "restore_mapping_source_sha256": "29ef1be9a3a40608ee71e155eb871ca34630e23beee9af29441aba9d0ea76d54"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001310.log.gz",
+          "original_bytes": 0,
+          "stored_bytes": 31,
+          "restore_mapping_source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001313.sst.gz",
+          "original_bytes": 3811,
+          "stored_bytes": 2468,
+          "restore_mapping_source_sha256": "ffaf31a928d39eb08a86be708dc76c5ab9cf3030f11521629abebc569ff170af"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001316.sst.gz",
+          "original_bytes": 3806,
+          "stored_bytes": 2465,
+          "restore_mapping_source_sha256": "f5cd3fc288742c5ecd89144ec453b9f3049b9e97019f732ad2390fdce9d83dcb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001321.sst.gz",
+          "original_bytes": 3807,
+          "stored_bytes": 2466,
+          "restore_mapping_source_sha256": "125d1d3862b3a6bcae67484de916afbcf8dcad1462bf670579b267d6c9d71d8c"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001322.sst.gz",
+          "original_bytes": 3807,
+          "stored_bytes": 2462,
+          "restore_mapping_source_sha256": "0d5b2b35b3acb971b221fdb79feea0c6f27f38b0f9a470344926373534f4fc62"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001323.sst.gz",
+          "original_bytes": 3611,
+          "stored_bytes": 2419,
+          "restore_mapping_source_sha256": "4154f54eefbe2b1a090ca58d71daafbe72f6023dedb8b97ba37ef0c9ca6a25b2"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001324.sst.gz",
+          "original_bytes": 3810,
+          "stored_bytes": 2469,
+          "restore_mapping_source_sha256": "bc50d3890b490f5705aa81c48b102a8ac10c4636f454dbe2bf976ebf92cfad41"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001325.sst.gz",
+          "original_bytes": 3806,
+          "stored_bytes": 2466,
+          "restore_mapping_source_sha256": "b5b5ae87a57003039da90a56dac43a14f05b3b2ab711d59077052ec700b6915a"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/001326.sst.gz",
+          "original_bytes": 3809,
+          "stored_bytes": 2468,
+          "restore_mapping_source_sha256": "cc7c97e8fea0c00dc673709eba1540ff1593f15ac1ca847c44bcb09065dc9575"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/config.json.gz",
+          "original_bytes": 1784,
+          "stored_bytes": 249,
+          "restore_mapping_source_sha256": "23348fd2b0723d83d63213fbfc373029977373ac12631b34dec2d8ca327817d1"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/CURRENT.gz",
+          "original_bytes": 16,
+          "stored_bytes": 41,
+          "restore_mapping_source_sha256": "9c283f6e81028b9eb0760d918ee4bc0aa256ed3b926393c1734c760c4bd724fd"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/IDENTITY.gz",
+          "original_bytes": 36,
+          "stored_bytes": 65,
+          "restore_mapping_source_sha256": "5d7fdb2c61fc5a3b33353c3879c6b70c69f79b0e5da52a30d813e2b7d31eba72"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/LOCK.gz",
+          "original_bytes": 0,
+          "stored_bytes": 25,
+          "restore_mapping_source_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/LOG.gz",
+          "original_bytes": 95003,
+          "stored_bytes": 10054,
+          "restore_mapping_source_sha256": "7dc214b4cb91f8abe0d815440815064a47e2aa1b97bddeec846cb6159af6aca3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/MANIFEST-000005.gz",
+          "original_bytes": 260046,
+          "stored_bytes": 56328,
+          "restore_mapping_source_sha256": "34875a6d428fe22aaaee5c4d7e41de0e1e47f1b5596531295485799f449c589f"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/OPTIONS-000021.gz",
+          "original_bytes": 39918,
+          "stored_bytes": 3190,
+          "restore_mapping_source_sha256": "2595c60acf7d7cb3ea8c7bcd5a36f57e6a3a453b1f03ddbc465378a321f1ad45"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/OPTIONS-000023.gz",
+          "original_bytes": 44536,
+          "stored_bytes": 3243,
+          "restore_mapping_source_sha256": "eaa447566530a0a00b4c49eb0b1aa085f533a5fe9a42a59745a6877861672544"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_storage/bitmask.dat.gz",
+          "original_bytes": 32768,
+          "stored_bytes": 89,
+          "restore_mapping_source_sha256": "471d81c64094cd286b94b6e84fab10c0f4485b36337e253e3d473939e1238a6e"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_storage/config.json.gz",
+          "original_bytes": 97,
+          "stored_bytes": 107,
+          "restore_mapping_source_sha256": "5d2d4a5dfbc77dec05decfae8b5228e1928bfce75b15e3be3922c392d603cfe8"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_storage/gaps.dat.gz",
+          "original_bytes": 192,
+          "stored_bytes": 43,
+          "restore_mapping_source_sha256": "05709d9addb6926ab872e9b02c95137f9ccdce7770e33160d700901af38efdbb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_storage/page_0.dat.gz",
+          "original_bytes": 33554432,
+          "stored_bytes": 155695,
+          "restore_mapping_source_sha256": "328091ff18d5b1141fde9e6b47904b78c7e53de2f47139ed91684ba36408ae2b"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_storage/tracker.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 5994,
+          "restore_mapping_source_sha256": "66ec46330a8e1f663cd67aba0b2c81ebba229bf7dd224fd04b0045fde6b4f488"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/59vkamoshcresedt9uni10p5-extra_sc-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/59vkamoshcresedt9uni10p5-extra_sc-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/59vkamoshcresedt9uni10p5-extra_sc-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/59vkamoshcresedt9uni10p5-extra_sc-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/79mm505etlvu4qrfepapdhls-tenant_s-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/79mm505etlvu4qrfepapdhls-tenant_s-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/79mm505etlvu4qrfepapdhls-tenant_s-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/79mm505etlvu4qrfepapdhls-tenant_s-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/jgs13i30dg16e426l057uotp-constrai-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/jgs13i30dg16e426l057uotp-constrai-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/jgs13i30dg16e426l057uotp-constrai-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/jgs13i30dg16e426l057uotp-constrai-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nl1ritq6fs2t1noa0rnk6upk-entry_ki-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nl1ritq6fs2t1noa0rnk6upk-entry_ki-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nl1ritq6fs2t1noa0rnk6upk-entry_ki-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nl1ritq6fs2t1noa0rnk6upk-entry_ki-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nm4pdg8p17j7vbd771r0nkqc-revision-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nm4pdg8p17j7vbd771r0nkqc-revision-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nm4pdg8p17j7vbd771r0nkqc-revision-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nm4pdg8p17j7vbd771r0nkqc-revision-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nuf1sca3dvi8ddmu9283neng-model_sc-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nuf1sca3dvi8ddmu9283neng-model_sc-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nuf1sca3dvi8ddmu9283neng-model_sc-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/nuf1sca3dvi8ddmu9283neng-model_sc-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/o70nqjo16v6hvktd55lg650j-prompt_s-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/o70nqjo16v6hvktd55lg650j-prompt_s-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/o70nqjo16v6hvktd55lg650j-prompt_s-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/o70nqjo16v6hvktd55lg650j-prompt_s-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/pglnm07trm72bkt6afi3vpvv-knowledg-null/has_values/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1066,
+          "restore_mapping_source_sha256": "ffbdd59892abf6c34566664762c617ffaee051aba05ce86b7d2bd8c98fa6bcd3"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/pglnm07trm72bkt6afi3vpvv-knowledg-null/has_values/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/pglnm07trm72bkt6afi3vpvv-knowledg-null/is_null/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/payload_index/pglnm07trm72bkt6afi3vpvv-knowledg-null/is_null/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 34,
+          "restore_mapping_source_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/vector_storage/deleted/flags_a.dat.gz",
+          "original_bytes": 1048576,
+          "stored_bytes": 1063,
+          "restore_mapping_source_sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/vector_storage/deleted/status.dat.gz",
+          "original_bytes": 16,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "f84b83843d89481c92199db99e3ef76cf3420045c4ca378fe84014d4b216e6b6"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/vector_storage/vectors/chunk_0.mmap.gz",
+          "original_bytes": 33554432,
+          "stored_bytes": 2336915,
+          "restore_mapping_source_sha256": "8eccf078421f140839ad3f9853440ae98830fb8c2acbae41a31f234323e6db6d"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/vector_storage/vectors/config.json.gz",
+          "original_bytes": 96,
+          "stored_bytes": 114,
+          "restore_mapping_source_sha256": "2e9f3e384ca40a23402a2099f40590d72f3aa87f047b9932632c9d71b4ba6ea2"
+        },
+        {
+          "relative_path": "c032/nt/dependencies/qdrant-storage/collections/jm_c032_gateway_f81f8c159d4f/0/segments/7b430ce3-7460-426c-ac15-fb33c03a73d2/vector_storage/vectors/status.dat.gz",
+          "original_bytes": 8,
+          "stored_bytes": 35,
+          "restore_mapping_source_sha256": "0a1a9c626d79ce4d2ff440265929ecce29ecd63eab51a040698057dd0767d8df"
+        }
+      ],
+      "old_observer_stored_bytes_subtracted": 7431744,
+      "old_Qdrant_prearchive_original_bytes_subtracted": 90719550,
+      "remaining_observed_live_bytes": 76024162,
+      "remaining_bytes_per_completed_request": 3782.8612230681197,
+      "request_scaling": {
+        "safety_cap": 48000,
+        "margin_factor": 2,
+        "formula": "ceil((actual600_live_peak - exact_old_observer_stored - exact_G_Qdrant_prearchive_original)/actual600_success_count * 48000 * 2)",
+        "bytes": 363154678
+      },
+      "new_observer_all_writer_hard_bound_bytes": 98316289,
+      "Qdrant_fixed_allocation_and_growth_reserve_bytes": 183500800,
+      "active_conservative_bytes": 644971767,
+      "closed_retained_conservative_bytes": 644971767,
+      "mmap_handling": "not subtracted or separately discounted; any live mmap already included in variable bytes, scaled and doubled",
+      "closed_archive_discount": 0
+    }
+  ],
+  "report_and_metadata_reserve_bytes": 25165824,
+  "archive_transient": {
+    "bytes": 49167026,
+    "largest_possible_observer_source_file_bytes": 49152000,
+    "formula": "zlib compressBound(N)+gzip wrapper margin; only one extra target at a time; source remains until verified",
+    "notes": [
+      "Full observer allwriter bound98,316,289 bytes is reserved per arm, regardless of balancing.",
+      "Per-file sidecar source bound49,152,000 bytes exceeds observed largestQdrant raw file33,554,432 bytes; source storage already included in active bound.",
+      "No pre-credit is taken for future compression savings; entire Dactive bound retained while G runs."
+    ]
+  },
+  "stage_forecast_bytes": {
+    "D_active_or_D_closed_archive": 437449822,
+    "D_retained_then_G_active_or_closed_archive": 1082421589
+  },
+  "complete_pair_worst_new_bytes": 1082421589,
+  "complete_pair_worst_new_MiB": 1032.277668952942,
+  "projected_root_gate_bytes": 25861317346,
+  "shortfall_bytes": 91513570,
+  "shortfall_MiB": 87.27414131164551,
+  "admitted": false,
+  "recommendation": "BLOCKED: preserve24GiB gate; currentauthorized storage does not conservatively fit the completeD/G pair. Do not startD alone or lower forecast for admission.",
+  "growth_assumptions_and_limits": [
+    "Source calibration uses actual prior600s windows307D/276G resource samples, not60s runs.",
+    "Native outputs and service logs are streaminggzip from inception, verified in source; decoded bytes were never all simultaneously stored as plain files.",
+    "Variable livebytes include raw-perprocessor/final-export overlap, native logs, inventories,resources,mmap and miscellaneous fixedoverhead; doubled after48000 scaling.",
+    "G90,719,550byte actual rawQdrant recovered from exactrestore-map;175MiB reserve allows rawpage/WAL growth beyond actual. This is a conservative empirical forecast plus runtimeguards, not a mathematically proved universal filesystemhardbound.",
+    "New observer cap is explicit hardbound separate from oldcappedobserver; do not extrapolate the missingold3713 markers.",
+    "No compression-ratio savings beyond measuredfrozen source are needed to reduceclosedretained forecasts; closeddiscount zero.",
+    "A tighter result would require subtracting/discounting sourcefixedoverhead and assuming compression or cleanup effects; no such relaxation used to forceadmission."
+  ],
+  "source_files": {
+    "l32ab\\a01\\batches\\c032-direct\\resources.jsonl": {
+      "sha256": "8ce62e79c159f7199d4e2a1282519c51b6ba61aad024d0fb194f2366985f6edd",
+      "bytes": 1448651
+    },
+    "l32ab\\a02\\batches\\c032-gateway\\resources.jsonl": {
+      "sha256": "3fcd9b66051dc03ef809946bd5fb715898ddb886aee6afde5ffe9daab8d364e5",
+      "bytes": 1561456
+    },
+    "l32ab\\a02\\restore-map.json": {
+      "sha256": "4f99673ab80023e7146cea23d041f629b1e43811a0489170480bccd49c03b858",
+      "bytes": 58440
+    },
+    "native_stack.py": {
+      "sha256": "0b0ef5677ec2e399f1fefcf495834f58733dc1ed215d1bdd8929f0298842d807",
+      "bytes": 33806
+    },
+    "log_capture.py": {
+      "sha256": "8c5a81762d0674d38cecb83b325c580a042abab03f317f837c1591f3c8862159",
+      "bytes": 1553
+    },
+    "io_shim\\sitecustomize.py": {
+      "sha256": "6fb2a1568d712e33de6578f0da4102c6c5187c8d31a631350bbf5d6a94626c63",
+      "bytes": 330
+    },
+    "io_shim\\artifact_gzip_io.py": {
+      "sha256": "d48c0682aff0a0b79ecb3758cbc7b0db9183c02c06a90bdae98bab140cb82bfe",
+      "bytes": 3271
+    },
+    "c32-toolchain-fixed-20261106\\observer\\manifest.json": {
+      "sha256": "07b4230a545233a9cb3adfdad236dda9dbc6181c466a25ed22744104179312b5",
+      "bytes": 5615
+    },
+    "c32-toolchain-fixed-20261106\\runner-src\\archive_closed.py": {
+      "sha256": "0fe3a75170339daee78ccfcdb969c6b42920524e17a8e5a8356080d2c506f455",
+      "bytes": 4111
+    }
+  }
+}

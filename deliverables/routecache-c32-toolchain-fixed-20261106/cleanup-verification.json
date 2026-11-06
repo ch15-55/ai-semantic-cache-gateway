@@ -1,0 +1,665 @@
+{
+  "schema": "C32_fixed_pair_cleanup_verification_v1",
+  "passed": true,
+  "at_utc": "2026-11-06T02:07:45.380576+00:00",
+  "arms": [
+    {
+      "arm": 1,
+      "kind": "D",
+      "role_closed": true,
+      "owned_service_count": 2,
+      "native_and_service_identity_count": 20,
+      "drains": [
+        {
+          "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\backend-quiescence.json",
+          "sha256": "368b6e004dd25e30eaea41480a16dfa9609aff76c58e310be93350be346f3d2b",
+          "passed": true,
+          "poll_count": 1,
+          "before_stop": true,
+          "nodes": {
+            "mock": {
+              "base_latency_ms": 120,
+              "completed": 5906,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-a",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 8000000,
+              "tpot_effective_ms": 8,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 8,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            },
+            "mock-slow": {
+              "base_latency_ms": 240,
+              "completed": 5905,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-b",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 16000000,
+              "tpot_effective_ms": 16,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 16,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            }
+          }
+        },
+        {
+          "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\dual-backend-quiescence.json",
+          "sha256": "767046b979b8e1024db8eeb7a8ce4f9ecfc9aba4501311d42ec0ba0644c520ef",
+          "passed": true,
+          "poll_count": 1,
+          "before_stop": true,
+          "nodes": {
+            "mock": {
+              "base_latency_ms": 120,
+              "completed": 5906,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-a",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 8000000,
+              "tpot_effective_ms": 8,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 8,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            },
+            "mock-slow": {
+              "base_latency_ms": 240,
+              "completed": 5905,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-b",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 16000000,
+              "tpot_effective_ms": 16,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 16,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            }
+          }
+        }
+      ],
+      "observer_all_closed_accepted": true,
+      "whole_UUID_coverage_passed": true,
+      "archive_closed_passed": true
+    },
+    {
+      "arm": 2,
+      "kind": "G",
+      "role_closed": true,
+      "owned_service_count": 6,
+      "native_and_service_identity_count": 28,
+      "drains": [
+        {
+          "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\backend-quiescence.json",
+          "sha256": "8ab181b28bf6155091d14dde5a6c7a39d8a504effa56f72c80635d7b46386aff",
+          "passed": true,
+          "poll_count": 1,
+          "before_stop": true,
+          "nodes": {
+            "mock": {
+              "base_latency_ms": 120,
+              "completed": 10897,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-a",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 8000000,
+              "tpot_effective_ms": 8,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 8,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            },
+            "mock-slow": {
+              "base_latency_ms": 240,
+              "completed": 5389,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-b",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 16000000,
+              "tpot_effective_ms": 16,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 16,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            }
+          }
+        },
+        {
+          "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\dual-backend-quiescence.json",
+          "sha256": "78c34d6c75bd9bfa2216e2922fe8e36423c9fdb86fbdb9480df0e231b9182f66",
+          "passed": true,
+          "poll_count": 1,
+          "before_stop": true,
+          "nodes": {
+            "mock": {
+              "base_latency_ms": 120,
+              "completed": 10897,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-a",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 8000000,
+              "tpot_effective_ms": 8,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 8,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            },
+            "mock-slow": {
+              "base_latency_ms": 240,
+              "completed": 5389,
+              "decoding_tokens": 0,
+              "deterministic_request_profile": "seed-messages-sha256-v1",
+              "deterministic_request_seed": true,
+              "down": false,
+              "error_rate": 0,
+              "failed": 0,
+              "inflight": 0,
+              "kv_cache_usage": 0,
+              "kv_pool_tokens": 65536,
+              "kv_tokens_per_req": 512,
+              "max_inflight": 1024,
+              "max_queue_delay_ms": 800,
+              "model_name": "test-model-a",
+              "node_id": "mock-b",
+              "overload_rate": 0,
+              "queue_slope_ms": 30,
+              "queue_threshold": 16,
+              "rejected": 0,
+              "rng_seed": 2026110101,
+              "seed": 2026110101,
+              "tokens_range": [
+                20,
+                80
+              ],
+              "tpot_batch_profile": "legacy",
+              "tpot_batch_slope": 0.08,
+              "tpot_batch_threshold": 6,
+              "tpot_duration_ns": 16000000,
+              "tpot_effective_ms": 16,
+              "tpot_max_multiple": 4,
+              "tpot_ms": 16,
+              "unavailable_rate": 0,
+              "version": "0.3.0",
+              "waiting": 0
+            }
+          }
+        }
+      ],
+      "observer_all_closed_accepted": true,
+      "whole_UUID_coverage_passed": true,
+      "archive_closed_passed": true
+    }
+  ],
+  "owned_process_identities_checked": [
+    {
+      "pid": 2516,
+      "create_time": 1793929454.0584219,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 12840,
+      "create_time": 1793929450.5882783,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 14448,
+      "create_time": 1793929447.6885557,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 19496,
+      "create_time": 1793930147.56084,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 20332,
+      "create_time": 1793929399.681868,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 22824,
+      "create_time": 1793929442.4392676,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 23832,
+      "create_time": 1793929452.01561,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 25488,
+      "create_time": 1793929452.5305681,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 26644,
+      "create_time": 1793930153.9270396,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 28064,
+      "create_time": 1793930151.8791316,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 28812,
+      "create_time": 1793930135.1462603,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 28952,
+      "create_time": 1793930147.538983,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 29440,
+      "create_time": 1793929451.040535,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 29452,
+      "create_time": 1793929447.7013903,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 30492,
+      "create_time": 1793930150.4466352,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 32636,
+      "create_time": 1793930135.1437304,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 32792,
+      "create_time": 1793930151.3682053,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 33096,
+      "create_time": 1793930152.9031837,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 33524,
+      "create_time": 1793930132.9893713,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 35964,
+      "create_time": 1793929453.5506203,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 36900,
+      "create_time": 1793929455.0740235,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 37188,
+      "create_time": 1793930132.435276,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 38756,
+      "create_time": 1793929447.6813865,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 38764,
+      "create_time": 1793929443.5075932,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 39848,
+      "create_time": 1793929451.5157833,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 44544,
+      "create_time": 1793929447.7099118,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 45648,
+      "create_time": 1793930152.3893263,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 46760,
+      "create_time": 1793929450.1724503,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 46900,
+      "create_time": 1793930133.4860492,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 47288,
+      "create_time": 1793930135.134718,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 47644,
+      "create_time": 1793929453.03992,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 48348,
+      "create_time": 1793929442.4479373,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 50752,
+      "create_time": 1793930135.8787794,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 51848,
+      "create_time": 1793930154.9435277,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 53076,
+      "create_time": 1793930150.8941455,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 56764,
+      "create_time": 1793930132.966984,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 58188,
+      "create_time": 1793930147.5521505,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 58480,
+      "create_time": 1793930132.4463372,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 58824,
+      "create_time": 1793930147.5303292,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 59340,
+      "create_time": 1793930150.0265284,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 59384,
+      "create_time": 1793930135.1530507,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 59732,
+      "create_time": 1793930135.887174,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 61860,
+      "create_time": 1793929443.513224,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 63836,
+      "create_time": 1793930154.436862,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 64080,
+      "create_time": 1793929454.5675013,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 65120,
+      "create_time": 1793930133.4907384,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 68092,
+      "create_time": 1793930153.4110382,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    },
+    {
+      "pid": 68560,
+      "create_time": 1793930090.3735952,
+      "same_identity_alive": false,
+      "PID_reused_by_other_identity": false
+    }
+  ],
+  "surviving_owned_processes": [],
+  "MC_intervention": false,
+  "other_chat_process_intervention": false,
+  "scope": "Read-only verification of recorded PID/create_time identities; no stop or process mutation performed."
+}

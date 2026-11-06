@@ -1,0 +1,142 @@
+{
+  "schema": "explicit_roots_windows_inventory_v1",
+  "started_at_utc": "2026-11-06T02:07:03.578017+00:00",
+  "finished_at_utc": "2026-11-06T02:07:13.839718+00:00",
+  "scan_seconds": 10.26600000000326,
+  "scan_is_atomic": false,
+  "logical_bytes": 24851557575,
+  "allocated_bytes": 24834142280,
+  "partial_logical_bytes": 24851557575,
+  "partial_allocated_bytes": 24834142280,
+  "gate_bytes": 24851557575,
+  "hardlink_alias_count": 2057,
+  "hardlink_alias_logical_bytes": 1919696331,
+  "exclusions": [
+    "venv",
+    "tiktoken-cache",
+    "uv-cache"
+  ],
+  "roots": [
+    {
+      "root": "<external-asset>/aiperf-baseline-l3-c2-4096-20261103-100101",
+      "files": 3416,
+      "logical_path_sum_bytes": 5777739156,
+      "allocated_path_sum_bytes": 5780646224,
+      "unique_logical_bytes": 5301638566,
+      "unique_allocated_bytes": 5304498512
+    },
+    {
+      "root": "<external-asset>/aiperf-gateway-c32-60s-20261103-083242-8c73b1",
+      "files": 64,
+      "logical_path_sum_bytes": 30017163,
+      "allocated_path_sum_bytes": 30082240,
+      "unique_logical_bytes": 30017163,
+      "unique_allocated_bytes": 30082240
+    },
+    {
+      "root": "<external-asset>/aiperf-mock-c200-60s-20261103-002925-0bb14c",
+      "files": 61,
+      "logical_path_sum_bytes": 33605926,
+      "allocated_path_sum_bytes": 33661608,
+      "unique_logical_bytes": 33605926,
+      "unique_allocated_bytes": 33661608
+    },
+    {
+      "root": "<external-asset>/aiperf-openloop-r128-4096-20261103-111500",
+      "files": 2217,
+      "logical_path_sum_bytes": 3247879419,
+      "allocated_path_sum_bytes": 3249592568,
+      "unique_logical_bytes": 3247879419,
+      "unique_allocated_bytes": 3249592568
+    },
+    {
+      "root": "<external-asset>/aiperf-strict5050-c1024-20261103-120039",
+      "files": 408,
+      "logical_path_sum_bytes": 711211104,
+      "allocated_path_sum_bytes": 711567400,
+      "unique_logical_bytes": 711211104,
+      "unique_allocated_bytes": 711567400
+    },
+    {
+      "root": "<external-asset>/jmeter-mock-l3-c2-1024-20261103-081504-73b6da",
+      "files": 1671,
+      "logical_path_sum_bytes": 2542917581,
+      "allocated_path_sum_bytes": 2544514520,
+      "unique_logical_bytes": 2542917581,
+      "unique_allocated_bytes": 2544514520
+    },
+    {
+      "root": "<external-asset>/jmeter-mock-l3-cap2048-20261103-092532-v3",
+      "files": 1739,
+      "logical_path_sum_bytes": 1254076175,
+      "allocated_path_sum_bytes": 1255828792,
+      "unique_logical_bytes": 1254076175,
+      "unique_allocated_bytes": 1255828792
+    },
+    {
+      "root": "<external-asset>/jmeter-mock-l3-wait120s-20261103-085016-v2",
+      "files": 1533,
+      "logical_path_sum_bytes": 2033828507,
+      "allocated_path_sum_bytes": 2035441496,
+      "unique_logical_bytes": 1558173283,
+      "unique_allocated_bytes": 1559590160
+    },
+    {
+      "root": "<external-asset>/extreme-load-20261101-084255-7e42",
+      "files": 5893,
+      "logical_path_sum_bytes": 2714490423,
+      "allocated_path_sum_bytes": 2724598720,
+      "unique_logical_bytes": 2714490423,
+      "unique_allocated_bytes": 2724598720
+    },
+    {
+      "root": "<external-asset>/cl10-20261102-7e42",
+      "files": 4053,
+      "logical_path_sum_bytes": 2896077778,
+      "allocated_path_sum_bytes": 2902651176,
+      "unique_logical_bytes": 2896077778,
+      "unique_allocated_bytes": 2902651176
+    },
+    {
+      "root": "<experiment-root>",
+      "files": 27900,
+      "logical_path_sum_bytes": 5380750914,
+      "allocated_path_sum_bytes": 5333673736,
+      "unique_logical_bytes": 4487140277,
+      "unique_allocated_bytes": 4439836376
+    },
+    {
+      "root": "<external-asset>/routecache-main-integration-20261102-5c07abf",
+      "files": 884,
+      "logical_path_sum_bytes": 37141380,
+      "allocated_path_sum_bytes": 38827336,
+      "unique_logical_bytes": 37141380,
+      "unique_allocated_bytes": 38827336
+    },
+    {
+      "root": "<external-asset>/routecache-main-integration-20261102-5c07abf",
+      "files": 892,
+      "logical_path_sum_bytes": 37188500,
+      "allocated_path_sum_bytes": 38892872,
+      "unique_logical_bytes": 37188500,
+      "unique_allocated_bytes": 38892872
+    },
+    {
+      "root": "<external-asset>/routecache-main-integration-20261102-5c07abf",
+      "files": 892,
+      "logical_path_sum_bytes": 37188500,
+      "allocated_path_sum_bytes": 38892872,
+      "unique_logical_bytes": 0,
+      "unique_allocated_bytes": 0
+    },
+    {
+      "root": "<external-asset>/routecache-main-integration-20261102-5c07abf",
+      "files": 884,
+      "logical_path_sum_bytes": 37141380,
+      "allocated_path_sum_bytes": 38827336,
+      "unique_logical_bytes": 0,
+      "unique_allocated_bytes": 0
+    }
+  ],
+  "errors": []
+}

@@ -1,0 +1,861 @@
+{
+  "arm": 1,
+  "role": "D",
+  "passed": true,
+  "issues": [],
+  "issued": 11807,
+  "success": 11807,
+  "errors": 0,
+  "timeouts": 0,
+  "cancelled": 0,
+  "observer_failures": 0,
+  "observer_verification": {
+    "actual_peak": 32,
+    "worker_count": 4,
+    "record_processor_count": 2,
+    "marker_records": 11807,
+    "all_request_records": 11807,
+    "missing_marker_records": 0,
+    "full_marker_coverage": true,
+    "all_statuses_closed_accepted": true,
+    "observer_issues": [],
+    "observer_statuses": [
+      {
+        "schema": "native_end_status_v1",
+        "pid": 23832,
+        "create_time": 1793929452.01561,
+        "service_id": "record_processor_825ee8cd",
+        "closed": true,
+        "accepted": true,
+        "errors": [],
+        "records_seen": 5904,
+        "records_written": 5904,
+        "bytes_written": 2677353,
+        "caps": {
+          "records_per_PID": 48000,
+          "bytes_per_PID": 49152000,
+          "line_bytes": 1024,
+          "writers": 2
+        },
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe",
+        "observe_wall_ns_sum": 827222700,
+        "observe_wall_ns_max": 90676700,
+        "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release",
+        "mandatory_collector_gate": "Native local observer/finalizer exceptions can be logged without failing native. Require registry valid, every sidecar closed/accepted, exact full UUID set and all original gates."
+      },
+      {
+        "schema": "native_end_status_v1",
+        "pid": 25488,
+        "create_time": 1793929452.5305681,
+        "service_id": "record_processor_c899b026",
+        "closed": true,
+        "accepted": true,
+        "errors": [],
+        "records_seen": 5903,
+        "records_written": 5903,
+        "bytes_written": 2677120,
+        "caps": {
+          "records_per_PID": 48000,
+          "bytes_per_PID": 49152000,
+          "line_bytes": 1024,
+          "writers": 2
+        },
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe",
+        "observe_wall_ns_sum": 807017600,
+        "observe_wall_ns_max": 67804800,
+        "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release",
+        "mandatory_collector_gate": "Native local observer/finalizer exceptions can be logged without failing native. Require registry valid, every sidecar closed/accepted, exact full UUID set and all original gates."
+      }
+    ],
+    "all_native_service_observer_identities": [
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "timing_manager",
+        "service_type": "timing_manager",
+        "pid": 12840,
+        "create_time": 1793929450.5882783,
+        "observed_unix_ns": 1793929452737070300,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "record_processor_825ee8cd",
+        "service_type": "record_processor",
+        "pid": 23832,
+        "create_time": 1793929452.01561,
+        "observed_unix_ns": 1793929454184219500,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "worker_5eab9e10",
+        "service_type": "worker",
+        "pid": 2516,
+        "create_time": 1793929454.0584219,
+        "observed_unix_ns": 1793929456253139100,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "record_processor_c899b026",
+        "service_type": "record_processor",
+        "pid": 25488,
+        "create_time": 1793929452.5305681,
+        "observed_unix_ns": 1793929454698441400,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "worker_manager",
+        "service_type": "worker_manager",
+        "pid": 29440,
+        "create_time": 1793929451.040535,
+        "observed_unix_ns": 1793929453161557900,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "worker_2320a32e",
+        "service_type": "worker",
+        "pid": 35964,
+        "create_time": 1793929453.5506203,
+        "observed_unix_ns": 1793929455790868400,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "worker_9554c336",
+        "service_type": "worker",
+        "pid": 36900,
+        "create_time": 1793929455.0740235,
+        "observed_unix_ns": 1793929457217187100,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "records_manager",
+        "service_type": "records_manager",
+        "pid": 39848,
+        "create_time": 1793929451.5157833,
+        "observed_unix_ns": 1793929453819351300,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "system_controller",
+        "service_type": "system_controller",
+        "pid": 44544,
+        "create_time": 1793929447.7099118,
+        "observed_unix_ns": 1793929449984149700,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "dataset_manager",
+        "service_type": "dataset_manager",
+        "pid": 46760,
+        "create_time": 1793929450.1724503,
+        "observed_unix_ns": 1793929452210862300,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "server_metrics_manager",
+        "service_type": "server_metrics_manager",
+        "pid": 47644,
+        "create_time": 1793929453.03992,
+        "observed_unix_ns": 1793929455276180700,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      },
+      {
+        "schema": "c30_native_service_identity_v1",
+        "service_id": "worker_34958763",
+        "service_type": "worker",
+        "pid": 64080,
+        "create_time": 1793929454.5675013,
+        "observed_unix_ns": 1793929456746135300,
+        "source": "BaseService.__init__:after_original_return",
+        "base_service_sha256": "3050e14941d89a46d1310109947ca686425d29008c7aedcdb341dd021f3a5279",
+        "observer_identity": {
+          "module_path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+          "module_sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+          "configuration_sha256": "9952e443326751c3ad1e45fe3f2cbad1d1976c0fcaa00c0a6fb2b88ec395bf20",
+          "caps": {
+            "records_per_PID": 48000,
+            "bytes_per_PID": 49152000,
+            "line_bytes": 1024,
+            "writers": 2,
+            "status_bytes": 4096
+          },
+          "timing_scope": "post native SSE-reader-loop marker, before response/session context exit; not OS EOF/connector release"
+        },
+        "python_executable": "<external-asset>/python.exe"
+      }
+    ]
+  },
+  "http_status": {
+    "200": 11807
+  },
+  "actual_peak": 32,
+  "workers": 4,
+  "record_processors": 2,
+  "issue_seconds": 600.0,
+  "native_TTFT_ms": {
+    "unit": "ms",
+    "avg": 553.5263725671211,
+    "p1": 186.093502,
+    "p5": 186.8195,
+    "p10": 187.20626,
+    "p25": 188.1457,
+    "p50": 245.786,
+    "p75": 919.38405,
+    "p90": 951.44966,
+    "p95": 966.64203,
+    "p99": 990.8606880000002,
+    "min": 184.8245,
+    "max": 1036.5714,
+    "std": 365.54690806894797,
+    "count": 11807,
+    "sum": 6535485.880899999
+  },
+  "native_RPS": 19.6154418329579,
+  "all_request_TPOT_ms_per_Mock_unit": {
+    "n": 11807,
+    "mean": 21.37896737168799,
+    "p50": 12.333480392156863,
+    "p95": 38.910631585972844,
+    "p99": 39.532704094808935,
+    "min": 5.193347368421052,
+    "max": 40.34274342105263
+  },
+  "delivered_work_units": 588427,
+  "delivered_units_per_benchmark_second": 977.6149978009028,
+  "executed_origin_units": 588427,
+  "executed_units_per_benchmark_second": 977.6149978009028,
+  "origins_excluding_primes": 11807,
+  "Do_by_role": null,
+  "actual_HIT_verdicts": null,
+  "raw_trace_port_populations": {
+    "51081": 5904,
+    "51085": 5903
+  },
+  "groups": {
+    "DIRECT": {
+      "count": 11807,
+      "native_TTFT_ms": {
+        "n": 11807,
+        "mean": 553.5263725671211,
+        "p50": 245.786,
+        "p95": 966.64203,
+        "p99": 990.8606880000001,
+        "min": 184.8245,
+        "max": 1036.5714
+      },
+      "delivery_TPOT_ms_per_Mock_unit": {
+        "n": 11807,
+        "mean": 21.37896737168799,
+        "p50": 12.333480392156863,
+        "p95": 38.910631585972844,
+        "p99": 39.532704094808935,
+        "min": 5.193347368421052,
+        "max": 40.34274342105263
+      },
+      "output_work_units": 588427
+    },
+    "NEW": {
+      "count": 5904,
+      "native_TTFT_ms": {
+        "n": 5904,
+        "mean": 562.2347403116531,
+        "p50": 839.0308,
+        "p95": 966.73929,
+        "p99": 992.80952,
+        "min": 184.91299999999998,
+        "max": 1036.5714
+      },
+      "delivery_TPOT_ms_per_Mock_unit": {
+        "n": 5904,
+        "mean": 21.747110318208545,
+        "p50": 27.441331052631583,
+        "p95": 38.9469198336887,
+        "p99": 39.590410256578956,
+        "min": 5.200178947368421,
+        "max": 40.20665584415584
+      },
+      "output_work_units": 296256
+    },
+    "NEW/DIRECT": {
+      "count": 5904,
+      "native_TTFT_ms": {
+        "n": 5904,
+        "mean": 562.2347403116531,
+        "p50": 839.0308,
+        "p95": 966.73929,
+        "p99": 992.80952,
+        "min": 184.91299999999998,
+        "max": 1036.5714
+      },
+      "delivery_TPOT_ms_per_Mock_unit": {
+        "n": 5904,
+        "mean": 21.747110318208545,
+        "p50": 27.441331052631583,
+        "p95": 38.9469198336887,
+        "p99": 39.590410256578956,
+        "min": 5.200178947368421,
+        "max": 40.20665584415584
+      },
+      "output_work_units": 296256
+    },
+    "REPEAT": {
+      "count": 5903,
+      "native_TTFT_ms": {
+        "n": 5903,
+        "mean": 544.8165295781805,
+        "p50": 198.4525,
+        "p95": 966.3497799999999,
+        "p99": 989.2803299999998,
+        "min": 184.8245,
+        "max": 1032.7214999999999
+      },
+      "delivery_TPOT_ms_per_Mock_unit": {
+        "n": 5903,
+        "mean": 21.010762059769082,
+        "p50": 8.242810256410257,
+        "p95": 38.882709464671954,
+        "p99": 39.50939619354838,
+        "min": 5.193347368421052,
+        "max": 40.34274342105263
+      },
+      "output_work_units": 292171
+    },
+    "REPEAT/DIRECT": {
+      "count": 5903,
+      "native_TTFT_ms": {
+        "n": 5903,
+        "mean": 544.8165295781805,
+        "p50": 198.4525,
+        "p95": 966.3497799999999,
+        "p99": 989.2803299999998,
+        "min": 184.8245,
+        "max": 1032.7214999999999
+      },
+      "delivery_TPOT_ms_per_Mock_unit": {
+        "n": 5903,
+        "mean": 21.010762059769082,
+        "p50": 8.242810256410257,
+        "p95": 38.882709464671954,
+        "p99": 39.50939619354838,
+        "min": 5.193347368421052,
+        "max": 40.34274342105263
+      },
+      "output_work_units": 292171
+    }
+  },
+  "per_origin_node": {
+    "mock-a": {
+      "origin_requests": 5904,
+      "work_units": 294878,
+      "backend_queue_ms": {
+        "n": 5904,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "min": 0,
+        "max": 0
+      },
+      "backend_prefill_ms": {
+        "n": 5904,
+        "mean": 120.42549542682927,
+        "p50": 120.388,
+        "p95": 120.77884999999999,
+        "p99": 121.75149,
+        "min": 120.001,
+        "max": 127.041
+      }
+    },
+    "mock-b": {
+      "origin_requests": 5903,
+      "work_units": 293549,
+      "backend_queue_ms": {
+        "n": 5903,
+        "mean": 336.0888914111469,
+        "p50": 337.9,
+        "p95": 389.4289,
+        "p99": 414.44157999999993,
+        "min": 0,
+        "max": 449.703
+      },
+      "backend_prefill_ms": {
+        "n": 5903,
+        "mean": 240.4179432491953,
+        "p50": 240.384,
+        "p95": 240.76,
+        "p99": 241.60358,
+        "min": 240,
+        "max": 253.875
+      }
+    }
+  },
+  "minute_issuance_cohorts": [
+    {
+      "minute_from_first_credit": 1,
+      "requests": 1174,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.566666666666666,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1174,
+        "mean": 548.6554040034072,
+        "p50": 360.60755,
+        "p95": 967.9442949999999,
+        "p99": 987.1839769999999,
+        "min": 184.91299999999998,
+        "max": 1032.7214999999999
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.589075611913866,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 2,
+      "requests": 1172,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.533333333333335,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1172,
+        "mean": 554.7304988907849,
+        "p50": 489.14709999999997,
+        "p95": 968.42937,
+        "p99": 992.1031669999996,
+        "min": 185.2232,
+        "max": 1014.3334
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.472987935035476,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 3,
+      "requests": 1165,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.416666666666668,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1165,
+        "mean": 556.5603478111587,
+        "p50": 201.67829999999998,
+        "p95": 970.08042,
+        "p99": 998.0998639999998,
+        "min": 185.1995,
+        "max": 1028.3519
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.43932937658016,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 4,
+      "requests": 1200,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 20.0,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1200,
+        "mean": 553.4917831666667,
+        "p50": 505.721,
+        "p95": 965.22827,
+        "p99": 990.8908749999999,
+        "min": 185.144,
+        "max": 1018.9724
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.31506192451925,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 5,
+      "requests": 1186,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.766666666666666,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1186,
+        "mean": 553.3778187183811,
+        "p50": 511.19564999999994,
+        "p95": 961.0767999999999,
+        "p99": 983.683425,
+        "min": 185.5435,
+        "max": 1006.7456999999999
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.25921193542499,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 6,
+      "requests": 1181,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.683333333333334,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1181,
+        "mean": 554.7649441998306,
+        "p50": 825.5414999999999,
+        "p95": 970.693,
+        "p99": 995.85004,
+        "min": 185.2188,
+        "max": 1030.4152
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.39475873052911,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 7,
+      "requests": 1169,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.483333333333334,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1169,
+        "mean": 553.037302994012,
+        "p50": 203.79219999999998,
+        "p95": 967.9796799999999,
+        "p99": 992.0158239999998,
+        "min": 184.8245,
+        "max": 1036.5714
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.429963730854556,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 8,
+      "requests": 1174,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.566666666666666,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1174,
+        "mean": 554.1809709540034,
+        "p50": 495.89965,
+        "p95": 968.5005499999999,
+        "p99": 990.672345,
+        "min": 185.4597,
+        "max": 1014.1723
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.445068312321588,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 9,
+      "requests": 1214,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 20.233333333333334,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1214,
+        "mean": 550.9333603789127,
+        "p50": 498.55875,
+        "p95": 957.1389399999999,
+        "p99": 977.7903389999999,
+        "min": 185.4399,
+        "max": 1004.0415999999999
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.1512563938435,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    },
+    {
+      "minute_from_first_credit": 10,
+      "requests": 1172,
+      "HIT": 0,
+      "HIT_rate": 0.0,
+      "successful_issuance_cohort_RPS": 19.533333333333335,
+      "RPS_definition": "successful requests issued in this 60-second credit cohort / 60s; full-arm RPS remains native",
+      "native_TTFT_ms": {
+        "n": 1172,
+        "mean": 555.6413721843003,
+        "p50": 519.39465,
+        "p95": 965.6957649999999,
+        "p99": 994.152475,
+        "min": 184.986,
+        "max": 1032.5018
+      },
+      "avg_TPOT_ms_per_Mock_unit": 21.30397578310855,
+      "G_MISS_guard_phase": {},
+      "G_MISS_guard_reason": {},
+      "actual_guard_redirects": null,
+      "observations_submitted_not_accepted": null
+    }
+  ],
+  "sampled_gateway_CPU_seconds_per_success": null,
+  "sampled_gateway_peak_RSS_bytes": null,
+  "host_min_available_memory_bytes": 18664747008,
+  "sampled_owned_peak_summed_RSS_bytes": 3206991872,
+  "host_CPU_percent": {
+    "n": 313,
+    "mean": 7.051437699680511,
+    "p50": 5.7,
+    "p95": 12.8,
+    "p99": 15.963999999999999,
+    "min": 4.2,
+    "max": 22.8
+  },
+  "owned_CPU_seconds_by_role": {
+    "controller_capture": 287.484375,
+    "aiperf_client": 668.03125,
+    "mock": 10.453125,
+    "mock-slow": 12.203125
+  },
+  "runtime_inventory_errors": [],
+  "native_effective_concurrency": {
+    "unit": "requests",
+    "avg": 31.92619668671674,
+    "p50": 32.0,
+    "p90": 32.0,
+    "p95": 32.0,
+    "p99": 32.0,
+    "min": 0.0,
+    "max": 33.0,
+    "std": 1.0474294365019567
+  },
+  "native_output_token_throughput": {
+    "unit": "tokens/sec",
+    "avg": 977.5773347541219
+  },
+  "benchmark_seconds_including_drain": 601.900545024,
+  "all_request_HIT_rate": 0.0,
+  "REPEAT_internal_HIT_rate": 0.0,
+  "evidence": {
+    "native_aggregate": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export_aiperf.json",
+    "native_raw": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export_raw.jsonl",
+    "raw_trace": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export.jsonl",
+    "layout": "<experiment-root>\\l32fx\\a01\\native-basic-verification.json",
+    "backend_cost": "<experiment-root>\\l32fx\\a01\\native-basic-verification.json",
+    "window": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\window.json",
+    "launch": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\launch.json",
+    "source_SSE_scope": "Mock work units; all issued, successful single-event cached delivery may be 0"
+  }
+}

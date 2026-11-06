@@ -1,0 +1,2588 @@
+{
+  "schema": "C32_fixed_DG_600s_comprehensive_delivery_v1",
+  "at_utc": "2026-11-06T02:16:14.677745+00:00",
+  "scope": "One D/G fixed-Mock pair; new closed artifacts and exact dependency/input references only",
+  "native_requests": 31835,
+  "full_integrity_passed": true,
+  "files": [
+    {
+      "path": "<suite>\\assemble_patch_receipt.py",
+      "bytes": 7110,
+      "sha256": "24c868e714442b7d8c5c2bfc677bbf654fc60a22197dad133c95452c05f2cda8",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\budget-receipt.json",
+      "bytes": 2127,
+      "sha256": "be0e2693bf7b704e2ea6a98b8cfa979c7ee830ae31b493815bd999bbd43c10ea",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\cleanup-verification.json",
+      "bytes": 21073,
+      "sha256": "2415f747bb00c94bb2b8523d1559cca6b13d68042fa0206eaff231db15736f4b",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\delivery\\finalize_receipts.py",
+      "bytes": 17350,
+      "sha256": "718eb5c1673d4e32d2b1302b4c2c15f5fe379a4200e3373c87b5cb447bfc0839",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\delivery\\prepare_delivery.py",
+      "bytes": 15923,
+      "sha256": "4dca1854c0049705f566192dfd079c356c48540fb2e201d2bda0627d1f755c8b",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\fixed_service_identity.py",
+      "bytes": 16060,
+      "sha256": "a056213f6dcc60a3b9eb38d86df9767af5b47932d4464482ec15857af6470ff5",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\identity_shim\\sitecustomize.py",
+      "bytes": 686,
+      "sha256": "bd0d6c7282291b0aa1bc28eaebb3cb4be6c9b609fc7a106acfadfb58f17c1cce",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\manifest.json",
+      "bytes": 5615,
+      "sha256": "07b4230a545233a9cb3adfdad236dda9dbc6181c466a25ed22744104179312b5",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\offline-validation.json",
+      "bytes": 929,
+      "sha256": "02b26673ab6ef8963583f8ddc1f4d58f69e9d3c10fd048481c0a8852b9c1231f",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\offline-validation.log",
+      "bytes": 4956,
+      "sha256": "de811cddb06a27674beb689d8db562b7b15f9ac42e2ddb671dca895009401576",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\rc_native_end_observer\\__init__.py",
+      "bytes": 80,
+      "sha256": "043129901ef47eb218a25819e7344c4ee3619f26c245684353e87e9b62e02e20",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\rc_native_end_observer\\observer.py",
+      "bytes": 11114,
+      "sha256": "40d36ab2cb626fe899111bad0bf5d248d14b512e98e422b922f58f6eeb5ea531",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\rc_native_end_observer\\plugins.yaml",
+      "bytes": 212,
+      "sha256": "5201dd88f5cf4d35376e5d33c8d9cdb8d9a4bbc90b55041d7185a12c207f0e82",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\rc_native_end_observer-0.1.dist-info\\entry_points.txt",
+      "bytes": 78,
+      "sha256": "24a8b500bb9fe8b9331b2f4953d7dd444fa7eb78e4e0a12eace76347d817b29c",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\rc_native_end_observer-0.1.dist-info\\METADATA",
+      "bytes": 125,
+      "sha256": "ebae56d19e5e56d3bb754fc0a7d53b2866b9717aee17232a41dee927f60c827e",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\test_long_observer.py",
+      "bytes": 11033,
+      "sha256": "fefe85b1b64d12bb05cb32c9037afd16f4805e9cc6f5bdd67653dc54987b35eb",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\test_native_end_observer.py",
+      "bytes": 13529,
+      "sha256": "2659457f0a1aed1b4dbfdb2dd0a5f5488bfdbb6375a109cd9323856aa9470db5",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\observer\\validate.py",
+      "bytes": 3936,
+      "sha256": "c0eb525717f55b9b678b06cb9549f874e66a6af1b5b295b5139bdb67328509ef",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\offline-suite-receipt.json",
+      "bytes": 3941,
+      "sha256": "2e75fad9e41791882cfd83b09e626bf13e2a6aa2ccfaba59b599feffb9c79ccc",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\old-evidence-after-verification.json",
+      "bytes": 2770,
+      "sha256": "c1836c85c6a090c5b12c2a3e66a57906db8a72da7192b3b7d664695f91d4d5f0",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\old-evidence-before.json",
+      "bytes": 2312,
+      "sha256": "01561d079f42412788d8d2ae3bac996aac578deb2fb1ee3fb1e291bdb8d30f2d",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\display_native.py",
+      "bytes": 9540,
+      "sha256": "f3ade1965fd5874ff31048f67becacab0c17d8a0117a718c82e34bd8783e00e8",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\forecast-audit-original-first.json",
+      "bytes": 40124,
+      "sha256": "1727997da3e4df9f654ca7fe27d0405a4e3b1c9c202c5747e768d2e479521dee",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\forecast-audit.json",
+      "bytes": 46061,
+      "sha256": "554eab682fa00e6de4b87d2dbcd51c8a34cbab83f174c2455bef9cbb5b1411df",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\hit_provenance.py",
+      "bytes": 21143,
+      "sha256": "f02f1ef428ae1584d37c34c6ed9abf0dbc81f78e6f50b26d0d04a86eb05c56f3",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\all-native-metrics.csv",
+      "bytes": 64384,
+      "sha256": "d80d93fde2be828ecb1632382c1236311287a73e1af25288f06b14a0481e1cf6",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\all-native-metrics.json",
+      "bytes": 46059,
+      "sha256": "d1e4aba961c5f32fee0c217b6d5acb1b1835a1b728e7cbafb776f979c456dabb",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\arm-01.json",
+      "bytes": 16882,
+      "sha256": "c5cb082b77affc9aca1bcacf9d3583b52288cc1e524160c7f4317e7d487e801e",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\arm-02.json",
+      "bytes": 19379,
+      "sha256": "2846b7fcb4d67a7b7743d49c772c5d97184621cea2b654256ce5b3e1205710cc",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\complete-metrics.html",
+      "bytes": 43339,
+      "sha256": "50232f90e6d8926042afabfcbdfcefa690daa07791895f67ac631786e09e80b0",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\native-metric-index.json",
+      "bytes": 30948,
+      "sha256": "0f2ada0b2ce2944e4ce9f7876d4896592304375af8ac56b31467bb41b7d0098e",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\REPORT.md",
+      "bytes": 5567,
+      "sha256": "93a45e314e4737f032385f85073d5c60f9401beebf2273fa95251ffc96d222b3",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-regression\\SUMMARY.json",
+      "bytes": 42000,
+      "sha256": "ee0fc3280b978d27694caba9a57588a3affb0d42edb84015f8f20bdb9f935fe7",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\offline-validation.json",
+      "bytes": 1429,
+      "sha256": "4045577048b1ff89620213caf09f853321bbe5c3d00a40a54d79c6ce604a1101",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\README.md",
+      "bytes": 2012,
+      "sha256": "f41f554a9b7e250802d43acd5b64078cb09c5eb604b8388681557dbf8a1f07f0",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\report.py",
+      "bytes": 45957,
+      "sha256": "82c7ba3fc5d9c0e4e878825f40d03c15d2a88c9565be1b9ddfbc7d5e1b44f222",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\acceptance-result.json",
+      "bytes": 1660,
+      "sha256": "3aa15d81a85597a6b6bfc97a1482cb4a7f071fdc736472bb43f3baa2346612e8",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\all-native-metrics.csv",
+      "bytes": 64477,
+      "sha256": "ea2c800bda6a21f65389240be47e3d848bdf561f7a2af599c80254560050d9ef",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\all-native-metrics.json",
+      "bytes": 46152,
+      "sha256": "f46938e404067cffe48b321927e791d8792bad93714735e4673cc8b6b73758e3",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\arm-01.json",
+      "bytes": 34628,
+      "sha256": "994e9b415899d5de61fb911cd737f4632d244c9da325c16e05e5cf679d87278a",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\arm-02.json",
+      "bytes": 37324,
+      "sha256": "75cf4f2b4265e305e175d87f0a465d3950aecda8c93b3ce165770fac08791c48",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\complete-metrics.html",
+      "bytes": 43282,
+      "sha256": "912380a71963fdfe5a705ba013fd3a907005aebfea8d00b375c38f69b4784119",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\native-metric-index.json",
+      "bytes": 30933,
+      "sha256": "0998bacd14fe69defacf38e7fe8a4aada7eb1da4a3f0f2ff818f557fb097bd44",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\REPORT.md",
+      "bytes": 5229,
+      "sha256": "0803b247cbcc531e1f209c7f3ceb02cef96f07705bf47f5d42c090c7971f4457",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\results\\SUMMARY.json",
+      "bytes": 80411,
+      "sha256": "a5da9718adc91791149b39602f899b22bbb17010dc8ccde14f2f0992c903e67f",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\source-bindings.json",
+      "bytes": 1610,
+      "sha256": "6305cddd5e41a78088c095e749e35ede2471bf17b4f7c3a5f2b134db36f08955",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\reporting\\test_offline.py",
+      "bytes": 6842,
+      "sha256": "2c0414b9eaa4522e3efb39d64835ad05efd4d3fb03c933a1e1ac5b6f4a831eda",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\resource-summary.json",
+      "bytes": 2790,
+      "sha256": "cc960203c15530425210d6894518bde536149db23f38e521ffd68b173b995d3f",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\RESULT.md",
+      "bytes": 12725,
+      "sha256": "7f02d3c502e16873c089450b4c3702a8cfaf1c7f9ce1e109a9d7980255ef46aa",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\archive_closed.py",
+      "bytes": 4111,
+      "sha256": "0fe3a75170339daee78ccfcdb969c6b42920524e17a8e5a8356080d2c506f455",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\build_runner.py",
+      "bytes": 6859,
+      "sha256": "d4f26a403360d8ece5acb8d245f31b1fe244ed135f708f4bca2fe8724fa5052b",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\identity-environment-validation.json",
+      "bytes": 4149,
+      "sha256": "6afe9294e181da9a11c9e7e65b46f10862e70cf908d46eb21664171ea82796d3",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\io_magic.py",
+      "bytes": 390,
+      "sha256": "b1298461387bf66ccb2155575c5f60ad5568f746067f975f93fbb73def447d6d",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\lifecycle.py",
+      "bytes": 6918,
+      "sha256": "93d077109b3983c864582db29a11aa12d61004ae0e8d2a75b2f86b1069cf5ba1",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\offline-suite-logs\\archive.log",
+      "bytes": 718,
+      "sha256": "d9f95c712dabc9720f9ed6fe2df781b07dea24f05ee4beb239e3858b4ccc4376",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\offline-suite-logs\\identity-environment.log",
+      "bytes": 124,
+      "sha256": "1c9027e3bb06f0f878bc2c3cacf48ac8dee859a8d3902f80ef7f5c02fae2a690",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\offline-suite-logs\\lifecycle.log",
+      "bytes": 689,
+      "sha256": "dc2e6261029a5e78487a7a1dec6ec18edbb73ba8134e6ef0fb1efa3415ee29b3",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\offline-suite-logs\\topology-and-CLI.log",
+      "bytes": 610,
+      "sha256": "b244213b182f22e0e2fcea04b91108328c2a655ee2ba80fd7a168529374c62e6",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\offline-validation.json",
+      "bytes": 1357,
+      "sha256": "bc000e73008b222db7e73fc02df36406eb01af210060502d803332bef071cb37",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\plan.json",
+      "bytes": 9320,
+      "sha256": "4170a4218754f688d120988374dcf856e51cb21e8d3a17f4a99e0042be3621db",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\prepare_resource.py",
+      "bytes": 2224,
+      "sha256": "8cadb734cf4b431e1c2b581696ec12f94ed0688b453c0bd33e3594e491ab3134",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\reference-parent-supervisor.txt",
+      "bytes": 15227,
+      "sha256": "627ffd0121879c5d5cd356c9fb3c2165e74b2af362f58d362f705e320fc06507",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\resource-admission.json",
+      "bytes": 2104,
+      "sha256": "1bad31a99c4a05ff363ad93cb5617db421e9f4b92b6c2f483b79ad0b1f21b27e",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\run.py",
+      "bytes": 33185,
+      "sha256": "3a435cc98846a5b0e8eb2064a27272f3a3c0ec52edfc4471e267013c5dd9d850",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\test-offline.py",
+      "bytes": 3960,
+      "sha256": "b1e7d4831b04cf7df431093b3f7951df8b62ef18749774eae5708f01817c26d4",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\test_archive.py",
+      "bytes": 7580,
+      "sha256": "fe3b2a2dd325a8a86fd0758e19692b9f3a5e89fdd67f4cc7d5ae04a77d1d316e",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\test_identity_environment.py",
+      "bytes": 5649,
+      "sha256": "fe4b343503aa3fe9a625876ae412cab972e5ef8fcf7df52a3a120b1c8785270a",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\runner-src\\test_lifecycle.py",
+      "bytes": 3996,
+      "sha256": "4d62a9fac53d43579158d1689b0a4314eb83a3d6f0a9556830b450a875d3b7b7",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\stock-current.json",
+      "bytes": 5005,
+      "sha256": "d4af5b5a03a95ad442f105cada1756c4c48a4d1990e0ad1d1283f1a188b18954",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\stock-final.json",
+      "bytes": 5005,
+      "sha256": "ee68e8627833c8055c60a725cb71c00f6006de184ce3fbea9e977d25979748de",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\stock-preparation.json",
+      "bytes": 5005,
+      "sha256": "86dffecf169161b7f3f6a18e2085aeb9dfa248e6bdc04e973507a23ea392c65f",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\toolchain-fixes-patch-index.json",
+      "bytes": 5456,
+      "sha256": "5daac187c460df21cefd2144eef04e2fc17e65e8ce991f48bbc4ccac42c27c03",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<suite>\\toolchain-fixes.patch",
+      "bytes": 132310,
+      "sha256": "436f3bd3a33cc701577446ecd1dbedb1cb7fb9f842e39bdedd09119dfe533846",
+      "kind": "new_suite"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\admission.json",
+      "bytes": 6381,
+      "sha256": "7e586694a34fddbbf0ebab824b2800590d8fea956f43aaf010db259f577bd16f",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\aiperf.stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\aiperf.stdout.log",
+      "bytes": 16828,
+      "sha256": "4317a0925111e2a947335fcbaba5e6245e87e16aee404a56196f660e0a986751",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\.aiperf_results_ready.json",
+      "bytes": 52,
+      "sha256": "5f316f75c5c0e5022c2e63b118b85856efbcd8d8887ee55fc98db893b6a5351e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\logs\\aiperf.log",
+      "bytes": 1630062,
+      "sha256": "603695f71e17f3f2967b189a49efd5b12a902d26ab75c04410185302c47c16a8",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-phase-log-v1\\phase-log-12840-134384030505882782.jsonl",
+      "bytes": 908,
+      "sha256": "fa08de7e948eb105abedb6df8db9bb11a242dd9f6fb59cd262dba2fed7fa6a1d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-phase-log-v1\\phase-log-12840-134384030505882782.status.json",
+      "bytes": 461,
+      "sha256": "522e928187b3314dbcf756f968d7a2cfb78bdfa7a0d6266e9a4238a56a264216",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-record-end-v1\\native-end-23832.jsonl.gz",
+      "bytes": 335909,
+      "sha256": "5a38f1804cead4dabb2893a780607d1c4c5f002599e4e66cdcb4638d0af3c46f",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-record-end-v1\\native-end-23832.status.json",
+      "bytes": 1385,
+      "sha256": "256a8ef9b3f3acb80aae33295f690f84b66de3daf24e9f8d5943d4456669f0d6",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-record-end-v1\\native-end-25488.jsonl.gz",
+      "bytes": 335579,
+      "sha256": "36285fa8717091c034e23132dbe6525f9e70d4f2dd85fb77d6f6b330a7e9e262",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-record-end-v1\\native-end-25488.status.json",
+      "bytes": 1387,
+      "sha256": "6f1d586d427a4e70b1dbe3b61be801790ab441e2c79f277cdb6b445b143feb3a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-record-end-v1\\registry.json",
+      "bytes": 153,
+      "sha256": "849729dec733e1f6e2d5eae92c1a94ad0c612cb53abb47e35bb5bcd8c8f6e6b1",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-record-end-v1\\registry.lock",
+      "bytes": 1,
+      "sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-12840.json",
+      "bytes": 1011,
+      "sha256": "7274f225df795d903cb0b9d9bfc4df391517afc0abf6c7ece8a67daf0feba76c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-23832.json",
+      "bytes": 1022,
+      "sha256": "ddb25eff5d3dcbc32ab47f7b6b9209f79949e6cb71ece9a97702efc93d3ccd36",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-2516.json",
+      "bytes": 1003,
+      "sha256": "d71a7561ddfc4012d25ae6cc6a17ea5b6029f1e92e32ffffe56e4285003a1f1c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-25488.json",
+      "bytes": 1024,
+      "sha256": "a25fd78a04401c0a39a37c0629cb88eedcd89f0417eb6ca41e618a6a68664220",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-29440.json",
+      "bytes": 1010,
+      "sha256": "6856a946b34a89df69b054533e284d5f1c8022fd21597c42d5e85f367402b618",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-35964.json",
+      "bytes": 1004,
+      "sha256": "4c781aef35ffbc6e131845c0c82b2a646d94a7b50a9f08be3c7f654c4be440e6",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-36900.json",
+      "bytes": 1004,
+      "sha256": "f34363be26558ffddbc6a9075c7e39868393a5842ef7693e48a6424e0393126d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-39848.json",
+      "bytes": 1013,
+      "sha256": "dae47984c6175c338292aad08db927db0348607f8c6f7be797285e54ca264d94",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-44544.json",
+      "bytes": 1017,
+      "sha256": "71c2334a628b09ed5288c11806dec170bd72a3268dc8239359a01c7d32b0ce3f",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-46760.json",
+      "bytes": 1013,
+      "sha256": "14c0fd23cc73e713a0b3cbfb89f87b2a8fde6f475b99386cbc3743972b3a68e5",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-47644.json",
+      "bytes": 1025,
+      "sha256": "1aac1bb14816fa02087cdc6b5d236217ccf42789d51b2cfe1cc8f8f01060770c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\native-service-identity-v1\\service-64080.json",
+      "bytes": 1004,
+      "sha256": "6a09282e84c8620e50c5e60ff427d369edbfaec5521d38edf411ccb1c2b3010c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export.jsonl",
+      "bytes": 7580443,
+      "sha256": "820aa001e912e49ea9a5653d615f5667c67f5688df2bb63f4cdc2d711e664db3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export_aiperf.csv",
+      "bytes": 5984,
+      "sha256": "94b400fd7b24858786ec7c052c89ce2280ac97cc26c6de0268d96d37b6a58811",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export_aiperf.json",
+      "bytes": 21300,
+      "sha256": "a5704f88c09bc4d063e371a4e28fce40bb657a62ed03836bdb8823af26acde53",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export_console.txt",
+      "bytes": 13899,
+      "sha256": "7bf60acd984ef27c5fded22c4ac5ad96fe9a2149c722f8aa0fa6d60de5f1c86b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\profile_export_raw.jsonl",
+      "bytes": 5109413,
+      "sha256": "c0e376bf5b2726bd06af2d061f0a46c384953232544867486b08b4d6ef6adfbe",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\server_metrics_export.csv",
+      "bytes": 3921,
+      "sha256": "b1223119c987aff2dffb026bcf011ba1ee002200be2e14bb0a359d8cbacb578e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\server_metrics_export.json",
+      "bytes": 15404,
+      "sha256": "00f07a0f7f8ec92b0b6773a61e279f5542829c3c172a7e4dc011f4d768ffbc67",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\12840-1793929450975987300.json",
+      "bytes": 319,
+      "sha256": "fe96ed4979fcc0ff463a1961dcc849872f19e6dcc8d54f65d94dfc269d4cb73a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\23832-1793929452454546400.json",
+      "bytes": 319,
+      "sha256": "5896ecf1309e7a8d523095916a6f09219a4a414758225aaf36fbd013c4142005",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\2516-1793929454492764700.json",
+      "bytes": 318,
+      "sha256": "17b4cb12005d8d597c301567c21badc41263a5a571188b05f894dcbe96432478",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\25488-1793929452965893900.json",
+      "bytes": 319,
+      "sha256": "c6a605de077cae6a88812b2d967d3b54170d4fe36c9ba1659c489b7b7133e12b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\29440-1793929451441809400.json",
+      "bytes": 319,
+      "sha256": "74a82a9979287a953918fcc2cdfaf112602814967298492091fc5059f133fa25",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\35964-1793929453984009800.json",
+      "bytes": 319,
+      "sha256": "ed1ace06514f4a83ab801636f8db80ad5943d9d6ad538c164bef689a25b9edd1",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\36900-1793929455518239700.json",
+      "bytes": 319,
+      "sha256": "0bd0c1c779f610f59cad2f9784a8d2d02063fabb52864df4ba5b29744f86ca45",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\39848-1793929451941574000.json",
+      "bytes": 319,
+      "sha256": "390db616b7dce406351813211ab525027684f082e8b836badc03b902a64ce98f",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\44544-1793929448065866200.json",
+      "bytes": 319,
+      "sha256": "2739178890461e1e3f025e6cda42bf44988f986bd1c237bcb747febf0f482018",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\46760-1793929450529267800.json",
+      "bytes": 319,
+      "sha256": "47caff5e4b610d497a21a47988d0a8b61102c524696d93497b6bcc5834e83264",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\47644-1793929453474261300.json",
+      "bytes": 319,
+      "sha256": "4b4fc9860052aa49071af849243e573f5cc88b54f0d4f9bada5b5608b64be8b0",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\artifacts\\storage-shim\\64080-1793929454997774500.json",
+      "bytes": 319,
+      "sha256": "4b9c868771bec2ec853222d5ea8048da3e228a516535957778edbd18bee91b83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\backend-quiescence.json",
+      "bytes": 5352,
+      "sha256": "368b6e004dd25e30eaea41480a16dfa9609aff76c58e310be93350be346f3d2b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\dual-backend-quiescence.json",
+      "bytes": 5348,
+      "sha256": "767046b979b8e1024db8eeb7a8ce4f9ecfc9aba4501311d42ec0ba0644c520ef",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\launch.json",
+      "bytes": 1600,
+      "sha256": "8dab0e53e7b7f7d5c05116695e28ccecec0893973a16c7fec728e587e2fe0424",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\live-inventory-history.jsonl.gz",
+      "bytes": 4031,
+      "sha256": "f1c6db7c228720560579fde287f32d1ce9cdbac3ef58450428a823830f532d66",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\closed.json",
+      "bytes": 2635,
+      "sha256": "3fe0a0cd8c2bc3fcd263cc702ec52f6ecffab2104974eec2dff267d70dda85bb",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\mock-slow.stderr.log.gz",
+      "bytes": 535736,
+      "sha256": "7587af5faac2c120c43c1eaf4d5b2cab24b3e0b79729ac5c11ba83037836aad2",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\mock-slow.stdout.log.gz",
+      "bytes": 20,
+      "sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\mock.stderr.log.gz",
+      "bytes": 387062,
+      "sha256": "8a2bfcd9e9f433e2b34ff4572741cc3e0166a6781268a6fd2ffbc83a197002f5",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\mock.stdout.log.gz",
+      "bytes": 20,
+      "sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\result.json",
+      "bytes": 148,
+      "sha256": "df700c0e4ee341e0afeb41703816cdb9603ab2a4428b4bd923d799bb2621eddd",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-01-response.sse.gz",
+      "bytes": 581,
+      "sha256": "248d9708bf710d1c18b17c78d5f13b26df80f684b00d481cfcf09a0c889706e3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-01.json",
+      "bytes": 630,
+      "sha256": "8e51fa8a74f44f7ef7d506e114db65f026a3c39abae7f8ea4c721ed911b11701",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-02-response.sse.gz",
+      "bytes": 572,
+      "sha256": "cdb96ab4797f68e3ca025873be183fd1c380427b0ac17fc052d4613e1c8ac2ab",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-02.json",
+      "bytes": 652,
+      "sha256": "1010e084c7a5c873fbf80f5f46232c226cfd20ecb98243034386d7f3bb4d6ad2",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-03-response.sse.gz",
+      "bytes": 589,
+      "sha256": "7c6626b35a1bbcd16d61992eb8b83be338c3e88e232a26daca9dcacf4a20d29b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-03.json",
+      "bytes": 637,
+      "sha256": "c3ebd49e1b31e833f4a415e599407f5b134b7a7a4c40752eb337936d264c1d18",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-04-response.sse.gz",
+      "bytes": 570,
+      "sha256": "73a3c068695936c4dbd136a01456c87835514ed4fde5772b27a88006add64797",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\prime\\source-04.json",
+      "bytes": 621,
+      "sha256": "8b9598e62aa2c54500f4928a32e4b65c4e303bccca838ff7f2090ebed1ab386d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native\\ready.json",
+      "bytes": 326,
+      "sha256": "b8f99ce4c81c885bb6b697c4a8b3d8b2fd1297386214ee3e61d44962c3e4285e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\after\\mock-metrics.txt",
+      "bytes": 1544,
+      "sha256": "5182489104cf1c95e929cddbf9371f580811264521c8347e6cb823986d817472",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\after\\mock-slow-metrics.txt",
+      "bytes": 1544,
+      "sha256": "e67ffdd531d97e097374cd2b0dd1d19e131a58d288e6ea88c3b3aa27374938d7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\after\\mock-slow-status.txt",
+      "bytes": 714,
+      "sha256": "6732a849a077027ad67fc8d4e99505ce157f576466ffb9a8257765d8de61a8f4",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\after\\mock-status.txt",
+      "bytes": 711,
+      "sha256": "a77c811140d5c739de26d4e3fb40474228909e314d883b14eee916b21d80d502",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\before\\mock-metrics.txt",
+      "bytes": 1541,
+      "sha256": "af2ed78af79d6966a6c31c4fc598a8f37efe3d10a107163e05c3c65684746919",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\before\\mock-slow-metrics.txt",
+      "bytes": 1541,
+      "sha256": "d7a192f60e3ff162de9e551c77fff94cd7354de02436b233e6cb75c8ae46f236",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\before\\mock-slow-status.txt",
+      "bytes": 711,
+      "sha256": "bfae425787c0c8634a678d4e8a1dbbe6949943e368663bfdf27d624e72457907",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-snapshots\\before\\mock-status.txt",
+      "bytes": 708,
+      "sha256": "5583969c0806d3689ae645fa10ae150d2ae3d374fd0a4e27e49bc767b66e2dc4",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\native-start-headroom.json",
+      "bytes": 376,
+      "sha256": "cc8bbcd90ad925a272dc123f6f58e838300390d2aac231e2ee3ea6cc2583d7f2",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\resolved-config-audit.json",
+      "bytes": 251,
+      "sha256": "c869c2c2068b92d6286dcb4ba039f06e2d352af2e7c9f88699f8b8e031037569",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\resources.jsonl.gz",
+      "bytes": 87304,
+      "sha256": "2e2fe318f0dbe90fc450978e0b8b699334be303c4ae7e0c9287b0af1858e2dca",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_12840_8a4462f6_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_23832_e5956d78_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_2516_2a18caea_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_25488_25d0274c_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_29440_b4a16576_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_35964_d238e3ea_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_36900_166553af_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_39848_fa62eeb1_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_46760_760e4f74_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_47644_57a533c9_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\temp\\aiperf_child_64080_d2ce3f11_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\batches\\c032-direct\\window.json",
+      "bytes": 2283,
+      "sha256": "7c2376681c8efef17d1c1b1688bcaec2bb421bc2e3b96ca7ad59425e3f4731c9",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\c032\\aggregate-live-inventory-history-v2.jsonl.gz",
+      "bytes": 5936,
+      "sha256": "308fdd2124c77fefd32380647a8cb6ba305d325f9de30d53614c595e715af248",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\c032\\native-stack\\asset-verification.json",
+      "bytes": 3234,
+      "sha256": "5f5dac034b2caee62655dcab61a5b950e7d645ccbef7c58ac792ae65ad24dc87",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\c032\\native-stack\\lifecycle.jsonl",
+      "bytes": 4717,
+      "sha256": "9a6b7a41611fb0575a724a4e786206e70fc241023d74d68284799a229224154e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\c032\\native-stack\\role-closed.json",
+      "bytes": 349,
+      "sha256": "61c0866d7b96b4991a7c64de19a964ebf4e83a05431d994a0d112bc0cf36ab83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\c032\\native-stack\\source-trace.jsonl",
+      "bytes": 890,
+      "sha256": "fbf15681c383b570bc90cce55a67d09cd624265112d55ee7be4ed1e311c70df5",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\c032\\native-stack\\user-steering.json",
+      "bytes": 1317,
+      "sha256": "b33a474f6b0076b45f4fd270c03ca22cc0618900b5005d19b7db5eb33feadf4b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\checkpoint-c032.json",
+      "bytes": 109,
+      "sha256": "4d057eb7100b9c092c58c9b9ef507322b64a46bde3a16e06bfb96401aef34759",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\closed-archive-receipt.json",
+      "bytes": 19389,
+      "sha256": "4a14e34d5cd55c27010d768184c5627b2004eed049797b07a7bc228fbf8f7d8a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\dispatch.json",
+      "bytes": 188,
+      "sha256": "1a85cd79ecd8c1506fa415beed0df999039cdabadf2e3c5696b671d9b2dab8f0",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\effective-supervisor.json",
+      "bytes": 8734,
+      "sha256": "9b01f5ed734a44ae4c2c3f521af3836fe1716de22f2fbf07b2a7c1afa0b874d3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\lifecycle-receipt.json",
+      "bytes": 328,
+      "sha256": "ba4edf7a81bdc05717ba2a5ecdce9ee35e80aa4e32ea6a10ce66e4274c298438",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\native-basic-verification.json",
+      "bytes": 1904,
+      "sha256": "d0895e3d5001948c172006359d0abb10b9a4cfc6d3e52c34a1e23736c4d2880e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\observer-layout-verification.json",
+      "bytes": 7907,
+      "sha256": "0a07cf9c68a8e74680da05fca8c7817b2cda42316931a3e3e40fdf52b1b35917",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\observer-sidecar-verification.json",
+      "bytes": 4837,
+      "sha256": "9f4a380efe8cee1d9946fe9e0c6dfde9f02ae2c42281f93be9ae1016d49d53e6",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\protocol.json",
+      "bytes": 11402,
+      "sha256": "2eeaf88a42fd8d470b31f85243335249f0751d0c2df62dfad82f2923fd34fc5e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\result.json",
+      "bytes": 181,
+      "sha256": "a0ab2e6b0ea58786471b1b1e286664a93c3d637606f23db117a3cbce2d659f1d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\stable-headroom.json",
+      "bytes": 773,
+      "sha256": "ffdca1f670f299555d03a812d744835170d6e89407a7393fde741a95498042da",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a01\\tool-evidence-restore-map.json",
+      "bytes": 3979,
+      "sha256": "5816258463faf99eb31b760053e01f21656186cce172b92dce40fd8fb3c0240b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\admission.json",
+      "bytes": 6380,
+      "sha256": "84b4344bb5023d7b017e0cf4b536b3b0a4620367b7498dd244d7faf2c21822b2",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\aiperf.stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\aiperf.stdout.log",
+      "bytes": 16625,
+      "sha256": "d533d9ec6e6ce8f08e5e5b690fd8ac932d1841a9ac9cd3edc4c83f357eb39037",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\.aiperf_results_ready.json",
+      "bytes": 52,
+      "sha256": "5f316f75c5c0e5022c2e63b118b85856efbcd8d8887ee55fc98db893b6a5351e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\logs\\aiperf.log",
+      "bytes": 3078814,
+      "sha256": "e99ad363604a09d87941e8a55719ad0627149d12af9797ef065d980c94f664a7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-phase-log-v1\\phase-log-30492-134384037504466352.jsonl",
+      "bytes": 908,
+      "sha256": "a67f91ea05f0272833b41e9fa9894830b98e412417a69dc8393c3f06ed3522c1",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-phase-log-v1\\phase-log-30492-134384037504466352.status.json",
+      "bytes": 460,
+      "sha256": "dee5f1aac5de7f86f5ae6e4bf186d865a43bd980cc44d93e978c1ec0d975a75e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-record-end-v1\\native-end-28064.jsonl.gz",
+      "bytes": 568379,
+      "sha256": "c0f5882f18c848cfc986a375b5e3f7bfa62cd845ca0cbdda5948238fdf57b4b4",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-record-end-v1\\native-end-28064.status.json",
+      "bytes": 1389,
+      "sha256": "af5c329c60f2f33a9978eb31cf7574a2c1704e98bd13174aed9289e37dbea810",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-record-end-v1\\native-end-45648.jsonl.gz",
+      "bytes": 568484,
+      "sha256": "441d5cbedfae58085e1e66f42fab1e3c6ed14116835668f4b951edfbee69b039",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-record-end-v1\\native-end-45648.status.json",
+      "bytes": 1390,
+      "sha256": "35be5d6c38d77ae2f5fbe446711ab376eae0cc4de4c7efbf5d75046b18c8f69d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-record-end-v1\\registry.json",
+      "bytes": 155,
+      "sha256": "44082d74b5e3753baf3559f7a6d9ae1d2020359a07b515fb8cf90f80b505fb51",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-record-end-v1\\registry.lock",
+      "bytes": 1,
+      "sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-19496.json",
+      "bytes": 1015,
+      "sha256": "14d69c29d5d9b02343e865abf6a325441bef2d92098809fdef05c96cb5e45902",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-26644.json",
+      "bytes": 1004,
+      "sha256": "251537e627751b118d8d65797bff9012b9a54cca4a3ce7ca42efe9187733da48",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-28064.json",
+      "bytes": 1024,
+      "sha256": "e78d649989ecc6f2c69fed4b36ba6ae7f79d709c55cfc9280190a6451e5a0316",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-30492.json",
+      "bytes": 1011,
+      "sha256": "f346420f9f5c73edba3589092f5d3b113d257c850269ca10f74710c2d97d1837",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-32792.json",
+      "bytes": 1013,
+      "sha256": "81a523900b051591357b1df96da081ba4a3c5acc2fe5fed366890bf5c91ef4a8",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-33096.json",
+      "bytes": 1027,
+      "sha256": "24e8015ccd6a8d26a8a2993c625f6633a8a73e9b1f3b3e0f114ec9157feddb3e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-45648.json",
+      "bytes": 1024,
+      "sha256": "8f42f1cfeaf02a6fa30f07190bb09fea5aa91da3d650b70d5767487dec220ecb",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-51848.json",
+      "bytes": 1004,
+      "sha256": "d83831c6d7c253598a39c69b99f1dd576fa302b04d1af59280bed2f8124c2d3b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-53076.json",
+      "bytes": 1011,
+      "sha256": "381211c458ffd5f6a087af0b32e9b90a01dbffc2dc7de92a9852a0bcaa5325da",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-59340.json",
+      "bytes": 1013,
+      "sha256": "4dc266663c6995f31164bb3aef0e38c2bddd5c08465fb641a44d490166f215f3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-63836.json",
+      "bytes": 1003,
+      "sha256": "3096881a7bdb2aac9e71da949eb6b7ed8c24f7b5a2634b03ffc3c63fa713458c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\native-service-identity-v1\\service-68092.json",
+      "bytes": 1004,
+      "sha256": "f843a86beaaf3a015f391284b73abf65c4ea53a079ae87675382eb93098c46f1",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\profile_export.jsonl",
+      "bytes": 12846346,
+      "sha256": "bbc9b781682c18f23fc1afa73589c1141a93503a7864c539b3adac82d98f623a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\profile_export_aiperf.csv",
+      "bytes": 5959,
+      "sha256": "751207a5dae30ac70f22b46b23f09c38e90417cae477a8abe4cb837e5245cbae",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\profile_export_aiperf.json",
+      "bytes": 21207,
+      "sha256": "0d4f21cf0053dee1b0340a12d54f35e02310ba2e5fdaea1543ecffd7f688fb0b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\profile_export_console.txt",
+      "bytes": 13719,
+      "sha256": "98bc89b171eeb09c89240927f3db2cf797ae0f6d903a6ab4de7976d12fa57aa3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\profile_export_raw.jsonl",
+      "bytes": 8178358,
+      "sha256": "b2b530d61ed74e8f1351dfd5facdffca10dafb3a4e2c5a65abe2c69d80ab2ad7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\server_metrics_export.csv",
+      "bytes": 56248,
+      "sha256": "78c34de01d6f0109431e8277a1082c9f1217d25c5afc4c4f173d7b8f61ba174e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\server_metrics_export.json",
+      "bytes": 131036,
+      "sha256": "40c452ce78003f9de09b87915ab1bfe26d7a32c05a5584ac4480de169b8f30d0",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\19496-1793930147909798300.json",
+      "bytes": 320,
+      "sha256": "ae129456658803e5c73c5fb9b0269ba3aba138b3a87790363bc61bce196e8687",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\26644-1793930154361480300.json",
+      "bytes": 320,
+      "sha256": "84a1d8e0a4a7f18a0ec4a039baa3b8698bf10d6ad7b49be88a54dc37eb2d4e1c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\28064-1793930152313008000.json",
+      "bytes": 320,
+      "sha256": "3cc67aba8c95c6c5b3b6956b7d7e67f92b8f9da0fcc911de51b43a5bcc385543",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\30492-1793930150830197000.json",
+      "bytes": 320,
+      "sha256": "5d1ba87ddf6e056d945c1576462c228e2b478a0af1741aa1db5a6f78bbd04d5a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\32792-1793930151804161400.json",
+      "bytes": 320,
+      "sha256": "e6358aa84ce8abbde911f67aa6fdd153aecf55da4bf1bff092cede6a6d769c42",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\33096-1793930153333882400.json",
+      "bytes": 320,
+      "sha256": "4c586dd1d9f4f4a6ba26d4c1ce5efc6da276811aeab7ca1ac8d2e8361584c49c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\45648-1793930152827007900.json",
+      "bytes": 320,
+      "sha256": "becde80067b1919a70232091fd3404b45cb2f6d5caceb4ff8385a497b01064fa",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\51848-1793930155384821200.json",
+      "bytes": 320,
+      "sha256": "f69a9fc23ae6084abf6862e580d32eb8a0067c2ca07defc3fb7d6cef3cc4f34c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\53076-1793930151296984500.json",
+      "bytes": 320,
+      "sha256": "89050dcf8162b6cdd03a0536ec1f159667f63c632c5aade58bb5f1a811f6b905",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\59340-1793930150381428700.json",
+      "bytes": 320,
+      "sha256": "b702994e005ebbf2f4f67abf2ae0b494707a8ea58d948dafb0befa187c4b00ea",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\63836-1793930154867061500.json",
+      "bytes": 320,
+      "sha256": "b32668de6cba785499c040ee804d3f6c811d1f797734fc1fea881efe63b9093c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\artifacts\\storage-shim\\68092-1793930153849489800.json",
+      "bytes": 320,
+      "sha256": "5521306a463b35eca65442658dcc8d5b1677aca25219fc2ecccf16cf5bd74713",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\backend-quiescence.json",
+      "bytes": 5352,
+      "sha256": "8ab181b28bf6155091d14dde5a6c7a39d8a504effa56f72c80635d7b46386aff",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\configuration-verification.json",
+      "bytes": 8289,
+      "sha256": "f96dce114521bc2330ddc844d04d7d85ccb2a955d20b4f646aa1101fb5c0e7d5",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\dual-backend-quiescence.json",
+      "bytes": 5350,
+      "sha256": "78c34d6c75bd9bfa2216e2922fe8e36423c9fdb86fbdb9480df0e231b9182f66",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\factorial-config-binding-verification.json",
+      "bytes": 335,
+      "sha256": "4a6bdccc24277114a299b820f2a62eb6da75dc965fa87013141d847a3a59ed26",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\launch.json",
+      "bytes": 1556,
+      "sha256": "00c23a4fbac9c2e5bbffdeee733abfb91b73fd53cda5ec229502dcf884473dd3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\live-inventory-history.jsonl.gz",
+      "bytes": 4817,
+      "sha256": "c9524b0881413ea747e25b8f372881324f234e4c919907aacd3473b05bc2e900",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\mmap\\aiperf_mmap_335f8732d5c9\\dataset.dat",
+      "bytes": 10693654,
+      "sha256": "b99afffcb9d3bad16ffd9de7c09937110b71a2c1011ad5d0b0c3d5c80d86af15",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\accept-timing-after.json",
+      "bytes": 1430,
+      "sha256": "2ee0c74b6aa6ec5138599f090b49fed0f9174af0aee5061f6cfc2086a45d0402",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\accept-timing-before.json",
+      "bytes": 1410,
+      "sha256": "fb6516b7c20d4d6ca8440ededda17c6db4930791285d90bf50fff0959b666921",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\cache-stats-after.json",
+      "bytes": 3062,
+      "sha256": "7f1c6c328ac7e24c5c12411f7084fc5eff3358685071343db296491eca918081",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\cache-stats-before.json",
+      "bytes": 2800,
+      "sha256": "1357dd6dd6bf7233ef6c50f61c3256777d8cc80f3e1e9f9ef9faad3b936ce80c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\cache-stats-capture-after.json",
+      "bytes": 556,
+      "sha256": "28c83fe359bd7ef18c2612a892e7c258ae6f753ff11413e10766c04b767bc2df",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\cache-stats-capture-before.json",
+      "bytes": 558,
+      "sha256": "cc18ad3e32e5895aa5b0794b01a951ffd8d15a407f3a088539a801ac58786c88",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\closed.json",
+      "bytes": 3908,
+      "sha256": "cdb5e75df5ecfb422f14daa68a6ddf6d1e4848c0f3a913e843d878d5b1f56ad2",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\debug-capture-after.json",
+      "bytes": 1411,
+      "sha256": "70e6afa675b257ee3dfa1b7881d0b8ab291ceebb91dfd6546d72ddf5d58d84b8",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\debug-capture-before.json",
+      "bytes": 1416,
+      "sha256": "3c2b0ef1c1c5f445c7ef3bd4e96b07aad9352d441bd776c8f698cec2599c7c2b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\gateway-config-binding.json",
+      "bytes": 1747,
+      "sha256": "1b55862288841682736c17dd3a91cef1af565db462787baa1e3a674e0e94892d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\gateway-config-redacted.json",
+      "bytes": 7336,
+      "sha256": "8e87ee7d556fe34d49355e944c0efa70a148b566442ed79706f45fd5c0ad6811",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\gateway.stderr.log.gz",
+      "bytes": 167,
+      "sha256": "f9d3b5109a13d4d0bd04f379dece31307ff3a8dbe3707acb0d6fc61d268002f8",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\gateway.stdout.log.gz",
+      "bytes": 18984548,
+      "sha256": "75658eef34e8da3559b333ae8b12ef83417d1e2c8d5c6b525517c72265dd97b6",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\latency-phases-after.json",
+      "bytes": 2188,
+      "sha256": "9a691b76af3dcd6236304b8b094185942073389b22a8d64a4ce2c59577c04d57",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\latency-phases-before.json",
+      "bytes": 1897,
+      "sha256": "b8ed46975cfd7a60df36a15b003b10ab3e1c03646ef17a5de01f0d3fce910dbe",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\mock-slow.stderr.log.gz",
+      "bytes": 290498,
+      "sha256": "4d973fe4df1d462632d865073294ba880e60d9155227fe34b6963f38d77d34bc",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\mock-slow.stdout.log.gz",
+      "bytes": 20,
+      "sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\mock.stderr.log.gz",
+      "bytes": 809690,
+      "sha256": "a1452bb0ab8fa56279487922950953c86a5df3c4d710295b442fea59a402d520",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\mock.stdout.log.gz",
+      "bytes": 20,
+      "sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\profile-convergence.json",
+      "bytes": 462,
+      "sha256": "b03493621dfa6802ccc90c55bc67df81e5e76bd7aea5c912706ec70894b95317",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\result.json",
+      "bytes": 656,
+      "sha256": "9becc34ce3724ca70dc4d33be3d072274310ed68c718f0c16bd88f7b04106852",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-01-response.sse.gz",
+      "bytes": 582,
+      "sha256": "e66427594599fe77c5980185e1117b30c0951c78513eebe21a877cd746a086f4",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-01.json",
+      "bytes": 583,
+      "sha256": "24790c1fc530e30dea7913f989f761a52ca0e71a11fc4d70a98f7f3a5b63b689",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-02-response.sse.gz",
+      "bytes": 570,
+      "sha256": "09de7076f305fa31eae09233c9843e990c7dd82527c37cf94db2e388b289ff5d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-02.json",
+      "bytes": 592,
+      "sha256": "f24bfd1ae4a53f1b41e2c3607ca0f78f1cbfe60f71deb62c6cc823c08b5cadde",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-03-response.sse.gz",
+      "bytes": 586,
+      "sha256": "9da3d7a626fda42efc55caa151093b3e022e1176696a90b2ff5cd15ef984347e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-03.json",
+      "bytes": 577,
+      "sha256": "1e6326a10d533b85acd2f5a1e59f5474a6ca6bbeb8cb5cbf118f485d1edecb7c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-04-response.sse.gz",
+      "bytes": 566,
+      "sha256": "3ec7e8fb200f588adda91a5fc674dc4ca0304bed87d7b023199477c57e3a5a88",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\source-04.json",
+      "bytes": 561,
+      "sha256": "76be5fdf232dec888062eea6eaa46693795a36495ed2ac56847809ec6d417998",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\prime\\strict-initialization.json",
+      "bytes": 171046,
+      "sha256": "72b9d9099159888f6fe0fb30e168b80fa18a7f1540a3fe9978325fb3478b5139",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\private\\gateway.yaml",
+      "bytes": 5765,
+      "sha256": "c9ba4be5b003da28375b29cb8bfd49e543c19764feaadb3fb17ff4e166e7c129",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native\\ready.json",
+      "bytes": 592,
+      "sha256": "090b0137acee4e94fbfb622aca244d42e96d7f20e832257088d9841b58c4a32d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\collection.txt",
+      "bytes": 1223,
+      "sha256": "22437fd248a996b6bf81202b4ea4632c4aa1238045410aa95bb77f4ed8ed787c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\gateway-metrics.txt",
+      "bytes": 115210,
+      "sha256": "1f51479e8bb7d89fba8700f069466716dcbe81121a132badb785bbff0260ec09",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\mock-metrics.txt",
+      "bytes": 1573,
+      "sha256": "c161f457f097598f6f711a950f52a9a06a3a991bdaa3f96dfb4aebe55ed39ccd",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\mock-slow-metrics.txt",
+      "bytes": 1544,
+      "sha256": "fd44640dcddddf138d13d01e58beea3414e67c3a1ba0f8d0642281b860bd055f",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\mock-slow-status.txt",
+      "bytes": 714,
+      "sha256": "a43c17fd7bd606c0ea7939e52e2170e9d1076342f61b5caf5c0b8c1c0bedd2a1",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\mock-status.txt",
+      "bytes": 713,
+      "sha256": "610eae0ad21e2d8daa3a35ca0507e0ef47fbed27b4d417a361a2ff3f8018a265",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\qdrant-metrics.txt",
+      "bytes": 8537,
+      "sha256": "6e981e28eb3913f5aaf52a74ed40139edfb14114f75c41417d8823dab42db7fe",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\after\\snapshot.json",
+      "bytes": 1643,
+      "sha256": "b102a1f48eacc4a057c2982cad384c2a270a7f25cf5952fd842be637f4b08125",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\collection.txt",
+      "bytes": 1196,
+      "sha256": "b0a171201aa5b1d880d2901f1dd12bacdbbf18f87adf7db53f8f1886d1878458",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\gateway-metrics.txt",
+      "bytes": 70624,
+      "sha256": "0beba1512f5a6c2d93d846bc4e053e37c52407c369b3cde101f7bc6ff772c582",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\mock-metrics.txt",
+      "bytes": 1569,
+      "sha256": "38fcccf0c8e3cd2c8f4a7ef717f07aca5f8a30d85080eab5c1e6afb65bf19dbd",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\mock-slow-metrics.txt",
+      "bytes": 1541,
+      "sha256": "0af0ca904e8adf2411477ba5d5521216ce7f258c71e0205b2a9e97c1c243656d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\mock-slow-status.txt",
+      "bytes": 711,
+      "sha256": "a62b3e533ab8323b439cba1237029dda43e0210e542496960798bceb3d3422b9",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\mock-status.txt",
+      "bytes": 709,
+      "sha256": "8f53dc063a7f265cd1f5e9ccb962fe52773ec2c63b7fd576ff0ae753eac0b877",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\qdrant-metrics.txt",
+      "bytes": 6556,
+      "sha256": "46f31f6e1b6ddb524ebba9133ada3345de27993c015b945c5967081c108d04f0",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-snapshots\\before\\snapshot.json",
+      "bytes": 1648,
+      "sha256": "69ec12bfa60b012e79ba50c30c97f3c72aad1acf49fb0f2b687cee9a13d2350a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\native-start-headroom.json",
+      "bytes": 880,
+      "sha256": "36b7956acde6cccdfb551754a957045e2c7ce987a81ff2aa4f8ae3781ec0d40a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\parser-pair-config-binding-verification.json",
+      "bytes": 416,
+      "sha256": "e2c62777dde6c56acaa80a408b42bc8dedb044189d09ecad7ebc50467dc0809c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\resolved-config-audit.json",
+      "bytes": 220,
+      "sha256": "6a9a3c1a10d30f65d7172f0cd8dd20d66e4a9eedccb9a369b0bbcf6c02c4c653",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\resources.jsonl.gz",
+      "bytes": 94168,
+      "sha256": "1d8deac88d1b9979280f524459c2e3c1f40cc5651f5c354592f3ac503ea195ac",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_26644_5f001347_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_28064_e26f2433_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_30492_f91690da_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_32792_70108afd_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_33096_ee0e3397_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_45648_4076c505_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_51848_fbddacc8_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_53076_06f59f91_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_59340_dc7385ac_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_63836_6c0de91b_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\temp\\aiperf_child_68092_5f38fc0c_stderr.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\batches\\c032-gateway\\window.json",
+      "bytes": 2270,
+      "sha256": "1330afe59c8484ebd87c2b7a858363d9a1377a3f445c9bd75cd296efc08b5f53",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\aggregate-live-inventory-history-v2.jsonl.gz",
+      "bytes": 6062,
+      "sha256": "d841c83f00eeef3b03c2002ee86e5bbbef5b7f0bf47356bfb8e7b53d60a165f6",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\asset-verification.json",
+      "bytes": 3234,
+      "sha256": "7843c848f21f3c5a8087de9e7b5da366e71b55c701e622343225d848bde39fe0",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000001.body",
+      "bytes": 75,
+      "sha256": "baa09177700f64520a799fd2628bb3663c1486b25e17e4a507f2e6c81bef957c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000001.json",
+      "bytes": 798,
+      "sha256": "0c84a7b0c770a7f37497b8986eb5cdc8e0f7257ff7a2f0dee42979cb19199033",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000002.body",
+      "bytes": 75,
+      "sha256": "baa09177700f64520a799fd2628bb3663c1486b25e17e4a507f2e6c81bef957c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000002.json",
+      "bytes": 798,
+      "sha256": "9e8220057d51b81b617a14cb9bd85ce535b3a4568e56993874e27362e47c4295",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000003.body",
+      "bytes": 75,
+      "sha256": "baa09177700f64520a799fd2628bb3663c1486b25e17e4a507f2e6c81bef957c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000003.json",
+      "bytes": 798,
+      "sha256": "aaa8bbcffcc25f2ea20a09ab7da9db7fab73025ee29382a057417ba5c084b4dc",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000004.body",
+      "bytes": 75,
+      "sha256": "baa09177700f64520a799fd2628bb3663c1486b25e17e4a507f2e6c81bef957c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\aux-http-errors\\000004.json",
+      "bytes": 798,
+      "sha256": "66e1af956414e638c9d583b53be3effb8dc69b3cc37812c7bc1619cb2b4078d3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\.qdrant-initialized",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\embedding-probe.json",
+      "bytes": 168,
+      "sha256": "73424e68fdc23cd5047de1e07a7010806c2571ff6d50d09f4e95d5e4faa64616",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\embedding.stderr.log.gz",
+      "bytes": 121607,
+      "sha256": "1fbcdab16cd3e8ea06e7bb0966ccb31e99e200580df89ac43318f46315ba32e1",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\embedding.stdout.log.gz",
+      "bytes": 20,
+      "sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\aliases\\data.json.gz",
+      "bytes": 32,
+      "sha256": "e9f2141b2a95dbfe7463bac522584456284e6d23d92ea40d57c55e887bfa365d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\newest_clocks.json.gz",
+      "bytes": 126,
+      "sha256": "bfd8f5dee13edbe6a91b79d89ad2d09993d2890356b9dd896011673bcc384ed9",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\replica_state.json.gz",
+      "bytes": 108,
+      "sha256": "6abce8ef3a92538bf50bfa65940f8a9d5052fb34400db037412f1fe3911b0cd8",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\mutable_id_tracker.mappings.gz",
+      "bytes": 22745,
+      "sha256": "9de7a59952d9ac1bb6946e352c541ad7c97c41cdf9e9601ee9f108a4899712dd",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\mutable_id_tracker.versions.gz",
+      "bytes": 1935,
+      "sha256": "d48779903ff66440b6b68ab96f55753870d97cb2301198900b3d5b93017b72ad",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001361.sst.gz",
+      "bytes": 2415,
+      "sha256": "43f675d1c238e4ab382348171818970b4315e1bcd5205688177dd7304824a765",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001364.sst.gz",
+      "bytes": 2357,
+      "sha256": "d98c875b4157d14bdcc0f6d70a7ed350cd09078452f669b2199a72f46741982d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001367.sst.gz",
+      "bytes": 2471,
+      "sha256": "6780144188f7f10d76f419fb98309024368464d00aa62946886c28c89d7b9933",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001370.sst.gz",
+      "bytes": 2455,
+      "sha256": "de91a6c3841f2299393a84c7b21fad65676a83dc4ed6d68121d98c96eae0f71e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001373.sst.gz",
+      "bytes": 2514,
+      "sha256": "6176adca867126b6eaff32627fd5e294a24956bbe1c6e2a5b2b96430615e91ca",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001376.sst.gz",
+      "bytes": 2403,
+      "sha256": "9de13911266ef911b360d211f8615abbdb09029ea6c3b96b44181a9b6aaf6003",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001379.sst.gz",
+      "bytes": 2401,
+      "sha256": "3421e4b0c609bb4fc415dcee8c31a9a2c4c8019ad4b70947b562b3a12a0df21a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001382.sst.gz",
+      "bytes": 2412,
+      "sha256": "b677a47da97ef7c0b3f5368daabc03d60a59a2f14b9eb830816f6218e20a2173",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001383.log.gz",
+      "bytes": 31,
+      "sha256": "6ee0a3f1946033414967991b2293ee56f15a5bc6361a3497b9941d43c9a0fec0",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001384.sst.gz",
+      "bytes": 1008,
+      "sha256": "fb290eae5c98dea80f2efb856ae90d1a4b4c9bc887aab7f10c0bc01af13458ec",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001385.sst.gz",
+      "bytes": 988,
+      "sha256": "a741cf787f9a2bf4b825b97520cfb7587924184913b11e64e3c6e881cda6f494",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001386.sst.gz",
+      "bytes": 993,
+      "sha256": "dce13bc43df973eddffbe3535b4222753c465085b523093437d6e877a282a52f",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001387.sst.gz",
+      "bytes": 969,
+      "sha256": "5002e223ad9edd25852eb61a91b30b1a35b3800cce8c7aee82b77d5c38b6e40c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001388.sst.gz",
+      "bytes": 968,
+      "sha256": "d0927154e1110a42482b7638620b91d89caee170d4e43c59e323e6dc476a7546",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001389.sst.gz",
+      "bytes": 952,
+      "sha256": "8368706053dfe4e667e23ce324f7cd57bdd4afb1834d88b9a004aab8c881c3ef",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001390.sst.gz",
+      "bytes": 948,
+      "sha256": "967594819d4a47d4438b2191c71846bbd2161644371c3d609adc38711025a666",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\001391.sst.gz",
+      "bytes": 944,
+      "sha256": "228c60bf095b7c31dddae5145834cf34bd01ba64eeebfd52cdbc9087f88bd114",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\59vkamoshcresedt9uni10p5-extra_sc-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\59vkamoshcresedt9uni10p5-extra_sc-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\59vkamoshcresedt9uni10p5-extra_sc-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\59vkamoshcresedt9uni10p5-extra_sc-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\79mm505etlvu4qrfepapdhls-tenant_s-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\79mm505etlvu4qrfepapdhls-tenant_s-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\79mm505etlvu4qrfepapdhls-tenant_s-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\79mm505etlvu4qrfepapdhls-tenant_s-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\config.json.gz",
+      "bytes": 245,
+      "sha256": "f0e90782863bf1660621c13d7fa75573359e4e78047bee2cafb6531c99617e31",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\CURRENT.gz",
+      "bytes": 41,
+      "sha256": "ef925039073c2b7427dbd228fe5a8e9b4d84a8dd4d6782fc8efafb3a60be36f8",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\IDENTITY.gz",
+      "bytes": 65,
+      "sha256": "1760acc22ff16733b813f88ed5c8d6733c24673d8c72471fcc69df914d371e6b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\jgs13i30dg16e426l057uotp-constrai-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\jgs13i30dg16e426l057uotp-constrai-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\jgs13i30dg16e426l057uotp-constrai-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\jgs13i30dg16e426l057uotp-constrai-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\LOCK.gz",
+      "bytes": 25,
+      "sha256": "8e8852005d20012a8a92dfc2890f6d4b013d5e83608b959f9eb7827b52ac6be0",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\LOG.gz",
+      "bytes": 10065,
+      "sha256": "3d13de0dbc86f900504c03e9f92387388b38aac4e3b6ab19d8f22b2a88b446dc",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\MANIFEST-000005.gz",
+      "bytes": 55922,
+      "sha256": "ad4d61c305bc2b3a1c6f14f81a9f97ea18245d04c530256e5448dc20b12bdd6c",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nl1ritq6fs2t1noa0rnk6upk-entry_ki-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nl1ritq6fs2t1noa0rnk6upk-entry_ki-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nl1ritq6fs2t1noa0rnk6upk-entry_ki-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nl1ritq6fs2t1noa0rnk6upk-entry_ki-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nm4pdg8p17j7vbd771r0nkqc-revision-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nm4pdg8p17j7vbd771r0nkqc-revision-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nm4pdg8p17j7vbd771r0nkqc-revision-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nm4pdg8p17j7vbd771r0nkqc-revision-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nuf1sca3dvi8ddmu9283neng-model_sc-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nuf1sca3dvi8ddmu9283neng-model_sc-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nuf1sca3dvi8ddmu9283neng-model_sc-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\nuf1sca3dvi8ddmu9283neng-model_sc-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\o70nqjo16v6hvktd55lg650j-prompt_s-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\o70nqjo16v6hvktd55lg650j-prompt_s-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\o70nqjo16v6hvktd55lg650j-prompt_s-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\o70nqjo16v6hvktd55lg650j-prompt_s-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\OPTIONS-000021.gz",
+      "bytes": 3190,
+      "sha256": "08eb94a150c4b367c9be9f3d6263642a3d49f44d1640dc80c812ac7e9bb510ed",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\OPTIONS-000023.gz",
+      "bytes": 3243,
+      "sha256": "85a1c795c45181f15069cb3b86d2d2fd5c32dcbcbe49b111e1f33a3dd9d2d1c7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\pglnm07trm72bkt6afi3vpvv-knowledg-null\\has_values\\flags_a.dat.gz",
+      "bytes": 1066,
+      "sha256": "094e7a361b90807d105d498b39b6b29127014d323d2f0d71252d32c9097ea47d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\pglnm07trm72bkt6afi3vpvv-knowledg-null\\has_values\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\pglnm07trm72bkt6afi3vpvv-knowledg-null\\is_null\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_index\\pglnm07trm72bkt6afi3vpvv-knowledg-null\\is_null\\status.dat.gz",
+      "bytes": 34,
+      "sha256": "049fea19463bb55b6fe19711177fa1aaf58978953eae343aa8c9ad48f4c45b05",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_storage\\bitmask.dat.gz",
+      "bytes": 88,
+      "sha256": "66b77638832d31984e26aabb82d17de545f26e08b6c0903ec48a372bc146aabc",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_storage\\config.json.gz",
+      "bytes": 107,
+      "sha256": "79a78c72a7b6b5124894ec0d795fbafd6f1f04b0d702e7c6471ffab50e234c14",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_storage\\gaps.dat.gz",
+      "bytes": 43,
+      "sha256": "64f644cb9a5b0d2432aa48ce16fd102305801e65c47029e56edb4bc2220b792e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_storage\\page_0.dat.gz",
+      "bytes": 167864,
+      "sha256": "e1335dee7d833f25117a88f40f538c16435bf19239387c728a4d14401a99161b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\payload_storage\\tracker.dat.gz",
+      "bytes": 6179,
+      "sha256": "7621f6038d8ff1ccc8b94017b028ebb76b74380cbf16f25dc828462285cc21b5",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\segment.json.gz",
+      "bytes": 191,
+      "sha256": "d03b0ce734f75ceccbeb186d9126596bfb2f60c1b6b8cd4c89a23fc67f866f7d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\vector_storage\\deleted\\flags_a.dat.gz",
+      "bytes": 1063,
+      "sha256": "a3ba21e669556705b1bcc71f983a20ae24ac9a5cd5eadea1a4dd4b7878036914",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\vector_storage\\deleted\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "44ef3ceabb1a3f3d3a030abf64be3642e3fd143a889b512164a56ab643b420f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\vector_storage\\vectors\\chunk_0.mmap.gz",
+      "bytes": 2344529,
+      "sha256": "9c7e69ea59a7b4340e181f26c4aa8cacb2a60da611d707cc28cdf8457b015c49",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\vector_storage\\vectors\\config.json.gz",
+      "bytes": 114,
+      "sha256": "1f942f500b7bbe0674e4324a49e5b7d56602ab730bb9f0f0d9fac1f2970522d2",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\vector_storage\\vectors\\status.dat.gz",
+      "bytes": 35,
+      "sha256": "2321baf7dcfcaec42386e5f295422121550b6dcc469ad172f50784022c43d850",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\segments\\67bb56a8-d7ba-42c3-9db2-e3892ad1d80b\\version.info.gz",
+      "bytes": 38,
+      "sha256": "d663fe3c3a066754ec3c840cf21daa2915fb6d24b7eefc5278082585b5ac5282",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\shard_config.json.gz",
+      "bytes": 59,
+      "sha256": "61c8f4e972c59163f75c9d452b0b445f9e2f28e0a5f1a0e437586b5660248a85",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\wal\\.wal.gz",
+      "bytes": 25,
+      "sha256": "a5fc91ae1b73b9ab2de909ad4a022af41c8ad0fff6bfaf3e031a3acee5dee16b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\wal\\closed-984.gz",
+      "bytes": 573221,
+      "sha256": "6bafafc9a1ac42670665e2fac828fa225339626802a450bda48bb719b5e21a1b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\wal\\first-index.gz",
+      "bytes": 50,
+      "sha256": "6741af8a9465694890f05d6bd7e7529aa4a5fb51c38be6d05349846883858ae7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\wal\\open-6.gz",
+      "bytes": 50620,
+      "sha256": "bc5c240ea6abf624325316b8a7a60022a676491905dea3142dda44c8f280f64d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\0\\wal\\open-7.gz",
+      "bytes": 1070,
+      "sha256": "7d296ef848ead5673b416ec4db4993592060983950c54effe9742588eadb7688",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\config.json.gz",
+      "bytes": 347,
+      "sha256": "cdac954275a4abb6d869d4a31ad3663ceb28e47632aaed78fd2492b05c1378f1",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\payload_index.json.gz",
+      "bytes": 131,
+      "sha256": "d04e0668895dee248a5765fe24776d8cde325b4768b7e3db180f9ae348e2036e",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\shard_key_mapping.json.gz",
+      "bytes": 45,
+      "sha256": "b284b27593706c04beaf27367e6cbf7f1b2ae919855785d6bda1ea46a075dbce",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\collections\\jm_c032_gateway_baf67a7e3c48\\version.info.gz",
+      "bytes": 38,
+      "sha256": "b28d07d79f333dc7ec86f6ae899825f541769fc042828fa29f9c9e1e6cca77f4",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant-storage\\raft_state.json.gz",
+      "bytes": 235,
+      "sha256": "131d356932436fdcc76dd110a687505625e8f65f0f9cb967fbcffa4a1b43b022",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant.stderr.log.gz",
+      "bytes": 20,
+      "sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant.stdout.log.gz",
+      "bytes": 478,
+      "sha256": "3fc0b48b99838a66570a8753d96207270a9fe9bc0fea8c9967aa964f37311596",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\qdrant.yaml",
+      "bytes": 595,
+      "sha256": "da67a5f821d5b15ae1cad252d58dc28cb375d858ff031a3986b18f68f28b17ce",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\ready.json",
+      "bytes": 245,
+      "sha256": "c2d5743818a6e877cec8637940e3b7c33d9f4ca21b6c820901315f74005410ac",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\reranker.stderr.log.gz",
+      "bytes": 536557,
+      "sha256": "009abd22d10733636bb747df223951fc80150afa0784083dfffc482d125f5696",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\dependencies\\reranker.stdout.log.gz",
+      "bytes": 20,
+      "sha256": "ac73670af3abed54ac6fb4695131f4099be9fbe39d6076c5d0264a6bbdae9d83",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\lifecycle.jsonl",
+      "bytes": 12070,
+      "sha256": "f595861eaff45acf2f0aca7e9f43291d1d988fceacf2abfdbeb5d404a02400a4",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\role-close-attempt-01.json",
+      "bytes": 1012,
+      "sha256": "3e1a07f1b6141b0be011e9197a2eb4e081dd7e08d3390fcc764701663ebc188a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\role-closed.json",
+      "bytes": 738,
+      "sha256": "16acf6d4dbf5b0a29abb23910d4f075c4f07ad29a6e9ab07a0e7e5a4f9ec2363",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\source-trace.jsonl",
+      "bytes": 890,
+      "sha256": "fbf15681c383b570bc90cce55a67d09cd624265112d55ee7be4ed1e311c70df5",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\c032\\nt\\user-steering.json",
+      "bytes": 1317,
+      "sha256": "b33a474f6b0076b45f4fd270c03ca22cc0618900b5005d19b7db5eb33feadf4b",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\checkpoint-c032.json",
+      "bytes": 110,
+      "sha256": "80b7c0fa4f6f1c9afc026b3741b0f94da9b8e7fd44f35bb9387d766f50b21a91",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\closed-archive-receipt.json",
+      "bytes": 83488,
+      "sha256": "2a29bbba332f61c5d5bd4c06d54866c4f4b8948031e91aa4ac8e421bbf8e23ac",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\dispatch.json",
+      "bytes": 188,
+      "sha256": "32a8f6fc1332c349faf24c78a327bdbdf3852a11cb1dc27b6f360526d9614148",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\effective-supervisor.json",
+      "bytes": 8734,
+      "sha256": "9b01f5ed734a44ae4c2c3f521af3836fe1716de22f2fbf07b2a7c1afa0b874d3",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\lifecycle-receipt.json",
+      "bytes": 326,
+      "sha256": "d8a4a6017d109c926d57bb170b9fcbb1a29a0ef397f005f647d9c4d5a2672f2d",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\native-basic-verification.json",
+      "bytes": 1951,
+      "sha256": "5dd3310b59526317603e5a9241b0f364af570143378e1a2abbcc84bd8c2a9a3f",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\observer-layout-verification.json",
+      "bytes": 7909,
+      "sha256": "99845c42f6ffca4f5d5b07b45cf0b6f70ab56691248c43dabda4ac0ebfe0e945",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\observer-sidecar-verification.json",
+      "bytes": 4847,
+      "sha256": "4a1672f21f590666550f00eac6e1f584b0d4b202c35f002561a6e97dec657324",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\protocol.json",
+      "bytes": 11323,
+      "sha256": "dd5c550ec2f6841365e61e37476f7546a21126c8b562b1a5794bc69aa9f0a410",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\restore-map.json",
+      "bytes": 63661,
+      "sha256": "6dd3834b4502beb0657ae95906bc8712519f2198ae4a19180d9aba6f3804d589",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\result.json",
+      "bytes": 182,
+      "sha256": "22db7dbbc8fe98205ec07a8d363a17cbaeffc920599216dad65d4f29ca3ba6f7",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\stable-headroom.json",
+      "bytes": 773,
+      "sha256": "78afcd2001a34192135ec62ce0c0a348908f38ec6a225b42a9a2916cd915b35a",
+      "kind": "new_campaign"
+    },
+    {
+      "path": "<experiment-root>\\l32fx\\a02\\tool-evidence-restore-map.json",
+      "bytes": 3985,
+      "sha256": "95b8c00bb74b05f2744c65b150481124c4625c66e7223dd5636096fd0a49b98b",
+      "kind": "new_campaign"
+    }
+  ],
+  "references": [
+    {
+      "path": "<external-asset>/mock-backend.exe",
+      "bytes": 6953472,
+      "sha256": "9ae942ffad5c35d32fde7824b6c379d620fa81cbf55a8da7135c5845134ce1b7",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<external-asset>/python.exe",
+      "bytes": 45568,
+      "sha256": "a1c74ce956ecc412b5a33a94bcca3fb295d0b7526718ed15348830aa4938174c",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\c32-long-20261106\\data-plan\\data\\labels.jsonl",
+      "bytes": 27831093,
+      "sha256": "f2354797140e0338c021773a0aaaf5d51d86ee1332caa0da32a24f0e7bce876d",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\c32-long-20261106\\data-plan\\data\\requests.jsonl",
+      "bytes": 12877654,
+      "sha256": "51ad3cbd43a694b5a9b3590d947a1e174a6b50d371d4ef8dd915a71eadbff4ef",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\c32-long-20261106\\data-plan\\data\\workload-audit.json",
+      "bytes": 2056,
+      "sha256": "e52891544bcd13b4a8b705966175a7594bca21ba7904814884413577424a0f21",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\c32-long-20261106\\data-plan\\native-loader-verification.json",
+      "bytes": 784,
+      "sha256": "96a24c060ddd4d5572155843213b64fa673fb5cd6a702bcedf096354e5b12b40",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\c32-long-20261106\\runner-src\\plan.json",
+      "bytes": 4441,
+      "sha256": "0de06f31bc838c914baff5e09057879b9af309813178d42521ff32bff3b65954",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\dg22-parser-pair-20261105\\prepare\\builds\\gateway-P.exe",
+      "bytes": 31807488,
+      "sha256": "2721b8a0a4cd51402139a3f15e0ee435af7f9513516ce1689dece36abadebe9d",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\dg22-parser-pair-20261105\\runner-v3\\inventory-roots.json",
+      "bytes": 1341,
+      "sha256": "3629e5fcc68d765cccd8b0e0da7a0c38ab8b17e4f2b776aa71fa89198c048799",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\dg22-parser-pair-20261105\\runner-v3\\plan.json",
+      "bytes": 73792,
+      "sha256": "bf36bf84eaea3dee5320dc1263a5ec8ccee3e67c44ee527cec1e078cb9cf3072",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\dg22-parser-pair-20261105\\runner-v3\\run.py",
+      "bytes": 5040,
+      "sha256": "f2410643eca379c831797e063fe33cc376d7ac2074807419ccd767534a18538a",
+      "kind": "specific_bound_dependency_or_input_reference"
+    },
+    {
+      "path": "<experiment-root>\\load-ledger.jsonl",
+      "bytes": 104935,
+      "sha256": "56cc1af252246b7a407ace53276abd7b74a3123a08a802bf49c63a9b2dae17e0",
+      "kind": "specific_bound_dependency_or_input_reference"
+    }
+  ],
+  "index_self_excluded": true,
+  "pycache_excluded": true,
+  "publication_only_receipt_exclusions": [
+    "delivery/package-receipt.json",
+    "delivery/git-push-receipt.json",
+    "delivery/final-package-verification.json",
+    "package-receipt.json",
+    "git-push-receipt.json",
+    "final-package-verification.json"
+  ],
+  "publication_only_receipt_exclusion_reason": "External publication receipts bind this core index SHA after packaging/push; excluding these exact metadata paths avoids a recursive hash cycle. All core code, results, cleanup/budget receipts and closed campaign artifacts remain indexed.",
+  "whole_historical_roots_scanned": false,
+  "old_failed_campaign_reclassified": false,
+  "cross_round_stability": "unverified",
+  "real_model_performance": "unverified"
+}

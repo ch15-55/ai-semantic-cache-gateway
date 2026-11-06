@@ -1,0 +1,71 @@
+{
+  "schema": "C32_fixed_pair_resource_summary_v1",
+  "at_utc": "2026-11-06T02:07:45.380576+00:00",
+  "arms": [
+    {
+      "arm": 1,
+      "role": "D",
+      "samples": 313,
+      "minimum_available_bytes": 18664747008,
+      "minimum_available_GiB": 17.38290023803711,
+      "all_owned_synchronous_rss_peak_bytes": 3206991872,
+      "all_owned_synchronous_rss_peak_MiB": 3058.42578125,
+      "gateway_rss_peak_bytes": 0,
+      "gateway_rss_peak_MiB": 0.0,
+      "host_cpu_peak_pct": 22.8,
+      "host_cpu_mean_pct": 7.051437699680511,
+      "sampled_owned_cpu_peak_pct": 383.53629416632447,
+      "sampled_cpu_seconds_by_role": {
+        "controller_capture": 287.484375,
+        "aiperf_client": 668.03125,
+        "mock": 10.453125,
+        "mock-slow": 12.203125
+      },
+      "evidence_peak_bytes": 38260464,
+      "evidence_peak_MiB": 36.48802185058594,
+      "minimum_free_disk_bytes": 184370069504,
+      "inventory_errors": [],
+      "rss_note": "Unique PID/create_time per synchronous sample; distinct processes can still share physical pages.",
+      "cpu_note": "Role CPU sums max-minus-min sampled process CPU; startup before first and final tail after last sample are excluded."
+    },
+    {
+      "arm": 2,
+      "role": "G",
+      "samples": 291,
+      "minimum_available_bytes": 16610787328,
+      "minimum_available_GiB": 15.470001220703125,
+      "all_owned_synchronous_rss_peak_bytes": 5275901952,
+      "all_owned_synchronous_rss_peak_MiB": 5031.4921875,
+      "gateway_rss_peak_bytes": 425730048,
+      "gateway_rss_peak_MiB": 406.0078125,
+      "host_cpu_peak_pct": 39.1,
+      "host_cpu_mean_pct": 22.367353951890035,
+      "sampled_owned_cpu_peak_pct": 621.8112245016144,
+      "sampled_cpu_seconds_by_role": {
+        "controller_capture": 329.640625,
+        "aiperf_client": 788.65625,
+        "mock-slow": 14.28125,
+        "qdrant": 19.484375,
+        "reranker": 1892.390625,
+        "mock": 25.640625,
+        "gateway": 87.4375,
+        "embedding": 117.0625
+      },
+      "evidence_peak_bytes": 176284968,
+      "evidence_peak_MiB": 168.11844635009766,
+      "minimum_free_disk_bytes": 184210530304,
+      "inventory_errors": [],
+      "rss_note": "Unique PID/create_time per synchronous sample; distinct processes can still share physical pages.",
+      "cpu_note": "Role CPU sums max-minus-min sampled process CPU; startup before first and final tail after last sample are excluded."
+    }
+  ],
+  "charged_before": 58962,
+  "charged_after": 61562,
+  "new_charge": 2600,
+  "protected_seconds": 14640,
+  "c64_reserved_seconds": 1000,
+  "unreserved_seconds": 9198,
+  "MC_intervention": false,
+  "stock_counting_roots_unchanged": true,
+  "original_failure_evidence_preserved": true
+}
