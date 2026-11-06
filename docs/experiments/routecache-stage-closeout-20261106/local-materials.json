@@ -1,0 +1,1396 @@
+{
+  "schema": "routecache_stage_local_materials_locator_v1",
+  "raw_data_uploaded": false,
+  "locator_semantics": "Resolve EVIDENCE_ROOT against the separately retained original experiment root; WORKSPACE_PARENT is its parent. Absolute machine paths are retained only in the local closeout receipt. EXTERNAL_ASSET requires the separately held named asset and matching SHA. LOCAL_ONLY_NOT_UPLOADED describes the original local locator; some summaries may already have byte-identical published views. Public availability is defined by public_repository_evidence, not this local locator list.",
+  "materials": [
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/RESULT.md"
+      },
+      "bytes": 12725,
+      "sha256": "7f02d3c502e16873c089450b4c3702a8cfaf1c7f9ce1e109a9d7980255ef46aa",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/runner-src/plan.json"
+      },
+      "bytes": 9320,
+      "sha256": "4170a4218754f688d120988374dcf856e51cb21e8d3a17f4a99e0042be3621db",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/reporting/source-bindings.json"
+      },
+      "bytes": 1610,
+      "sha256": "6305cddd5e41a78088c095e749e35ede2471bf17b4f7c3a5f2b134db36f08955",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/reporting/results/acceptance-result.json"
+      },
+      "bytes": 1660,
+      "sha256": "3aa15d81a85597a6b6bfc97a1482cb4a7f071fdc736472bb43f3baa2346612e8",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/reporting/results/SUMMARY.json"
+      },
+      "bytes": 80411,
+      "sha256": "a5da9718adc91791149b39602f899b22bbb17010dc8ccde14f2f0992c903e67f",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/reporting/results/arm-01.json"
+      },
+      "bytes": 34628,
+      "sha256": "994e9b415899d5de61fb911cd737f4632d244c9da325c16e05e5cf679d87278a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/reporting/results/arm-02.json"
+      },
+      "bytes": 37324,
+      "sha256": "75cf4f2b4265e305e175d87f0a465d3950aecda8c93b3ce165770fac08791c48",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-toolchain-fixed-20261106/reporting/results/all-native-metrics.json"
+      },
+      "bytes": 46152,
+      "sha256": "f46938e404067cffe48b321927e791d8792bad93714735e4673cc8b6b73758e3",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a01/batches/c032-direct/artifacts/profile_export_aiperf.json"
+      },
+      "bytes": 21300,
+      "sha256": "a5704f88c09bc4d063e371a4e28fce40bb657a62ed03836bdb8823af26acde53",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a01/batches/c032-direct/artifacts/profile_export_raw.jsonl"
+      },
+      "bytes": 5109413,
+      "sha256": "c0e376bf5b2726bd06af2d061f0a46c384953232544867486b08b4d6ef6adfbe",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a01/batches/c032-direct/artifacts/profile_export.jsonl"
+      },
+      "bytes": 7580443,
+      "sha256": "820aa001e912e49ea9a5653d615f5667c67f5688df2bb63f4cdc2d711e664db3",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a01/batches/c032-direct/launch.json"
+      },
+      "bytes": 1600,
+      "sha256": "8dab0e53e7b7f7d5c05116695e28ccecec0893973a16c7fec728e587e2fe0424",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a01/batches/c032-direct/window.json"
+      },
+      "bytes": 2283,
+      "sha256": "7c2376681c8efef17d1c1b1688bcaec2bb421bc2e3b96ca7ad59425e3f4731c9",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/artifacts/profile_export_aiperf.json"
+      },
+      "bytes": 21207,
+      "sha256": "0d4f21cf0053dee1b0340a12d54f35e02310ba2e5fdaea1543ecffd7f688fb0b",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/artifacts/profile_export_raw.jsonl"
+      },
+      "bytes": 8178358,
+      "sha256": "b2b530d61ed74e8f1351dfd5facdffca10dafb3a4e2c5a65abe2c69d80ab2ad7",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/artifacts/profile_export.jsonl"
+      },
+      "bytes": 12846346,
+      "sha256": "bbc9b781682c18f23fc1afa73589c1141a93503a7864c539b3adac82d98f623a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/launch.json"
+      },
+      "bytes": 1556,
+      "sha256": "00c23a4fbac9c2e5bbffdeee733abfb91b73fd53cda5ec229502dcf884473dd3",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/window.json"
+      },
+      "bytes": 2270,
+      "sha256": "1330afe59c8484ebd87c2b7a858363d9a1377a3f445c9bd75cd296efc08b5f53",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/configuration-verification.json"
+      },
+      "bytes": 8289,
+      "sha256": "f96dce114521bc2330ddc844d04d7d85ccb2a955d20b4f646aa1101fb5c0e7d5",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/parser-pair-config-binding-verification.json"
+      },
+      "bytes": 416,
+      "sha256": "e2c62777dde6c56acaa80a408b42bc8dedb044189d09ecad7ebc50467dc0809c",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/native/gateway-config-binding.json"
+      },
+      "bytes": 1747,
+      "sha256": "1b55862288841682736c17dd3a91cef1af565db462787baa1e3a674e0e94892d",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "l32fx/a02/batches/c032-gateway/native/gateway-config-redacted.json"
+      },
+      "bytes": 7336,
+      "sha256": "8e87ee7d556fe34d49355e944c0efa70a148b566442ed79706f45fd5c0ad6811",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "dg22-parser-pair-20261105/prepare/builds/gateway-P.exe"
+      },
+      "bytes": 31807488,
+      "sha256": "2721b8a0a4cd51402139a3f15e0ee435af7f9513516ce1689dece36abadebe9d",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EXTERNAL_ASSET",
+        "name": "mock-backend.exe"
+      },
+      "bytes": 6953472,
+      "sha256": "9ae942ffad5c35d32fde7824b6c379d620fa81cbf55a8da7135c5845134ce1b7",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/RESULT.md"
+      },
+      "bytes": 5686,
+      "sha256": "ffa6297da1b5d7f642461dae73d4ec686b4843e261059617ed91dbfc2bc07654",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/final/FINAL-AUDIT.json"
+      },
+      "bytes": 8798,
+      "sha256": "06ec96166f141542b754f76c41f937ecc5cbcad97b7fc0a1a201c2c9dabf7a3d",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/EXECUTION-FREEZE.json"
+      },
+      "bytes": 12857,
+      "sha256": "6c4424e3e63c7e6856281348a4f03daef37fcfdc8b127203467e1e4b6986721c",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/diagnostic.py"
+      },
+      "bytes": 38032,
+      "sha256": "57e8231b1483f8a75b3af745f077b57f926f4eaf81fa7b5149ec124c4e67d05f",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/final/own-retry-exhaustion.json"
+      },
+      "bytes": 140148,
+      "sha256": "3d5c4fab17a2bf59817fed7f16243a94bbcffe42de920938431c52d3a02f9408",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/qdrant-check/own-inventory.jsonl"
+      },
+      "bytes": 235038,
+      "sha256": "ecd651e193c97f8624624891bd64e1226356f9b18272f16ff4d7769b1ef37b0c",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/qdrant-check/result.json"
+      },
+      "bytes": 4118,
+      "sha256": "f73a4ae3a3735fdb64e863ed10db3b51156a02143cebb29d017fa1b5d3cc801a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/final/budget-final.json"
+      },
+      "bytes": 2927,
+      "sha256": "30de0b129472e6ffa605d66d56202e7ffc84d7dce1d91f0aaaf04a328509e361",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/final/recovery-index.json"
+      },
+      "bytes": 2040,
+      "sha256": "55cdd24c133f1ae8eacdae02bbb4b2e85d01843c4ad4b7b43309d4e8dea00a1e",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/final/metrics.json"
+      },
+      "bytes": 4756,
+      "sha256": "262242502c8733c4022c6f415e1eb1b60bdde3f28c151878927fb6fc25cb3f35",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/completion.json"
+      },
+      "bytes": 16471,
+      "sha256": "165047f81fcb5b8f9a2078abed7ae6c17c81533e8326aa0c5736384481e07402",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/preserved-after.json"
+      },
+      "bytes": 25566,
+      "sha256": "81cc997bd7297be8b577744adcfe27552b9b219e89d76a3442d1bb5a036d7a77",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/RESULT.md"
+      },
+      "bytes": 7384,
+      "sha256": "2bf41c4f82a4a9398d2646f23e2f3f325f16e857dd66b6e5ef8a0cc8b22c8671",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/FINAL-AUDIT.json"
+      },
+      "bytes": 3193,
+      "sha256": "fb15e1824f0eadcac060d03441d05f4fc298f68de77642682317c1c0b791c4f1",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/SOURCE-FREEZE.json"
+      },
+      "bytes": 4149,
+      "sha256": "e6604bd0f84e2df3c011ae5f65edbc4ef545053633d1d50318b230ade48e0311",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/analysis/retry-capacity-audit.json"
+      },
+      "bytes": 10742,
+      "sha256": "66ba6fb08de0b9146aef0e7bd6f58907c2a89f58a9b327452bd079b8a3952ec9",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/diagnostic.py"
+      },
+      "bytes": 42121,
+      "sha256": "0e32eedd10e9bf3d84e4cb0d5ee058627ab3539aa3a2a03df03a4896ad25aa14",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/coverage_watch.py"
+      },
+      "bytes": 10037,
+      "sha256": "850269d04461d94f749f8fa1fedaa1ea2a581ca9a89ea40f6fc3f12107f19c10",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/stop_control.py"
+      },
+      "bytes": 6004,
+      "sha256": "7e60e49c78893ac92b17115352bbcfd33521986d9a56330c98404c5d1181eb8a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/test_stop_control.py"
+      },
+      "bytes": 22601,
+      "sha256": "337332da73ea386d5bb902c699a69c389f32c76b073567c1bc4ebfd0e98353ae",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/run_stop_tests.py"
+      },
+      "bytes": 3214,
+      "sha256": "49ae3a5dd8d7a6039f90be336ce4af649da20d41f27a09a9ade7627cd0556182",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/audit_preservation.py"
+      },
+      "bytes": 2876,
+      "sha256": "d4391fc4282efdb1b7da050dd36f02975d47a5ef02b67c6695e88b1341e03916",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/seal_revision.py"
+      },
+      "bytes": 4025,
+      "sha256": "44bd81717f5c906820cb07bf8315d07c8bd4b16331b1c3c840d3bafedb6dedaa",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/analysis/analyze_failure.py"
+      },
+      "bytes": 11837,
+      "sha256": "86e7290decea9e206e7c494e9f81a65c5e1740bb6cf7a20b031fbfab728a921a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/coverage_watch.py"
+      },
+      "bytes": 9544,
+      "sha256": "90e0fda2473be6e949171f6ce3bd8abdacbd9b0ad6cb68a0b61face6a94fbb3d",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/tests/run01/result.json"
+      },
+      "bytes": 6045,
+      "sha256": "bfefcef2fb1d3dd644b2dbfbeb64d6bed6782e1f517b248334ae2bf474b79d10",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/tests/run02/result.json"
+      },
+      "bytes": 4170,
+      "sha256": "8c8b54aa1d99959c4c42799a907c2dbba766e55562c50b34698ee166307e9901",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stop-control-repair-20261106/tests/run03/result.json"
+      },
+      "bytes": 4397,
+      "sha256": "95d714e37a045f04a64d0785ec5e745477ac060a10ae97cf6d20ec4e48947d48",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "load-ledger.jsonl"
+      },
+      "bytes": 113304,
+      "sha256": "f35d5cee7f360e89887fcd2d9473e3bd2d2c35de448073cf66b36a706da60f83",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/01/restore-map.json"
+      },
+      "bytes": 2327,
+      "sha256": "a5fe92093e29cb7add59e67161a40795adeaabd838980d0242c190cd9c1340dd",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/01-baseline-2595c963ca76-gateway.stdout.log.gz"
+      },
+      "bytes": 7213956,
+      "sha256": "64a1127a3a1c21478c1682445a45143de910e5904f05df9de0b2ebfc0aaba45a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/02/restore-map.json"
+      },
+      "bytes": 2386,
+      "sha256": "78ff3b7885a41764374f91333b8ee3d27949518d0be669f6079b2b3c763d6a52",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/02-baseline-338a53614252-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 19857225,
+      "sha256": "ba66459090e7c8c867b262207b5314a1ac05c2d1ec5ac8ad6ffcfc3ef17f2adc",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/03/restore-map.json"
+      },
+      "bytes": 2334,
+      "sha256": "4a7bebfe3eae2cc62c4f6ab837c46257e5d267bc222f9f42e481427a2b63ef23",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/03-baseline-0b075907762b-gateway.stdout.log.gz"
+      },
+      "bytes": 7207601,
+      "sha256": "ca92247baf802c7b634cc9bd6820fef5d59e8b39e426385f66a5918269a31b81",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/04/restore-map.json"
+      },
+      "bytes": 2376,
+      "sha256": "56c08b51ac763d80afbf87db43c2f4b52b5d9c6d8dbc890895fc1b1af86914fc",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/04-baseline-9bc3cb2bfc0c-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 14530967,
+      "sha256": "a4d8c1b41286e6fceda8f435b9b4f7d12e1c55ab9b24f077765a5a903c69ca82",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/05/restore-map.json"
+      },
+      "bytes": 2215,
+      "sha256": "cdb7f2e5f721e85b9879fa46f0312606bd2b9e44f32bc9399a29d80cecca4736",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/05-openloop-5eefdb86368c-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 16512167,
+      "sha256": "32315b87b5e66bff88228e848f49548813893323bf4458920c7931e4573fa677",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/06/restore-map.json"
+      },
+      "bytes": 2365,
+      "sha256": "2d938d8a1cdb6198b4dca8a819a03ecadd39e07659064948a99e9087dd256595",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/06-baseline-d135023fb3e2-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 17965883,
+      "sha256": "eeda960ae36e21da4cc784ab7cea06bb7c585043ebf773b49dc6cb52de6601f9",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/07/restore-map.json"
+      },
+      "bytes": 2226,
+      "sha256": "79cb2257ecc4ec706d0fe959f842a4958b98642a9d3cf070a3e1101442bf5942",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/07-openloop-d8ca3df2a5ad-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 13240877,
+      "sha256": "45ea30125de69bef90894f45366e9dd0a2f858304e96dceef8b20010d7913fdf",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/08/restore-map.json"
+      },
+      "bytes": 2365,
+      "sha256": "736fc21a39ecb23cd431fb9c8f7ceaa44370330d5857cdf8d8cc9cce3e11b450",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/08-baseline-0b71d03612bb-profile_export.jsonl.gz"
+      },
+      "bytes": 21403175,
+      "sha256": "73db2c63fd78fe8b0d8d4bf13129b81d1a09c7cef2241fcfcac8aff673b75702",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/09/restore-map.json"
+      },
+      "bytes": 2215,
+      "sha256": "b9a173974d077f89a7b9f68ecaf4a1a92f72693af7d330d80bdbe2eaa8209032",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/09-openloop-5f8406bb1c6f-profile_export.jsonl.gz"
+      },
+      "bytes": 25819248,
+      "sha256": "a68ed5a7e7970ed6e8e4ea0b8cf524a606205c927e66ff652d46cfa90e392ddd",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/10/restore-map.json"
+      },
+      "bytes": 2377,
+      "sha256": "59b1a1e9a6b296b8b257b6bc13e9d38349e18877a2545d0f6c9f056e4f6708e5",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/10-baseline-9430c1450001-profile_export.jsonl.gz"
+      },
+      "bytes": 27618706,
+      "sha256": "d44c4c4a0d0bdc493c81436ed811f46c35eb2e6692ed76ec14e20d2ce4fff467",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/11/restore-map.json"
+      },
+      "bytes": 2356,
+      "sha256": "3a0a94d7083e861d21f2314bd5cb24e3d1efe1166b04f4ff094a091aae714d87",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/11-baseline-f3dc51c8ddd9-profile_export.jsonl.gz"
+      },
+      "bytes": 27556778,
+      "sha256": "23ab17dd1c3a59bfd04576326f7b305c6a5776e5cb57ab3c37d7ed40c37d4a42",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/12/restore-map.json"
+      },
+      "bytes": 2344,
+      "sha256": "c56971692d98aa9983627f7e94381b42d27c094825ee80d9dcc4418a41f66315",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/12-baseline-f02e4f72b47b-profile_export.jsonl.gz"
+      },
+      "bytes": 19286463,
+      "sha256": "95da0ff2af1963bb1b80e22bafec54cbe8d48adb5fb7d03e64c79cec608b3996",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/13/restore-map.json"
+      },
+      "bytes": 2195,
+      "sha256": "30e68c87bdce3ac849f632eb09d1ab7cc105965137ab7e3474c9d7e638c50b30",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/13-openloop-e504b464ef89-gateway.stdout.log.gz"
+      },
+      "bytes": 5740106,
+      "sha256": "33943040c1849b82898d3764bb669ec8df1cb5218b977a9346605f29a0b8973a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/14/restore-map.json"
+      },
+      "bytes": 2357,
+      "sha256": "26a1f402a3164d7ac77f75095e0d3dd5dc4243906262d953a98ccb4e813e47c9",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/14-baseline-c8b2ae8d435c-gateway.stdout.log.gz"
+      },
+      "bytes": 4750714,
+      "sha256": "ddebcf955269c5ff9bae9103fd0bbce6595b644c8311a61e33c9978d49ad4c32",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/15/restore-map.json"
+      },
+      "bytes": 2214,
+      "sha256": "5432b1383a4bf1e15d29df51d2a3c6c01b527d641d5bd58d8b099e3f9ee5b319",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/15-openloop-b0e42e056e36-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 9235487,
+      "sha256": "3f56ad9738793919b21b7d777eb48baa58b11926447003ccf5fa251571060fb6",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/16/restore-map.json"
+      },
+      "bytes": 2335,
+      "sha256": "5dea71b2a18d3a0eeddfc2bbecf57dfb67c5129c50309856621784300ce28451",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v1/16-baseline-d62c987bbd4f-gateway.stdout.log.gz"
+      },
+      "bytes": 4397923,
+      "sha256": "05168ff67c5a24f9f6a84f8a9e3659712ed54fe09c8b02ae8dcf90d7ce9bf0a8",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-epochs-resume17-20261106/archive17/state/17/restore-map.json"
+      },
+      "bytes": 943,
+      "sha256": "b649521849be14d2cb2b9ef3031c5689f89c3b8320bcc20acf6ab77ccc79eaf0",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v2/17-baseline-4524353fa589-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 7309708,
+      "sha256": "7b2d383280acac95ad6e8bb90b19fb6ae4d665ee71600c90855a79a453299d2a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/state/18/restore-map.json"
+      },
+      "bytes": 983,
+      "sha256": "9e1012c0b39bdc613edfa0dcff1242c760167a4b917d02b89205d3631d81224d",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v4-route/18-baseline-9eb90ed33064-profile_export.jsonl.gz"
+      },
+      "bytes": 9368434,
+      "sha256": "f7dbfaadf699a6d6144093a5e0baff60c61534a1daf32ce3d3b53cbd5cf23d0e",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/state/19/restore-map.json"
+      },
+      "bytes": 984,
+      "sha256": "28c26383b1f473d216b5963403e14890d2cbe825db6e70c858cf62dc3860a72d",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v4-route/19-baseline-26485b39fc36-profile_export.jsonl.gz"
+      },
+      "bytes": 13811045,
+      "sha256": "2e4cc3df4164ae765e1fb225e8dc4c69f10bb1b188f78f15496b80fdcd41045e",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/state/20/restore-map.json"
+      },
+      "bytes": 991,
+      "sha256": "cd2e0bc692f2c685aa316507950f0c55331aedf08e7303e8979ace7a6b505e4c",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v4-route/20-openloop-50da1ef6f44b-profile_export_raw.jsonl.gz"
+      },
+      "bytes": 6615687,
+      "sha256": "7fa6b16f99cf85be126aaf0557396e0ef5ce3c58a875fe0436c8d74eb5bcce9c",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/state/21/restore-map.json"
+      },
+      "bytes": 983,
+      "sha256": "1762a2bc3a91fbde75ef81c3999984eb6d1c3c1ff69d3be8c40905b10a60bda2",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v4-route/21-openloop-ea4bce27a371-profile_export.jsonl.gz"
+      },
+      "bytes": 12839780,
+      "sha256": "5773bdfdfd5a820a9f931fdae177a99f75cbfef23c8ecc0c70e0c16cdbcde808",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/state/22/restore-map.json"
+      },
+      "bytes": 976,
+      "sha256": "231ce53bce8229db5d69d066db09ac5296aa31747ccf5b030ff2ab118da57129",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v4-route/22-openloop-92d80fff1bea-profile_export.jsonl.gz"
+      },
+      "bytes": 9714692,
+      "sha256": "e651341bec58ae5b35cc5bc6a7854d817901d8367b3c6d0960df0b3b95311695",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-online-execution-v5-20261106/archive6/state/23/restore-map.json"
+      },
+      "bytes": 967,
+      "sha256": "15e96d4dcd03413ec6c47849761049f05bb6e09e340a6aa841721c4bb8362d31",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "evidence-archives/online-epochs-space-v4-route/23-openloop-0e357b8689de-gateway.stdout.log.gz"
+      },
+      "bytes": 4013327,
+      "sha256": "b80218fa0e4e6e5d9fce9b6938102352ee6144bc5e81ee2d507305d1e3e9efb6",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stage-closeout-20261106/performance-audit.json"
+      },
+      "bytes": 70946,
+      "sha256": "1347984adba50540e9ab2cfd25174ae9c1fede571efdd39be9da96fd353ccc5a",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "c32-stage-closeout-20261106/status-audit.json"
+      },
+      "bytes": 50419,
+      "sha256": "ce15bb07db19c6afbdefd396ecd4b7127066cdfa7af418f8333778e09a5372fd",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "dg22-parser-pair-20261105/prepare/build-inputs-v2.json"
+      },
+      "bytes": 1040120,
+      "sha256": "cabc3044269eb639b9fad5de538915284c9dc5810e10a1975ec9a49287147800",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "locator": {
+        "root": "EVIDENCE_ROOT",
+        "relative_path": "dg22-parser-pair-20261105/prepare/build-receipt.json"
+      },
+      "bytes": 80016,
+      "sha256": "4a2635ff4c91971c6362e7602cbcb7d98dd65720fd63d554fb5e4c618c3399d4",
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    }
+  ],
+  "archives": [
+    {
+      "rank": 1,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/01-baseline-2595c963ca76-gateway.stdout.log.gz"
+        },
+        "bytes": 7213956,
+        "sha256": "64a1127a3a1c21478c1682445a45143de910e5904f05df9de0b2ebfc0aaba45a"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/01/restore-map.json"
+        },
+        "bytes": 2327,
+        "sha256": "a5fe92093e29cb7add59e67161a40795adeaabd838980d0242c190cd9c1340dd"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 2,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/02-baseline-338a53614252-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 19857225,
+        "sha256": "ba66459090e7c8c867b262207b5314a1ac05c2d1ec5ac8ad6ffcfc3ef17f2adc"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/02/restore-map.json"
+        },
+        "bytes": 2386,
+        "sha256": "78ff3b7885a41764374f91333b8ee3d27949518d0be669f6079b2b3c763d6a52"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 3,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/03-baseline-0b075907762b-gateway.stdout.log.gz"
+        },
+        "bytes": 7207601,
+        "sha256": "ca92247baf802c7b634cc9bd6820fef5d59e8b39e426385f66a5918269a31b81"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/03/restore-map.json"
+        },
+        "bytes": 2334,
+        "sha256": "4a7bebfe3eae2cc62c4f6ab837c46257e5d267bc222f9f42e481427a2b63ef23"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 4,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/04-baseline-9bc3cb2bfc0c-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 14530967,
+        "sha256": "a4d8c1b41286e6fceda8f435b9b4f7d12e1c55ab9b24f077765a5a903c69ca82"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/04/restore-map.json"
+        },
+        "bytes": 2376,
+        "sha256": "56c08b51ac763d80afbf87db43c2f4b52b5d9c6d8dbc890895fc1b1af86914fc"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 5,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/05-openloop-5eefdb86368c-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 16512167,
+        "sha256": "32315b87b5e66bff88228e848f49548813893323bf4458920c7931e4573fa677"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/05/restore-map.json"
+        },
+        "bytes": 2215,
+        "sha256": "cdb7f2e5f721e85b9879fa46f0312606bd2b9e44f32bc9399a29d80cecca4736"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 6,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/06-baseline-d135023fb3e2-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 17965883,
+        "sha256": "eeda960ae36e21da4cc784ab7cea06bb7c585043ebf773b49dc6cb52de6601f9"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/06/restore-map.json"
+        },
+        "bytes": 2365,
+        "sha256": "2d938d8a1cdb6198b4dca8a819a03ecadd39e07659064948a99e9087dd256595"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 7,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/07-openloop-d8ca3df2a5ad-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 13240877,
+        "sha256": "45ea30125de69bef90894f45366e9dd0a2f858304e96dceef8b20010d7913fdf"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/07/restore-map.json"
+        },
+        "bytes": 2226,
+        "sha256": "79cb2257ecc4ec706d0fe959f842a4958b98642a9d3cf070a3e1101442bf5942"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 8,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/08-baseline-0b71d03612bb-profile_export.jsonl.gz"
+        },
+        "bytes": 21403175,
+        "sha256": "73db2c63fd78fe8b0d8d4bf13129b81d1a09c7cef2241fcfcac8aff673b75702"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/08/restore-map.json"
+        },
+        "bytes": 2365,
+        "sha256": "736fc21a39ecb23cd431fb9c8f7ceaa44370330d5857cdf8d8cc9cce3e11b450"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 9,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/09-openloop-5f8406bb1c6f-profile_export.jsonl.gz"
+        },
+        "bytes": 25819248,
+        "sha256": "a68ed5a7e7970ed6e8e4ea0b8cf524a606205c927e66ff652d46cfa90e392ddd"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/09/restore-map.json"
+        },
+        "bytes": 2215,
+        "sha256": "b9a173974d077f89a7b9f68ecaf4a1a92f72693af7d330d80bdbe2eaa8209032"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 10,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/10-baseline-9430c1450001-profile_export.jsonl.gz"
+        },
+        "bytes": 27618706,
+        "sha256": "d44c4c4a0d0bdc493c81436ed811f46c35eb2e6692ed76ec14e20d2ce4fff467"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/10/restore-map.json"
+        },
+        "bytes": 2377,
+        "sha256": "59b1a1e9a6b296b8b257b6bc13e9d38349e18877a2545d0f6c9f056e4f6708e5"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 11,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/11-baseline-f3dc51c8ddd9-profile_export.jsonl.gz"
+        },
+        "bytes": 27556778,
+        "sha256": "23ab17dd1c3a59bfd04576326f7b305c6a5776e5cb57ab3c37d7ed40c37d4a42"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/11/restore-map.json"
+        },
+        "bytes": 2356,
+        "sha256": "3a0a94d7083e861d21f2314bd5cb24e3d1efe1166b04f4ff094a091aae714d87"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 12,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/12-baseline-f02e4f72b47b-profile_export.jsonl.gz"
+        },
+        "bytes": 19286463,
+        "sha256": "95da0ff2af1963bb1b80e22bafec54cbe8d48adb5fb7d03e64c79cec608b3996"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/12/restore-map.json"
+        },
+        "bytes": 2344,
+        "sha256": "c56971692d98aa9983627f7e94381b42d27c094825ee80d9dcc4418a41f66315"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 13,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/13-openloop-e504b464ef89-gateway.stdout.log.gz"
+        },
+        "bytes": 5740106,
+        "sha256": "33943040c1849b82898d3764bb669ec8df1cb5218b977a9346605f29a0b8973a"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/13/restore-map.json"
+        },
+        "bytes": 2195,
+        "sha256": "30e68c87bdce3ac849f632eb09d1ab7cc105965137ab7e3474c9d7e638c50b30"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 14,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/14-baseline-c8b2ae8d435c-gateway.stdout.log.gz"
+        },
+        "bytes": 4750714,
+        "sha256": "ddebcf955269c5ff9bae9103fd0bbce6595b644c8311a61e33c9978d49ad4c32"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/14/restore-map.json"
+        },
+        "bytes": 2357,
+        "sha256": "26a1f402a3164d7ac77f75095e0d3dd5dc4243906262d953a98ccb4e813e47c9"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 15,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/15-openloop-b0e42e056e36-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 9235487,
+        "sha256": "3f56ad9738793919b21b7d777eb48baa58b11926447003ccf5fa251571060fb6"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/15/restore-map.json"
+        },
+        "bytes": 2214,
+        "sha256": "5432b1383a4bf1e15d29df51d2a3c6c01b527d641d5bd58d8b099e3f9ee5b319"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 16,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v1/16-baseline-d62c987bbd4f-gateway.stdout.log.gz"
+        },
+        "bytes": 4397923,
+        "sha256": "05168ff67c5a24f9f6a84f8a9e3659712ed54fe09c8b02ae8dcf90d7ce9bf0a8"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-execution-20261106/archive-tool/state/16/restore-map.json"
+        },
+        "bytes": 2335,
+        "sha256": "5dea71b2a18d3a0eeddfc2bbecf57dfb67c5129c50309856621784300ce28451"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 17,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v2/17-baseline-4524353fa589-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 7309708,
+        "sha256": "7b2d383280acac95ad6e8bb90b19fb6ae4d665ee71600c90855a79a453299d2a"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-epochs-resume17-20261106/archive17/state/17/restore-map.json"
+        },
+        "bytes": 943,
+        "sha256": "b649521849be14d2cb2b9ef3031c5689f89c3b8320bcc20acf6ab77ccc79eaf0"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 18,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v4-route/18-baseline-9eb90ed33064-profile_export.jsonl.gz"
+        },
+        "bytes": 9368434,
+        "sha256": "f7dbfaadf699a6d6144093a5e0baff60c61534a1daf32ce3d3b53cbd5cf23d0e"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-execution-v5-20261106/archive6/state/18/restore-map.json"
+        },
+        "bytes": 983,
+        "sha256": "9e1012c0b39bdc613edfa0dcff1242c760167a4b917d02b89205d3631d81224d"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 19,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v4-route/19-baseline-26485b39fc36-profile_export.jsonl.gz"
+        },
+        "bytes": 13811045,
+        "sha256": "2e4cc3df4164ae765e1fb225e8dc4c69f10bb1b188f78f15496b80fdcd41045e"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-execution-v5-20261106/archive6/state/19/restore-map.json"
+        },
+        "bytes": 984,
+        "sha256": "28c26383b1f473d216b5963403e14890d2cbe825db6e70c858cf62dc3860a72d"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 20,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v4-route/20-openloop-50da1ef6f44b-profile_export_raw.jsonl.gz"
+        },
+        "bytes": 6615687,
+        "sha256": "7fa6b16f99cf85be126aaf0557396e0ef5ce3c58a875fe0436c8d74eb5bcce9c"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-execution-v5-20261106/archive6/state/20/restore-map.json"
+        },
+        "bytes": 991,
+        "sha256": "cd2e0bc692f2c685aa316507950f0c55331aedf08e7303e8979ace7a6b505e4c"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 21,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v4-route/21-openloop-ea4bce27a371-profile_export.jsonl.gz"
+        },
+        "bytes": 12839780,
+        "sha256": "5773bdfdfd5a820a9f931fdae177a99f75cbfef23c8ecc0c70e0c16cdbcde808"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-execution-v5-20261106/archive6/state/21/restore-map.json"
+        },
+        "bytes": 983,
+        "sha256": "1762a2bc3a91fbde75ef81c3999984eb6d1c3c1ff69d3be8c40905b10a60bda2"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 22,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v4-route/22-openloop-92d80fff1bea-profile_export.jsonl.gz"
+        },
+        "bytes": 9714692,
+        "sha256": "e651341bec58ae5b35cc5bc6a7854d817901d8367b3c6d0960df0b3b95311695"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-execution-v5-20261106/archive6/state/22/restore-map.json"
+        },
+        "bytes": 976,
+        "sha256": "231ce53bce8229db5d69d066db09ac5296aa31747ccf5b030ff2ab118da57129"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    },
+    {
+      "rank": 23,
+      "archive": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "evidence-archives/online-epochs-space-v4-route/23-openloop-0e357b8689de-gateway.stdout.log.gz"
+        },
+        "bytes": 4013327,
+        "sha256": "b80218fa0e4e6e5d9fce9b6938102352ee6144bc5e81ee2d507305d1e3e9efb6"
+      },
+      "restore_map": {
+        "locator": {
+          "root": "EVIDENCE_ROOT",
+          "relative_path": "c32-online-execution-v5-20261106/archive6/state/23/restore-map.json"
+        },
+        "bytes": 967,
+        "sha256": "15e96d4dcd03413ec6c47849761049f05bb6e09e340a6aa841721c4bb8362d31"
+      },
+      "availability": "LOCAL_ONLY_NOT_UPLOADED"
+    }
+  ]
+}

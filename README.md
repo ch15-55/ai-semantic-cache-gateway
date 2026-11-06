@@ -1,6 +1,14 @@
 # AI智能语义缓存网关（RouteCache Gateway）
 
-## 最新验收：C32 双节点长测（2026-11-06）
+## 本阶段交付收尾（2026-11-06）
+
+默认基线继续 **B24**。已验证性能为单次固定 Mock C32 中 **DG22＋P全缓存相对不经过网关的直连D**：TTFT P99降低49.59%、全请求平均TPOT降低38.93%、成功RPS提高69.75%；同时TTFT P50退化30.41%、TPOT P50退化10.33%。这些数值不是相对B24或online_epochs的提升；TPOT单位为ms/Mock工作单位，全请求均值包含HIT回放零值。
+
+**online_epochs保持UNVERIFIED，不合入默认版。** 真实Qdrant专项FAIL，ABBA未运行；停止控制补丁仅独立离线13/13通过，未部署，真实停止时延未验证，下一阶段NO_GO。跨轮稳定性、真实模型、C64及大量节点验证尚未完成。本次为本阶段交付收尾，不代表所有目标完成。
+
+[阶段总结与复现入口](docs/experiments/routecache-stage-closeout-20261106.md) · [阶段证据索引](docs/experiments/routecache-stage-closeout-20261106/evidence-index.json) · [本地原始材料路径与SHA索引](docs/experiments/routecache-stage-closeout-20261106/local-materials.json)。本地原始数据、23份归档及恢复映射未随本次文档提交公开。
+
+## 已验证性能：C32 双节点长测（2026-11-06）
 
 **一次固定 Mock 对照通过完整性验收：TTFT P99 降低 49.59%，全请求平均 TPOT 降低 38.93%，成功 RPS 提高 69.75%。** 本次达到相对直连的 P99 降 40% / 平均 TPOT 降 30% 数值目标。
 
