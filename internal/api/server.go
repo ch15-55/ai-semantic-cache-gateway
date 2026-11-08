@@ -1295,7 +1295,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			work = nil
 		}
 
-		if inst != nil {
+		registerWork := func() {
+			if inst == nil {
+				return
+			}
 			// 登记在途请求，并把凭据记下来：panic 时由最外层的兜底释放，
 			// 正常路径由下面 5 处显式 doneMark() 标记收尾。
 			guard.start(inst)
@@ -1325,8 +1328,19 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// 顺序不可颠倒：必须先 OnRequestStart 再 Commit。
 		// 反过来会留下一个空窗——预留已释放而真实计数还没加上，
 		// 同批次的并发决策看到"这个实例很空"后会一起涌进来。
-		if lease != nil {
-			lease.Commit()
+		if lease != nil && decision != nil && decision.DecodeGuard != nil {
+			if !lease.CommitRegistered(registerWork) {
+				fields["status"] = http.StatusInternalServerError
+				fields["error"] = "调度租约已结算，无法登记请求工作量"
+				s.writeErr(w, requestID, ErrGatewayInternal("调度租约已结算"))
+				s.logAccess(fields, start)
+				return
+			}
+		} else {
+			registerWork()
+			if lease != nil {
+				lease.Commit()
+			}
 		}
 
 		sendCtx := ctx
@@ -2874,6 +2888,7 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 		// usage 分片或末块 `timings.predicted_n`，量级是单请求输出 Token 数，
 		// 远不会溢出 int。
 		s.reportDecodeObservation(inst, decision, ttft, trainingTPOT, decodeExposure.Finish(time.Now()), chunks, fields)
+		s.reportDecodeGuardObservation(decision, firstTokenAt, trainingTPOT, fields)
 	}
 
 	// releaseJoin 确保 leader 在任何异常退出路径上都唤醒等待者。
@@ -4749,6 +4764,9 @@ func (s *Server) logAccess(fields map[string]any, start time.Time) {
 func (s *Server) recordDecisionEvidence(fields map[string]any, dec *routing.Decision, selected string) {
 	if dec == nil || selected == "" || dec.DecidedAt.IsZero() {
 		return
+	}
+	if dec.DecodeGuard != nil {
+		fields["decode_guard_decision"] = dec.DecodeGuard
 	}
 	// Preserve the selected backend's decision-time prediction for completion
 	// calibration. The nested evidence is diagnostic; M11 needs these scalar

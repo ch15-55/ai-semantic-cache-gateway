@@ -32,6 +32,69 @@
 
 ## 对外接口
 
+### S1-DG22 独立解码 guard（2026-11-05）
+
+`Config.DecodeGuard DecodeGuardConfig` 默认为关闭，配置只由M0传入；
+`DefaultDecodeGuardConfig()` 提供已冻结实验默认，Enabled=true而其余为零时
+NewScheduler补齐同一默认。此候选在S1并发尺度基础上，仅在其真实评分/同分/探索
+首选确定后、原原子准入之前，允许一次受误差限制的改选；不是旧S2去掉R的版本。
+
+配置字段：`Enabled`、`FitWindowMS=10000`、`CalibrationEndMS=20000`、
+`OccupancyBandWidth=4`、`MinimumFitSamples=8`、`MinimumCalibrationSamples=8`、
+`MaximumSampleAgeMS=60000`、`PromptBounds=[128,512,2048,8192]`、
+`OutputBounds=[128,256,1024]`、`ErrorQuantile=.95`、`TradeoffMSPerDMS=22.2`、
+`InitializationRequests=4`。只接受weighted_cost；前4次初始化Pick不训练，首个
+后续成功选择的最终SelectedAt作为本进程native时间锚。实验runner必须证明
+4条初始化全部成功排空且没有重试，否则拒绝该臂，不移动锚点美化结果。
+
+`Decision.DecodeGuard *DecodeGuardDecision`：关闭时为nil；打开后记录
+`Sequence`、`Warmup`、`AnchorAt`、`SelectedAt`、`SnapshotStartedAt`、
+`SnapshotCompletedAt`、`PromptTokens`、`ExpectedOutput`、`Phase`、`Original`、
+`Chosen`、`Nodes`、`Redirected`、`Reason`及DGap/DErrorSum/LowerDecodeSaving/
+UpperFirstBodyLoss/AllowedFirstBodyLoss。SelectedAt是原子reserve成功后、Pick返回前
+既有Decision.DecidedAt同一单调时刻；回传后上下文不再改写导出字段。Nodes的
+`InstanceID/RawInflight/Reserved/ProjectedInflight` 来自另一次统一guard快照，
+不是S1旧评分混读分子；`ProjectedInflight=真实在途+未交接预留+本请求`。
+每node另含占用档、fit/cal样本量、TMS/DMS、ErrorTMS/ErrorDMS、最老/最新可见
+样本时刻、Supported/Reason。关闭/缺测不猜零、不跨node/cell借误差。
+
+`Scheduler.ObserveDecodeGuard(DecodeGuardObservation) bool` 为M11完成路径入口。
+入参含 `Decision *DecodeGuardDecision, InstanceID string, ObservedAt time.Time,
+PromptTokens, ExpectedOutput int, TMS,DMS float64, Valid bool, Source,Unit string`。
+TMS由M11使用首个可见正文的time.Time减SelectedAt，单位ms；DMS只搬运
+completed_generation_v2的实测纯解码，严格单位`ms/mock_output_work_unit`。
+ObservedAt=time.Now仅表示此事实已经可见，不能当后端采样时刻。只有完整成功、
+真实回源、无取消/错误/重试的流式请求可令Valid=true；M11排除缓存HIT/MERGED。
+返回true仅表示被纳入fit或cal；false不表示请求失败。每上下文至多上报一次；
+初始化、未知单位、错误/无效/重复、切点后及不支持cell均不训练。
+
+每node×可见长度档×总在途档独立：前10秒已完成观测拟合完整请求T/D算术均值；
+10～20秒选择且20秒前完成的观测，只计算该固定均值的绝对残差最近秩P95。
+20秒后不再训练/校准。这里是条件关联预测，不是逐step负载、因果R或模型token。
+两边同cell各有8条fit及8条cal、所有使用样本不超过60秒时，才检验：
+`lowerSaving=D原-D替代-E_D原-E_D替代>0` 且
+`max(0,T替代-T原+E_T原+E_T替代)<=22.2*lowerSaving`。
+阈值使用十进制有理比较，不加入未注册epsilon；否则保留S1原首选。
+
+`Scheduler.DecodeGuardSnapshot() DecodeGuardSnapshot` 返回WarmupPicks、NativePicks、
+FitObservations、CalibrationObservations、RejectedObservations、AnchorAt及Phase，
+供真实HTTP链路测试及排空审计；不暴露可写内部状态。
+
+`Lease.CommitRegistered(register func()) bool` 是必要的原子登记桥接，只有
+Decision.DecodeGuard非nil的M11路径调用，其他路径保持原OnRequestStart/BeginWork/
+Commit。register仅可执行真实OnRequestStart与BeginWork，不可回调routing。
+它与guard快照→选择→原tryReserve共用同一锁，防止新选点看到真实计数已加而
+预留尚未移交的双计窗口。回调只执行一次；返回false表示租约已结算/取消或入参
+无效、回调未执行，调用方不可再派发。回调panic时锁会释放、租约尚未commit，
+调用方原有defer Cancel仍可释放预留；已产生的业务副作用由原M11收尾处理。
+Commit/Cancel/真实FinishWork仍各自原义，不新增预测完成或TTL提前释放、第二次reserve
+或新增网关等待队列。guard专用锁是必要短临界区，其等待属于网关选点历时，不能
+隐藏为后端等待；各node真实完成可在采样间发生，记录采样区间不冒充全局物理
+同刻的后端快照。容量失败仍按原tryReserve/剩余候选路径复检并记录回退。
+
+变更记录：2026-11-05，新增独立S1-DG22可选guard、完成事实入参/审计快照及
+CommitRegistered桥接；保留S1旧评分、原过滤/容量门、实际完成语义和所有错误值。
+
 ### TTFT / TPOT 双池切分 `routing.pools`（2026-10-29）
 
 `routing.pools` 缺省关闭。关闭时候选集合、评分、准入与引入该段之前**逐位一致**：调度器不读池字段，`Decision.PoolClass` 为空串，也不产生任何池相关剔除原因。
@@ -70,6 +133,8 @@
 `AffinityFromKey` 是可选扩展接口：`AffinityFromKey(model, instanceID, prefixKey string) float64`。支持它的亲和提供方可复用同一决策中由 `PrefixKeyProvider` 生成的前缀键；不支持或键为空时回退既有 `Affinity(body)`。前缀定义仍由M9决定。关闭热点份额控制时只为既有亲和查询复用键，不启用热点控制。
 
 Pick/Explain 按同一次配置与调度预留/派发份额快照评分，准入提交仍检查实时计数。M4 `StatsFromViews` 聚合完整模型快照；PickExcluding 只排除候选，不改变集群统计口径。
+
+`weighted_cost` 的并发因子使用本次完整模型快照的最大有效在途（`Concurrency + 未提交预留`，下限 1）作为所有候选共享的分母；不再以未触发的单实例硬上限稀释当前负载差。分子沿用实时在途加本次预留快照，归一化仍截顶到 1。`ScoreBreakdown.ConcurrencyScale` 与 `DecisionInputs.concurrency_scale` 记录实际分母。硬过滤、原子预留、租约与其他策略原有归一化保持不变；不把该相对负载因子解释为后端利用率或剩余工作预测。
 
 ### TTFT 排队阶段模型（登记需求，2026-10-02）
 
@@ -2135,6 +2200,7 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 
 ## 变更记录
 
+- 2026-11-05：S1 候选仅修改 `weighted_cost` 并发归一化：共享完整模型的最大有效在途快照（包含未提交预留，下限 1），单实例硬上限仍只保护准入；新增 `ConcurrencyScale` 及其决策输入证据。评分权重、后端遥测、延迟回退、探索、租约与其他策略不变；是否保留由独立受控验证决定。
 - 2026-10-13：为加权首字软保护加入可关闭的 TPOT 相对预算和在途上限；未知与陈旧信号不作为慢样本，首字池全部超解码软预算时保留首字保护与原成本优先级。残差完成路径改为增量分位数，稳态零分配。
 - 2026-10-12：将完成请求 TTFT 校准用于显式启用的加权路由成本平局软选择；复用原配置与窗口，不增加硬过滤或容量拒绝。
 - 2026-10-12：增加默认 0 的 `WeightedCostMaxDelta`；只在足够可信的尾差出现时扩大成本平局范围，全部容量与回退仍生效。

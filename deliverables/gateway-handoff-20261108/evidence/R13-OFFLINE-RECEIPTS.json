@@ -1,0 +1,233 @@
+{
+  "at_utc": "2026-11-08T10:27:00.997128+00:00",
+  "authorisation_scope": "OFFLINE_FIX_AND_READONLY_VERIFICATION_ONLY",
+  "ledger": {
+    "bytes": 144277,
+    "sha256": "760975439790cbcecff2f9cb37fa298507cb3b3e071071395e3cf33078541c27"
+  },
+  "new_package_identity": {
+    "approval_text_sha256": "a32103fab38f8a6e4ee7d4eb0b1b9e555a6dedd0bfc8fdd57968c092c5ae5446",
+    "consistency_verdict": "PASS",
+    "entry_sha256": "851c640c6cf479ad5219c1351545435ec8500664c3f13d03f314106139edc564",
+    "grant_template_sha256": "d32db66981e060290d51a8e6791aabc98cbc6c056b8403b1d81a9c1f25eda49c",
+    "index_sha256": "cd5dab203bbda4e098e8dda1f1407877ccd8e4d233d0799e7bc5ac744d6ecc3f",
+    "packet_sha256": "09f20d05fc616cdfba4ece69b071fc9a1b8a2e1a8a6dc7ddacc355a7cd4c9220",
+    "plan_sha256": "c0b51136d82e93159d9560cc580886a02f947a37089bf1d5b064d0dfacd2e2a9",
+    "seal_sha256": "4588ccf10c9b5c2226d9b476e0fefdb9e4d5da5cae75cde877a9bbd524249181",
+    "session_nonce": "b7e4c0a95d31f2687ac40e1b93d5f726",
+    "supervisor_sha256": "e4ff5fd8fab0dcdf2dabb9f5b7bbaefd2bec6a583d00343b716b7d707130ed18"
+  },
+  "not_performed": [
+    "real user approval",
+    "230s transfer",
+    "volume creation",
+    "diag01",
+    "AIPerf",
+    "publish / repo sync"
+  ],
+  "one_approval_request": {
+    "items": [
+      "新增 230 秒：保护 10758→10528、未预留 8540→8770（C64 1030 不转）",
+      "本组工程配额 26→30 GiB（历史 26 GiB 授权保持原语义）"
+    ],
+    "path": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\c32-final-restart-seal-r13\\runs\\APPROVAL-TEXT.md",
+    "reply_required": "批准本项",
+    "sha256": "a32103fab38f8a6e4ee7d4eb0b1b9e555a6dedd0bfc8fdd57968c092c5ae5446",
+    "unique": true
+  },
+  "overall_verdict": "PASS",
+  "receipts": {
+    "1_budget_from_current_ledger": {
+      "checks": {
+        "stale_values_remaining": [],
+        "test_financial_inputs": "5/5 OK",
+        "test_financial_provider": "10/10 OK",
+        "test_host_controller": "18/18 OK",
+        "test_host_financial_handoff": "11/11 OK",
+        "test_resource_policy": "6/6 OK",
+        "test_root_audit": "7/7 OK",
+        "validate_plans_projected_total": 75872
+      },
+      "corrected": [
+        "plans/budget.json (ledger identity + derived values)",
+        "plans/restart-plan.json (base_ledger / balances / final_if_all_consumed)",
+        "runs/CONDITIONAL-BUDGET.json (formulas + if_all_consumed)",
+        "runs/PLAN.json (if_all_consumed / increment / budget_derivation)",
+        "runs/APPROVAL-TEXT.md",
+        "validation scripts: validate_plans.py, prearm_contract.py, final_review.py, financial_provider.py, admit.py",
+        "test fixtures: test_financial_provider.py, test_host_financial_handoff.py, test_host_controller.py, test_resource_policy.py, test_financial_inputs.py, test_root_audit.py"
+      ],
+      "derived": {
+        "C64_before": 1030,
+        "charged_before": 66072,
+        "charged_if_all_activated": 75872,
+        "conservation": "75872+10528=86400",
+        "full_plan_seconds": 9800,
+        "protected_after_transfer": 10528,
+        "protected_before": 10758,
+        "transfer_seconds": 230,
+        "unreserved_before": 8540
+      },
+      "preserved": [
+        "restart_authorization.py historical R10 checks (65842 / 10988 / 635 transfer)",
+        "all historical ledger events and the B24 fallback"
+      ],
+      "source": {
+        "ledger_bytes": 144277,
+        "ledger_sha256": "760975439790cbcecff2f9cb37fa298507cb3b3e071071395e3cf33078541c27"
+      },
+      "verdict": "PASS"
+    },
+    "2_pre_marker_30gib_gate": {
+      "checks": {
+        "entry_level_negative_refused_before_marker": true,
+        "explicit_30gib_accepted": true,
+        "gate_before_marker_in_source": true,
+        "historical_26gib_rejected": true,
+        "missing_quota_field_rejected": true,
+        "no_marker_created": true,
+        "no_real_approval_created": true,
+        "packet_quota_mismatch_rejected": true,
+        "real_ledger_unchanged": true,
+        "template_grant_rejected": true,
+        "transfer_only_rejected": true
+      },
+      "entry_level_negative": {
+        "exit_code": 1,
+        "marker_created": false,
+        "refused_before_marker": true
+      },
+      "gate": "restart_entry.verify_group_capacity_approval before claim_once (marker)",
+      "gate_before_marker_in_source": true,
+      "rejected_cases": {
+        "historical_26gib": "This group did not explicitly approve the 30GiB capacity quota",
+        "missing_quota_field": "This group did not explicitly approve the 30GiB capacity quota",
+        "packet_quota_mismatch": "Packet approval does not name this group 30GiB quota",
+        "template_grant": "A template or simulated grant cannot approve the 30GiB capacity quota",
+        "transfer_only": "The 30GiB capacity quota is proposed, not explicitly approved"
+      },
+      "verdict": "PASS",
+      "zero_side_effects": {
+        "materials": "temporary/simulated only",
+        "no_marker": true,
+        "no_real_approval": true,
+        "real_ledger_unchanged": true
+      }
+    },
+    "3_production_execute_boundary_substitution": {
+      "authority_refusal": {
+        "authority_verified": false,
+        "diag01_start_boundary_reached": false,
+        "failure_stage": "AUTHORITY_VERIFY"
+      },
+      "checks": {
+        "admin_failure_blocks_diag01": true,
+        "authority_refusal_blocks_diag01": true,
+        "authority_verified_real": true,
+        "close_no_charge": true,
+        "close_pid_reused_refused": true,
+        "close_unreadable_refused": true,
+        "diag01_start_boundary_reached": true,
+        "entry_state_PASS_HOST_LIFECYCLE_ONLY": true,
+        "failure_charge_once": true,
+        "failure_session_close_once": true,
+        "failure_stage_close_once": true,
+        "guard_states_all_pass": true,
+        "host_not_started": true,
+        "no_early_fixture_errors": true,
+        "old_generation_refused": true,
+        "production_execute_reached_PASS": true,
+        "real_ledger_unchanged": true,
+        "simulated_approval_not_real": true,
+        "success_exit_zero": true,
+        "terminal_validated_real": true
+      },
+      "failure_settlement": {
+        "admin_boundary_failed": {
+          "charge_once": true,
+          "events": [
+            "PROTECTED_BUDGET_TRANSFER",
+            "GROUP_RESERVED",
+            "LOAD_CHARGED_BEFORE_ACTIVATION",
+            "GROUP_RESERVATION_CLOSED",
+            "FINANCE_SESSION_CLOSED"
+          ],
+          "session_close_once": true,
+          "stage_close_once": true
+        },
+        "authority_refused": {
+          "charge_once": true,
+          "events": [
+            "PROTECTED_BUDGET_TRANSFER",
+            "GROUP_RESERVED",
+            "LOAD_CHARGED_BEFORE_ACTIVATION",
+            "GROUP_RESERVATION_CLOSED",
+            "FINANCE_SESSION_CLOSED"
+          ],
+          "session_close_once": true,
+          "stage_close_once": true
+        }
+      },
+      "preserved": [
+        "provision_supervisor.execute (production body)",
+        "FinancialProvider.ensure_stage / complete_phase / close_session",
+        "runtime_from_financial_origin",
+        "validate_terminal",
+        "PASS_PROVISION_ONLY -> diag01 handoff judgement"
+      ],
+      "substituted": [
+        "administrator elevation (wait_original_runas)",
+        "volume operations (inventory scan + 18-volume manifests / protected anchor path)",
+        "business start (host_handoff)"
+      ],
+      "success": {
+        "diag01_start_boundary_reached": true,
+        "exit_code": 0,
+        "host_not_started": true,
+        "journal": [
+          "EXECUTE_ENTER",
+          "STAGE_CHARGED",
+          "RUNTIME_BOUND",
+          "RUNAS_ARGV",
+          "LOCAL_MANIFEST",
+          "AUTHORITY_MANIFEST",
+          "TERMINAL_VALIDATED",
+          "AUTHORITY_VERIFIED",
+          "PROVISION_PASS"
+        ],
+        "provision_status": "PASS_PROVISION_ONLY"
+      },
+      "verdict": "PASS"
+    },
+    "4_readonly_17root_inventory": {
+      "complete": true,
+      "errors": [],
+      "frozen_growth_bytes": 3990953984,
+      "gap_under_26_bytes": -3763125736,
+      "integrity_passed": true,
+      "measured_headroom_under_30_bytes": 531841560,
+      "missing_roots": [],
+      "mutation": 0,
+      "quota_30_bytes": 32212254720,
+      "required_bytes": 31680413160,
+      "retained_vhds_counted_once": true,
+      "reused_verifications": {
+        "acl_fileid_reparse": "r13-build/authority-verification-regression.json (PASS, not re-run)",
+        "gateway": "r13-build/R13-ACCEPTANCE-EVIDENCE.json (PASS, not re-run)",
+        "mount_state": "r13-build/R12-DISKIMAGE-READONLY-VERIFICATION.json (18/18 Attached, 18/18 GUID)"
+      },
+      "root_rows": 17,
+      "scan_seconds": 31.84399999998277,
+      "scan_seconds_wall": 31.841,
+      "stock_gate_bytes": 27689459176,
+      "unique_roots": 15,
+      "verdict": "PASS"
+    }
+  },
+  "reused_evidence": {
+    "acl_fileid_reparse": "authority-verification-regression.json (PASS)",
+    "gateway": "R13-ACCEPTANCE-EVIDENCE.json (PASS, not re-run)",
+    "mount_state": "R12-DISKIMAGE-READONLY-VERIFICATION.json (18/18, not re-run)"
+  },
+  "schema": "routecache-r13-offline-receipts-v1"
+}

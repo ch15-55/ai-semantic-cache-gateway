@@ -1,0 +1,260 @@
+package cache
+
+import (
+	"regexp"
+	"strings"
+)
+
+// semanticQuestionFact is a requested subject/property relationship, not a bag
+// of topic words. Unsupported or multiple requested facts fail closed.
+type semanticQuestionFact struct {
+	Subject, Property, Layer string
+	Ambiguous                bool
+}
+
+var (
+	semanticFactClauseRE      = regexp.MustCompile(`[，,。；;\n]|以及|并且|同时|另外|此外`)
+	semanticFactCountRE       = regexp.MustCompile(`(?i)多少|几(?:个|条|项|篇|维|个?分量)|how many`)
+	semanticFactVectorRE      = regexp.MustCompile(`(?i)向量|嵌入|\b(?:vector|vectors|embedding|embeddings)\b`)
+	semanticFactCollectionRE  = regexp.MustCompile(`(?i)集合|\b(?:collection|collections)\b`)
+	semanticFactScoringRE     = regexp.MustCompile(`打分|排序|评分`)
+	semanticFactPerCallRE     = regexp.MustCompile(`每次|单次|一次|每轮|单轮|一轮|per call|per request`)
+	semanticFactCacheLayerRE  = regexp.MustCompile(`(?:跨副本|跨实例|进程内|本地内存)(?:的)?(?:那|这)?一?层`)
+	semanticFactConfirmRE     = regexp.MustCompile(`^(?:对吗|是吗|没错吧|对不对|是否正确)[?？!！\s]*$`)
+	semanticFactCourtesyRE    = regexp.MustCompile(`^(?:(?:请|烦请|麻烦|辛苦)(?:你|您)?(?:予以|提供|帮忙)?(?:解释|说明|解答)(?:一下)?|(?:谢谢|感谢|多谢)(?:你|您)?(?:的)?(?:帮助|解释|说明)?)[?？!！\s]*$`)
+	semanticFactRerankerRE    = regexp.MustCompile(`(?i)重排|\b(?:rerank|reranker|reranking)\b`)
+	semanticFactDimensionRE   = regexp.MustCompile(`(?i)维数|维度|多少维|几维|坐标分量|数值分量|多少(?:个)?坐标|几个坐标|\b(?:dimension|dimensions|dimensionality|dims)\b|(?:向量|嵌入)(?:的)?长度.*配置|配置.*(?:向量|嵌入)(?:的)?长度`)
+	semanticFactOtherVectorRE = regexp.MustCompile(`(?i)范数|模长|欧氏|精度|数据类型|\b(?:norm|euclidean|magnitude|dtype|precision)\b`)
+	semanticFactRowRE         = regexp.MustCompile(`(?i)条目|记录|键值对|缓存项|键|\b(?:entry|entries|record|records|key|keys)\b`)
+	semanticFactRowAskRE      = regexp.MustCompile(`(?i)(?:多少|几)(?:个|条|项)?\s*(?:缓存)?(?:条目|记录|键值对|缓存项|键)|(?:条目|记录|键值对|键)(?:数|数量|上限)|how many\s+(?:entries|records|keys)`)
+	semanticFactCandidateRE   = regexp.MustCompile(`(?i)候选|\b(?:candidate|candidates)\b`)
+	semanticFactInputRE       = regexp.MustCompile(`(?i)输入|送入|送给|送往|提交|带上|接收|处理|参加|参与|考虑|传入|传给|发送|携带|\b(?:input|receive|accept)\b`)
+	semanticFactLimitRE       = regexp.MustCompile(`(?i)上限|最多|最大|允许保留|能装|装下|容纳|能保存|能存|能放|可放|容量|\b(?:max|maximum|limit|capacity)\b`)
+	semanticFactLifetimeRE    = regexp.MustCompile(`(?i)有效期|有效时间|有效时长|失效窗口|过期窗口|过期时间|过期时长|存活时长|存活时间|生存时间|生存时长|保留时长|保留时间|留存时长|留存时间|留存周期|保存时长|失效时间|\bttl\b`)
+	semanticFactTimeAskRE     = regexp.MustCompile(`多久|多长时间|多少时间|什么时候|何时|几秒|几分钟|几小时|几天|how long`)
+	semanticFactRetainRE      = regexp.MustCompile(`保留|保存|存活|存放|存在|过期|失效|清掉|清理|清除|删除|淘汰`)
+)
+
+type semanticFactSubjects struct {
+	cache, vector, collection, reranker, scoring bool
+}
+
+func semanticFactSubjectsIn(text string) semanticFactSubjects {
+	return semanticFactSubjects{
+		cache:      semanticGuardCacheObjectRE.MatchString(text) || semanticFactCacheLayerRE.MatchString(text),
+		vector:     semanticFactVectorRE.MatchString(text),
+		collection: semanticFactCollectionRE.MatchString(text),
+		reranker:   semanticFactRerankerRE.MatchString(text),
+		scoring:    semanticFactScoringRE.MatchString(text),
+	}
+}
+
+func (s semanticFactSubjects) any() bool {
+	return s.cache || s.vector || s.collection || s.reranker || s.scoring
+}
+
+func semanticFactRequested(text string) bool {
+	return semanticQuestionForm(text) != semanticFormStatement || strings.ContainsAny(text, "?？") ||
+		semanticFactCountRE.MatchString(text) || strings.Contains(text, "哪种") || strings.Contains(text, "哪一种") ||
+		strings.Contains(text, "how long") || strings.Contains(text, "what is")
+}
+
+// Reuse the existing unit reader/canonical table; a generic how-many cue is
+// never itself a fact or evidence of the requested subject.
+func semanticFactQuestionUnit(text string) string {
+	for _, loc := range semanticFactCountRE.FindAllStringIndex(text, -1) {
+		if unit := unitAfter(text, loc[1]); unit != "" {
+			return unit
+		}
+	}
+	return ""
+}
+
+func semanticQuestionFactFrom(text string) semanticQuestionFact {
+	lower := strings.ToLower(semanticSafetyQuestion(text))
+	if strings.Contains(lower, "分别") {
+		return semanticQuestionFact{Ambiguous: true}
+	}
+	var result semanticQuestionFact
+	uncoveredRequest := false
+	context := ""
+	// Split adjacent questions without losing the punctuation-only request cue.
+	lower = strings.NewReplacer("?", "?。", "？", "？。").Replace(lower)
+	for _, raw := range semanticFactClauseRE.Split(lower, -1) {
+		part := strings.TrimSpace(raw)
+		if semanticFactCourtesyRE.MatchString(part) {
+			continue
+		}
+		if semanticFactConfirmRE.MatchString(part) && context != "" {
+			part = context + part
+		}
+		direct := semanticFactSubjectsIn(part)
+		if !semanticFactRequested(part) {
+			if direct.any() {
+				context = part
+			}
+			continue
+		}
+		subjects := direct
+		if !subjects.any() {
+			subjects = semanticFactSubjectsIn(context)
+		}
+		unit := semanticFactQuestionUnit(part)
+		lifetime := semanticFactLifetimeRE.MatchString(part) ||
+			(semanticFactTimeAskRE.MatchString(part) && semanticFactRetainRE.MatchString(part))
+		dimension := semanticFactDimensionRE.MatchString(part) || unit == semanticUnitTerms["dimension"]
+		count := semanticFactCountRE.MatchString(part) || strings.Contains(part, "数量") ||
+			strings.Contains(part, "条目数") || strings.Contains(part, "记录数") || strings.Contains(part, "上限")
+		limit := semanticFactLimitRE.MatchString(part)
+		var facts []semanticQuestionFact
+		if subjects.vector && semanticFactOtherVectorRE.MatchString(part) {
+			return semanticQuestionFact{Ambiguous: true}
+		}
+		if dimension && subjects.vector && (subjects.reranker || subjects.scoring) {
+			return semanticQuestionFact{Ambiguous: true}
+		}
+		if dimension && subjects.vector {
+			facts = append(facts, semanticQuestionFact{Subject: "embedding_vector", Property: "dimension"})
+		}
+		if lifetime && subjects.cache {
+			facts = append(facts, semanticQuestionFact{Subject: "cache", Property: "lifetime"})
+		}
+		if semanticFactRowAskRE.MatchString(part) {
+			property := "entry_count"
+			if limit {
+				property = "entry_capacity"
+			}
+			if subjects.cache && subjects.collection {
+				return semanticQuestionFact{Ambiguous: true}
+			}
+			if subjects.cache {
+				facts = append(facts, semanticQuestionFact{Subject: "cache", Property: property})
+			} else if subjects.collection {
+				facts = append(facts, semanticQuestionFact{Subject: "vector_collection", Property: property})
+			}
+		}
+		if count && limit && subjects.cache && (unit == "字节" || unit == "kb" || unit == "mb" || unit == "gb" || unit == "tb") {
+			facts = append(facts, semanticQuestionFact{Subject: "cache", Property: "byte_capacity"})
+		}
+		// A scoring alias needs candidate processing and per-call scope; a
+		// lone scoring/ranking word never establishes a reranker subject.
+		candidateInput := semanticFactCandidateRE.MatchString(part) &&
+			(semanticFactInputRE.MatchString(part) ||
+				(subjects.scoring && semanticFactPerCallRE.MatchString(part) && strings.Contains(part, "看到")))
+		rerankerInput := subjects.reranker ||
+			(subjects.scoring && semanticFactPerCallRE.MatchString(part))
+		if count && rerankerInput && candidateInput {
+			property := "input_candidate_count"
+			if limit {
+				property = "input_candidate_limit"
+			}
+			facts = append(facts, semanticQuestionFact{Subject: "reranker", Property: property})
+		}
+		if len(facts) == 0 && count && subjects.collection && subjects.vector && !dimension && !semanticFactRowRE.MatchString(part) {
+			property := "vector_count"
+			if limit {
+				property = "vector_capacity"
+			}
+			facts = append(facts, semanticQuestionFact{Subject: "vector_collection", Property: property})
+		}
+		if len(facts) > 1 {
+			return semanticQuestionFact{Ambiguous: true}
+		}
+		if len(facts) == 0 {
+			// Known numerical/property questions with no reliable relationship
+			// remain ambiguous. Ordinary untyped questions keep unknown facts.
+			if (subjects.any() && (count || lifetime || dimension || semanticFactTimeAskRE.MatchString(part) || strings.Contains(part, "容量"))) || lifetime || dimension || semanticFactRowAskRE.MatchString(part) || (count && semanticFactCandidateRE.MatchString(part)) {
+				return semanticQuestionFact{Ambiguous: true}
+			}
+			// Keep an independent unsupported question even if a different
+			// clause supplies a known fact, regardless of clause order.
+			uncoveredRequest = true
+			continue
+		}
+		fact := facts[0]
+		if fact.Subject == "cache" {
+			layerText := part
+			if !direct.cache {
+				layerText = context
+			}
+			fact.Layer = extractSemanticBaseSlots(layerText)[string(slotCacheLayer)]
+			if strings.ContainsAny(fact.Layer, "|?") {
+				return semanticQuestionFact{Ambiguous: true}
+			}
+		}
+		if result.Subject != "" && result != fact {
+			return semanticQuestionFact{Ambiguous: true}
+		}
+		result = fact
+		if direct.any() {
+			context = part
+		}
+	}
+	if uncoveredRequest && result.Subject != "" {
+		return semanticQuestionFact{Ambiguous: true}
+	}
+	return result
+}
+
+func semanticQuestionFactValue(text string) string {
+	fact := semanticQuestionFactFrom(text)
+	if fact.Ambiguous {
+		return "?"
+	}
+	if fact.Subject == "" {
+		return ""
+	}
+	return fact.Subject + "/" + fact.Layer + "/" + fact.Property
+}
+
+func setSemanticQuestionFactSlot(slots map[string]string, question string) {
+	delete(slots, string(slotFact))
+	if value := semanticQuestionFactValue(question); value != "" {
+		slots[string(slotFact)] = value
+	}
+}
+
+func semanticQuestionFactSlotMismatch(query, source string) int {
+	if query == "?" || source == "?" {
+		return semanticSlotMissing
+	}
+	if query == "" {
+		return semanticSlotMatch
+	}
+	if source == "" {
+		return semanticSlotMissing
+	}
+	q, s := strings.Split(query, "/"), strings.Split(source, "/")
+	if len(q) != 3 || len(s) != 3 {
+		return semanticSlotMissing
+	}
+	if q[0] != s[0] || q[2] != s[2] {
+		return semanticSlotValueConflict
+	}
+	if q[1] != "" && s[1] == "" {
+		return semanticSlotMissing
+	}
+	if q[1] != "" && q[1] != s[1] {
+		return semanticSlotValueConflict
+	}
+	return semanticSlotMatch
+}
+
+func semanticQuestionFactMismatch(query, source string) int {
+	return semanticQuestionFactSlotMismatch(semanticQuestionFactValue(query), semanticQuestionFactValue(source))
+}
+
+// Recompute only from this entry's actual question. Old serialized slots and
+// cached prediction metadata cannot supply or borrow a requested fact.
+func semanticEntryQuestionFactSlots(entry semanticEntry) map[string]string {
+	value := semanticQuestionFactValue(entry.Question)
+	if entry.Slots[string(slotFact)] == value {
+		return entry.Slots
+	}
+	slots := make(map[string]string, len(entry.Slots)+1)
+	for key, item := range entry.Slots {
+		slots[key] = item
+	}
+	setSemanticQuestionFactSlot(slots, entry.Question)
+	return slots
+}

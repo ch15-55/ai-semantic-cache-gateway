@@ -773,3 +773,7 @@ L3 离线回归与 Ed25519 准入测试统一使用 `tests/l3-acceptance/require
 完整 L3 离线回归在 Windows 托管 runner 执行，覆盖 Windows 文件共享句柄证明与 Win32 存储错误分类；不通过跳过这些检查模拟跨平台通过。Linux 服务端安装、真实 CPU 模型与 L3 资源运行仍由各自隔离验收工作流验证，离线回归不替代这些运行证据。
 
 `EXTREME_AUDIT_MODULE` 仅为显式受控运行选择冻结审计模块；缺省仍使用仓库历史审计器。candidate-2 的批准与独立模块属于项目外精确窗口，不能用仓库缺省审计器或旧批准替代。本次发布只登记工具与结果，不授予任何新负载资格，也未合入项目外分页 Go overlay。
+
+## DG22＋P 工程复现
+
+最终网关构建、B24 回退和离线入口测试见[工程构建说明](../../deploy/final/README.md)。验收进度、原始数据与归档校验见[项目交接](../../deliverables/gateway-handoff-20261108/README.md)。

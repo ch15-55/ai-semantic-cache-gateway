@@ -157,7 +157,8 @@ func (w Weights) Sum() float64 {
 
 // Config 是调度器配置。
 type Config struct {
-	Weights Weights
+	DecodeGuard DecodeGuardConfig
+	Weights     Weights
 	// EWMAAlpha 传递给注册中心用于更新平滑值。
 	EWMAAlpha float64
 	// MaxConcurrencyPerInstance 是单实例并发上限，超过则从候选中剔除。
@@ -565,10 +566,12 @@ type ScoreBreakdown struct {
 	// 各归一化后的因子取值（0~1，亲和度为 0~1 的奖励）
 	GPUNorm         float64
 	ConcurrencyNorm float64
-	TTFTNorm        float64
-	QueueNorm       float64
-	ContextNorm     float64
-	AffinityNorm    float64
+	// ConcurrencyScale is the shared denominator used for ConcurrencyNorm.
+	ConcurrencyScale float64 `json:"concurrency_scale"`
+	TTFTNorm         float64
+	QueueNorm        float64
+	ContextNorm      float64
+	AffinityNorm     float64
 
 	// ContextRatio 是"请求需要的上下文 / 实例上限"，用于解释 ContextNorm
 	// 为什么高：是"容量浪费"（ratio 很小）还是"逼近上限"（ratio 接近 0.9）。
@@ -955,11 +958,12 @@ type DecisionInputEvidence struct {
 
 // Decision 是一次调度决策的完整记录。
 type Decision struct {
-	Model     string
-	Chosen    string
-	Cost      float64
-	Strategy  string
-	DecidedAt time.Time `json:"decision_timestamp"`
+	DecodeGuard *DecodeGuardDecision `json:"decode_guard,omitempty"`
+	Model       string
+	Chosen      string
+	Cost        float64
+	Strategy    string
+	DecidedAt   time.Time `json:"decision_timestamp"`
 
 	// 关键：记录为什么没选别人。这是"决策日志可解释"的核心证据，
 	// 也是消融实验（逐个关闭特征看收益变化）的数据基础。
@@ -1230,10 +1234,13 @@ type AffinityFromKey interface {
 
 // Scheduler 实现两阶段调度。
 type Scheduler struct {
-	cfg      Config
-	reg      *registry.Registry
-	est      Estimator
-	affinity AffinityProvider
+	guardPickMu  sync.Mutex // guard snapshot -> selection -> successful reservation, and registration handoff
+	guardStateMu sync.Mutex
+	decodeGuard  *decodeGuardState
+	cfg          Config
+	reg          *registry.Registry
+	est          Estimator
+	affinity     AffinityProvider
 
 	// mu 保护随机源与决策统计。
 	mu  sync.Mutex
@@ -1380,6 +1387,10 @@ func NewScheduler(cfg Config, reg *registry.Registry, est Estimator) (*Scheduler
 	// "新旧行为逐位一致"这条兼容性保证就不成立了。
 	if cfg.Strategy == "" {
 		cfg.Strategy = StrategyWeightedCost
+	}
+	cfg.DecodeGuard = normalizeDecodeGuardConfig(cfg.DecodeGuard)
+	if err := validateDecodeGuardConfig(cfg.DecodeGuard, cfg.Strategy); err != nil {
+		return nil, err
 	}
 	if cfg.DecodeCapacity <= 0 {
 		cfg.DecodeCapacity = DefaultDecodeCapacity
@@ -1666,6 +1677,9 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 	load := s.captureSchedLoad()
 
 	views := s.reg.Instances(model)
+	if cfg.Strategy == StrategyWeightedCost {
+		load.setConcurrencyScale(views)
+	}
 	clusterViews := views
 	if len(exclude) > 0 {
 		kept := make([]registry.InstanceView, 0, len(views))
@@ -2359,6 +2373,17 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 		}
 	}
 
+	if cfg.DecodeGuard.Enabled {
+		// S1's preference is left intact until here. A single guard snapshot
+		// and any one redirect are serialized through the original reservation.
+		s.guardPickMu.Lock()
+		defer s.guardPickMu.Unlock()
+		preferred = s.applyDecodeGuard(preferred, candidates, decision, cfg.DecodeGuard)
+		if decision.DecodeGuard.Redirected {
+			strategy = "s1_decode_guard_redirect"
+		}
+	}
+
 	// ---------- 第三阶段：原子准入 ----------
 	//
 	// 为什么必须把"检查并发上限"和"占住名额"合成一个原子步骤：
@@ -2477,6 +2502,7 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 			for _, v := range candidates {
 				if v.ID == c.InstanceID {
 					decision.DecidedAt = time.Now()
+					s.finishDecodeGuardDecision(decision, c.InstanceID, decision.DecidedAt)
 					if logDecisions {
 						attachDecisionInputs(decision, candidates)
 					}
@@ -3329,13 +3355,26 @@ func (s *Scheduler) effectiveInflightFrom(v registry.InstanceView, load *schedLo
 // Pick 会在这把锁上排成队。这里在决策开始时读一次，本轮候选共用。
 // tryReserve 与租约释放仍读实时表，快照不参与准入提交。
 type schedLoad struct {
-	maxConc        int64
-	reserved       map[string]int
-	reservedTokens map[string]int64
-	totalReserved  int
-	dispatches     map[string]float64
-	dispatchTotal  float64
-	margin         float64
+	maxConc          int64
+	concurrencyScale int64
+	reserved         map[string]int
+	reservedTokens   map[string]int64
+	totalReserved    int
+	dispatches       map[string]float64
+	dispatchTotal    float64
+	margin           float64
+}
+
+// setConcurrencyScale uses one common pre-selection snapshot for all nodes.
+// Include uncommitted reservations so a burst remains visible before BeginWork.
+// The admission ceiling is a safety limit, not the scale of current demand.
+func (load *schedLoad) setConcurrencyScale(views []registry.InstanceView) {
+	load.concurrencyScale = 1
+	for _, v := range views {
+		if n := v.Signals.Concurrency + int64(load.reserved[v.ID]); n > load.concurrencyScale {
+			load.concurrencyScale = n
+		}
+	}
 }
 
 // dispatchShare 与 Scheduler.dispatchShare 同一口径，只是不再加锁。
@@ -3421,6 +3460,9 @@ func (s *Scheduler) Explain(model string, body []byte) ([]ScoreBreakdown, regist
 	views := s.reg.Instances(model)
 	if len(views) == 0 {
 		return nil, registry.ClusterStats{}, nil, ErrNoEndpoint
+	}
+	if cfg.Strategy == StrategyWeightedCost {
+		load.setConcurrencyScale(views)
 	}
 
 	stats := registry.StatsFromViews(views)
@@ -3932,16 +3974,21 @@ func (s *Scheduler) scoreWith(v registry.InstanceView, requiredTokens int, stats
 	}
 
 	// --- 并发占比 ---
-	// 归一化基准取"集群当前最大并发"与"实例上限"中的较大者，
-	// 避免所有实例都空闲时归一化基准为 0 导致除零。
+	// Weighted cost compares current demand; a loose safety ceiling must not
+	// erase the effect of locally added work between backend scrapes. Other
+	// strategies retain their original diagnostic/fallback normalization.
 	denom := float64(stats.MaxConcurrency)
-	maxConc := float64(scfg.MaxConcurrencyPerInstance)
-	if maxConc > denom {
+	if scfg.Strategy == StrategyWeightedCost {
+		if sc.Load != nil {
+			denom = float64(sc.Load.concurrencyScale)
+		}
+	} else if maxConc := float64(scfg.MaxConcurrencyPerInstance); maxConc > denom {
 		denom = maxConc
 	}
 	if denom <= 0 {
 		denom = 1
 	}
+	b.ConcurrencyScale = denom
 	b.ConcurrencyNorm = clamp01(float64(inflight) / denom)
 
 	// --- EWMA TTFT ---
@@ -4349,6 +4396,7 @@ func decisionInputsFor(v registry.InstanceView, b ScoreBreakdown) []DecisionInpu
 	backend("backend_prefix_hit_rate", s.BackendPrefixCacheHitRate, s.BackendPrefixCacheHitRateVal, false)
 	add("gateway_concurrency", s.Concurrency, true, true, "local_ledger", localAt, "")
 	add("effective_inflight", b.EffectiveInflight, true, true, "local_ledger", localAt, "")
+	add("concurrency_scale", b.ConcurrencyScale, true, b.Contribution["concurrency"] != 0, "local_ledger", localAt, "")
 	add("tokens_inflight", s.TokensInflight, true, true, "local_ledger", localAt, "")
 	add("active_decode", s.ActiveDecode, true, true, "local_ledger", localAt, "")
 	ttftSource, ttftAt, ttftFallback := "request_path_ewma", s.LastSampleAt, ""

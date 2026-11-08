@@ -1,5 +1,11 @@
 # AI智能语义缓存网关（RouteCache Gateway）
 
+## 当前工程与验收交接（2026-11-08）
+
+网关工程候选为 **DG22＋P 全缓存**，默认关闭 online_epochs，B24 可独立回退。R13 正式验收在容量预检停止，新增计费 0 秒，C32/C64 共 8 臂均未运行。历史单次 C32 固定 Mock 对照的 TTFT P99 降低 49.59%、全请求平均 TPOT 降低 38.93%、成功 RPS 提高 69.75%；TTFT P50 和 TPOT P50 分别升高 30.41% 和 10.33%。
+
+[交接、证据清单与下一步](deliverables/gateway-handoff-20261108/README.md) · [构建与回退](deploy/final/README.md) · [下载完整交接材料](https://github.com/ch15-55/ai-semantic-cache-gateway/releases/tag/gateway-handoff-20261108)
+
 ## 本阶段交付收尾（2026-11-06）
 
 默认基线继续 **B24**。已验证性能为单次固定 Mock C32 中 **DG22＋P全缓存相对不经过网关的直连D**：TTFT P99降低49.59%、全请求平均TPOT降低38.93%、成功RPS提高69.75%；同时TTFT P50退化30.41%、TPOT P50退化10.33%。这些数值不是相对B24或online_epochs的提升；TPOT单位为ms/Mock工作单位，全请求均值包含HIT回放零值。

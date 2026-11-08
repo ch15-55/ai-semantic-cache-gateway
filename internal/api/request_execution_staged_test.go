@@ -167,7 +167,10 @@ func TestRequestExecutionStagedHandlerCandidateFailureAndTimeout(t *testing.T) {
 				}
 			})
 			if timeout {
-				s.cfg.Load().Cache.L3.QueryBudgetMS = 10
+				// Leave enough time for instrumented embedding work to reach the
+				// vector barrier. The fixture tests cancellation at that barrier,
+				// not a 10 ms wall-clock performance requirement.
+				s.cfg.Load().Cache.L3.QueryBudgetMS = 500
 			}
 			w, done := overlapRequest(s, context.Background())
 			overlapSignal(t, lookup)

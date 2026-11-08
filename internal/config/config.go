@@ -461,6 +461,7 @@ type RoutingConfig struct {
 	// PredictionGuard calibrates TTFT predictions from completed backend requests.
 	// This rollout currently supports shadow mode only; it never changes selection.
 	PredictionGuard RoutingPredictionGuardConf `yaml:"prediction_guard"`
+	DecodeGuard     RoutingDecodeGuardConf     `yaml:"decode_guard"`
 
 	// InputIsolation 把长输入放进有独立保留容量的池。缺省关闭，选点与引入前一致。
 	InputIsolation RoutingInputIsolationConf `yaml:"input_isolation"`
@@ -2697,6 +2698,9 @@ func (c *Config) Validate() error {
 
 	// ---- 完成请求校准的 TTFT shadow 保护 ----
 	pg := c.Routing.PredictionGuard
+	if err := c.validateDecodeGuard(); err != nil {
+		errs = append(errs, err)
+	}
 	if pg.Enabled && c.RoutingStrategy() != RoutingStrategyServiceCurve && c.RoutingStrategy() != RoutingStrategyWeightedCost {
 		errs = append(errs, errors.New("routing.prediction_guard.enabled 要求 routing.strategy=service_curve 或 weighted_cost"))
 	}

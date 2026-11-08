@@ -30,6 +30,14 @@
 
 ## 对外接口
 
+### S1-DG22 完成事实桥接（2026-11-05）
+
+仅当 M7 返回非 nil `Decision.DecodeGuard` 时，M11 用 `Lease.CommitRegistered(register func()) bool` 包住原 `OnRequestStart → BeginWork` 登记；M7 在与选点快照/预留共用的 gate 中执行回调并移交预留。false 时回调不执行，M11 不调用后端。普通租约仍走原登记及 `Commit`；真实结束仍通过原幂等 inflight 凭据、`FinishWork` 和真实释放路径结算，预测完成不释放工作。
+
+完整成功真实回源的流式请求调用 M7 `ObserveDecodeGuard`，仅接受缓存状态 `DISABLED`/`MISS`，排除取消、失败、不完整响应、重试及非 Mock 计量。T 由现有首可见正文 `firstTokenAt` 减 M7 最终成功选点的 `DecodeGuard.SelectedAt`，同进程 Go 单调时钟直接相减，单位 ms；不是首 role/usage 帧，也不读取日志落盘时间。D 直接搬运 `completed_generation_v2` 已校验的 `response.mock_diagnostic.decode_wall_ms` 目标，单位 `ms/mock_output_work_unit`。长度特征来自原请求的 `Decision.PromptTokens`/`ExpectedOutputTokens`，不以实际输出长度、种子或 Mock 公式作为特征。`ObservedAt=time.Now()` 表示本次在线完成事实已可见的实际回调时刻，M7 依据它决定 fit/calibration/frozen 阶段；初始化及阶段划分由 M7 管理。
+
+访问日志增加不可变 `decode_guard_decision`，以及 `decode_guard_observation_submitted`、实际 `decode_guard_observation_at`、T/D 目标、单位/来源或排除原因。这些字段不进入业务 HTTP 响应；submitted 仅表示上报事实，不保证 M7 将其纳入模型。关闭 DG22 时无新观测调用。S1 的原抽签仍为原选择锚点，M11 不评分、不重抽签、不决定改选。
+
 2026-11-04（B24 原型）：`cache.l3.execution_core: staged` 复用 modular 请求核心及其适用范围，仅在调度选点前消费本次 `SemanticInput.Progress.Stage1()` 的真实本地规划进度。`candidates` 等待完整原查询结论再决定是否派发；`definite_miss`、`escalate` 立即进入原唯一上游链；更早的查询终结直接解开等待。候选只是必要条件，不替代任何 M8 安全判定；没有新增固定等待宽限、预算或命中捷径。等待不持 M11 选择锁，不创建 M7 预留或 M4 真实工作，始终计入客户端端到端与网关等待。依赖失败/超时沿原 failure-open；客户端取消仍为 499，真实响应 Close、工作释放和查询 join 顺序不变。legacy/modular 原行为不变。新增无正文标量 `request_execution_stage1_verdict`（`candidates`/`definite_miss`/`escalate`/`lookup_complete`/`client_canceled`/`unknown`）与实际单调等待 `request_execution_dispatch_wait_ns`；前者在查询先终结时不推断未消费的规划状态，二者不证明远端工作已减少。工程原型尚无性能成绩。
 
 2026-11-04：modular 核心新增 `invoke(sendCtx, callback) (response, error, called)`，实际传入完整 `WithRequestID`、scalar trace 与连接等待包装后的发送 context。若该 context 在检查时已取消，不进入 adapter callback，`called=false`；legacy 仍无条件调用一次 callback。scalar trace 包装不发布派发事件，只在 callback 进入时提交 dispatch、Do 计数和 Do 起止观测。进入 callback 后的取消、错误或 panic 都不能追溯成 skip；panic 沿原清理/传播路径处理。
@@ -1166,6 +1174,8 @@ tpot_crosscheck_consistent=true
 常规 SSE JSON 的可见内容检查先以 `json.Valid` 校验完整事件，再借用原始字节读取 `choices[].delta.content`，不为每个事件反射分配对象。重复键、转义键或匹配字段的大小写变体回退既有 `encoding/json` 解码，以保留字段合并及类型校验语义；无效 JSON、choice/delta 类型错误仍不能计入可见内容。事件边界、原始字节、计量时刻和 Flush 判据均不改变。
 
 ## 变更记录
+
+- 2026-11-05：新增默认关闭的 S1-DG22 事实桥接：用原首可见正文及 M7 `SelectedAt` 的单调时钟差作为 T，只搬运完整真实 Mock 生成计时 D；排除取消、失败、重试与缓存回放。DG22 租约以 `CommitRegistered` 串行交接真实登记和预留；普通路径、真实释放与流式分块不变。新增决策/观测诊断字段及生产路径、排除和排空测试。
 
 2026-11-04（B24 原型）：增加可选 staged 派发协调，消费 M8 本次真实本地规划通知，仅候选人群在原查询预算内等待，保留原 callback、错误、清理和工作计数边界；新增计划结论及真实派发前等待标量。无性能验收结论。
 

@@ -1,0 +1,134 @@
+{
+  "schema": "routecache-next-group-final-17roots-inventory-v1",
+  "at_utc": "2026-11-08T11:14:52.303552+00:00",
+  "finished_utc": "2026-11-08T11:15:11.435575+00:00",
+  "method": "read-only storage_inventory_v5.inventory over fullscope.roots[:17] (same as R13)",
+  "binding_sha256": "134fb37850f111bc28917860ab08964efd865ff74dc0641af43736a2c2731a4e",
+  "scanner": {
+    "path": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\c32-final-restart-seal-r13\\volume\\storage_inventory_v5.py",
+    "sha256": "96d97a8fd637420fbe214728e1cc68b2222440f8ddb09b982e0b6db849d80e7e"
+  },
+  "r13_reference_inventory": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\r13-build\\fresh-inventory-17roots.json",
+  "r13_reference_not_overwritten": true,
+  "root_rows": 17,
+  "unique_roots": 15,
+  "missing_roots": [],
+  "exclusions": [
+    "venv",
+    "tiktoken-cache",
+    "uv-cache"
+  ],
+  "scan_seconds_reported_by_scanner": 19.14100000000326,
+  "scan_seconds_wall": 19.13,
+  "deadline_seconds": 180,
+  "complete": true,
+  "integrity_passed": true,
+  "errors": [],
+  "logical_bytes": 28389615348,
+  "allocated_bytes": 28526606184,
+  "gate_bytes": 28526606184,
+  "frozen_growth_bytes": 3990953984,
+  "required_bytes_now": 32517560168,
+  "quota_30_bytes": 32212254720,
+  "headroom_30_bytes_now": -305305448,
+  "fits_under_30_now": false,
+  "quota_26_bytes": 27917287424,
+  "gap_under_26_bytes_now": -4600272744,
+  "fixtures_originals_still_present": true,
+  "fixtures_originals_gate_bytes": 995270288,
+  "fixtures_originals_logical_bytes": 918977719,
+  "archive_total_bytes": 213168275,
+  "archive_outside_17_roots": true,
+  "final_layout": {
+    "description": "after the user-confirmed removal of r13-build/fixtures originals; all other files (including this turn generated materials) stay",
+    "gate_bytes": 27531335896,
+    "required_bytes": 31522289880,
+    "headroom_30_bytes": 689964840,
+    "headroom_30_bytes_after_pending_writes": 687764840,
+    "headroom_30_bytes_if_conditional_package_copy_also_written": 587764840,
+    "fits_under_30": true,
+    "fits_under_30_after_pending_writes": true,
+    "fits_under_30_with_conditional_package_copy": true,
+    "strict_boundary_note": "gate + growth must be STRICTLY LESS than 30 GiB"
+  },
+  "files_still_to_be_written": [
+    {
+      "basis": "R13 measured ~31.6 KB",
+      "conditional": false,
+      "estimated_bytes": 40000,
+      "in_17_roots": true,
+      "item": "new-group actual approval materials (grant / packet / index / decision / reply / receipt)"
+    },
+    {
+      "basis": "R13 marker is a small JSON",
+      "conditional": false,
+      "estimated_bytes": 2000,
+      "in_17_roots": true,
+      "item": "one-time invocation marker"
+    },
+    {
+      "basis": "R13 measured 38,004 B",
+      "conditional": false,
+      "estimated_bytes": 64000,
+      "in_17_roots": true,
+      "item": "new-group live logs (launch / heartbeat / stdout / stderr / launch-result / provision receipts)"
+    },
+    {
+      "basis": "conservative allowance, no fabricated metrics",
+      "conditional": false,
+      "estimated_bytes": 2000000,
+      "in_17_roots": true,
+      "item": "diag01 + 6xC32 + 2xC64 evidence / metric reports"
+    },
+    {
+      "basis": "conservative allowance",
+      "conditional": false,
+      "estimated_bytes": 64000,
+      "in_17_roots": true,
+      "item": "real ledger incremental events"
+    },
+    {
+      "basis": "this turn",
+      "conditional": false,
+      "estimated_bytes": 30000,
+      "in_17_roots": true,
+      "item": "final 17-root inventory report + post-scan reconciliation receipts"
+    },
+    {
+      "basis": "R13 fixture package clone measured ~100 MB; NOT generated this turn",
+      "conditional": true,
+      "estimated_bytes": 100000000,
+      "in_17_roots": true,
+      "item": "NEW GROUP WHOLE-PACKAGE COPY (only if a separate package is required)",
+      "rule": "If this is ever generated after the scan, the 30 GiB headroom MUST be re-checked."
+    }
+  ],
+  "pending_unconditional_bytes": 2200000,
+  "pending_conditional_bytes": 100000000,
+  "post_scan_rule": "If any whole-package copy or a large number of files is generated after this scan, re-check the headroom with a fresh measurement.",
+  "retained_vhd_accounting": {
+    "r12_backing_count": 18,
+    "r12_backing_bytes": 3806340096,
+    "r10_backing_bytes": 267387392,
+    "all_inside_the_single_scanned_project_root": true,
+    "counted_once": true,
+    "double_counted": false
+  },
+  "reused_verifications": {
+    "gateway": "r13-build/R13-ACCEPTANCE-EVIDENCE.json (PASS, not re-run)",
+    "mount_state": "r13-build/R12-DISKIMAGE-READONLY-VERIFICATION.json (18/18 Attached, 18/18 GUID)",
+    "acl_fileid_reparse": "r13-build/authority-verification-regression.json (PASS, not re-run)",
+    "identity_reuse": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\r13-build\\NEXT-GROUP-REUSED-VERIFICATIONS.json"
+  },
+  "budget": {
+    "full_plan_seconds": 9800,
+    "gap_seconds": 230,
+    "r13_transfer_executed": 0,
+    "r13_charge_executed": 0,
+    "ledger_sha256": "760975439790cbcecff2f9cb37fa298507cb3b3e071071395e3cf33078541c27"
+  },
+  "mutation": 0,
+  "disk_free_bytes": 176503808000,
+  "disk_free_min_bytes": 38350692352,
+  "disk_free_floor_ok": true
+}

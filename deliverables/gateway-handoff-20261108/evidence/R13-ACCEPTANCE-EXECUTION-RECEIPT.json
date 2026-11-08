@@ -1,0 +1,147 @@
+{
+  "approval": {
+    "actual_grant_sha256": "03778d9cd22ba4c26aa09866fc0028f471325f50540c5e609e01f45e496461a0",
+    "approval_receipt_sha256": "a5b8dd8eda1a9eb5c8c127a0d879904f6974e3d6eadb97258efe190e21227340",
+    "approved_index_sha256": "fc13455a1f2e4e045fe7b858c5935a977c474a30c845f4abbacc4c17176123a6",
+    "approved_items": [
+      "230-second protected -> unreserved transfer; C64 1030 unchanged",
+      "this group only: 26 GiB -> 30 GiB capacity quota"
+    ],
+    "approved_packet_sha256": "eb8bf625e02c72dbe7f3a96d0cf0df7312d78fe9fb1907414ee17abce69566d9",
+    "execution_terms": {
+      "failure_stop": true,
+      "full_plan_seconds": 9800,
+      "no_replacement_arm": true,
+      "no_retry": true
+    },
+    "plan_sha256_approved_by_user": "c0b51136d82e93159d9560cc580886a02f947a37089bf1d5b064d0dfacd2e2a9",
+    "seal_sha256": "4588ccf10c9b5c2226d9b476e0fefdb9e4d5da5cae75cde877a9bbd524249181"
+  },
+  "at_utc": "2026-11-08T10:39:00.265015+00:00",
+  "failure": {
+    "cause": "the read-only inventory scans fullscope root 10 (the project root); r13-build/fixtures holds the composition-regression package copies created by the offline verification runs and is inside that scanned scope. Earlier measured gate_bytes 27,689,459,176 predates those copies, so the live gate_bytes is larger and the frozen 30 GiB quota no longer fits.",
+    "disk_free_bytes": 176785747968,
+    "disk_free_min_bytes": 38350692352,
+    "disk_guard_satisfied": true,
+    "error": "RuntimeError(\"RuntimeError('initial_30GiB_aggregate_gate')\")",
+    "failure_stage": "PREFLIGHT",
+    "fixture_dir_bytes": 918977719,
+    "fixture_file_count": 58524,
+    "frozen_growth_bytes": 3990953984,
+    "gate_bytes": 28526414600,
+    "inventory_complete": true,
+    "inventory_errors": 0,
+    "inventory_integrity": true,
+    "overflow_bytes": 305113864,
+    "preflight_decision": "NO_GO",
+    "quota_bytes": 32212254720,
+    "quota_gate_name": "initial_30GiB_aggregate_gate",
+    "required_bytes": 32517368584,
+    "root_rows": 17,
+    "scan_seconds": 22.25,
+    "shortfall_note": "required exceeds the 30 GiB quota by 305113864 bytes (291.0 MiB)",
+    "strict_boundary": "gate_bytes + GROWTH < 30 GiB",
+    "unique_roots": 15
+  },
+  "formal_performance": {
+    "C32_targets": {
+      "TTFT_P99_min_reduction": 0.4,
+      "evaluated": false,
+      "full_request_mean_TPOT_min_reduction": 0.3
+    },
+    "D_vs_G": "NOT_RUN",
+    "TTFT_P99": "NOT_MEASURED",
+    "full_request_mean_TPOT": "NOT_MEASURED",
+    "note": "No performance numbers were synthesised. Any future figures must come from a real run.",
+    "reason": "stopped at PREFLIGHT; no diag01, no C32/C64 arms, no AIPerf executed",
+    "success_RPS": "NOT_MEASURED",
+    "verdict": "NOT_RUN"
+  },
+  "freeze_rule": {
+    "failure_stop": true,
+    "no_refund": true,
+    "no_replacement_arm": true,
+    "no_retry": true,
+    "publish_performed": false,
+    "repo_sync_performed": false
+  },
+  "next_state": {
+    "deliberately_not_performed": [
+      "delete fixtures to shrink the scanned inventory",
+      "raise the quota beyond the approved 30 GiB",
+      "re-run the entry",
+      "synthesise metrics"
+    ],
+    "reason": "one-time marker consumed; a further attempt would require a NEW group and a NEW explicit approval",
+    "status": "R13_TERMINAL_FAIL_AT_PREFLIGHT"
+  },
+  "one_invocation": {
+    "argv": [
+      "E:\\竞赛\\aiperf-mock-c200-60s-20261103-002925-0bb14c\\venv\\Scripts\\python.exe",
+      "-E",
+      "-S",
+      "-B",
+      "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\c32-final-restart-seal-r13\\executor\\restart_entry.py",
+      "--index",
+      "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\c32-final-restart-seal-r13\\runs\\entry-index.json",
+      "--approved-index-sha256",
+      "fc13455a1f2e4e045fe7b858c5935a977c474a30c845f4abbacc4c17176123a6",
+      "--approved-script-sha256",
+      "851c640c6cf479ad5219c1351545435ec8500664c3f13d03f314106139edc564",
+      "--approved-user-decision-sha256",
+      "03778d9cd22ba4c26aa09866fc0028f471325f50540c5e609e01f45e496461a0",
+      "--execute"
+    ],
+    "entry_pid": 58880,
+    "exit_code": 1,
+    "finished_at_utc": "2026-11-08T10:36:58.823051+00:00",
+    "heartbeat": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\r13-build\\live-acceptance-b7e4c0a95d31f2687ac40e1b93d5f726\\heartbeat.jsonl",
+    "host_channel": "managed background task (WMI Win32_Process.Create blocked by environment policy)",
+    "host_pid": 64056,
+    "launch_result": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\r13-build\\live-acceptance-b7e4c0a95d31f2687ac40e1b93d5f726\\launch-result.json",
+    "replacement_arm": 0,
+    "retry": 0,
+    "started_at_utc": "2026-11-08T10:36:12.802057+00:00",
+    "stderr_log": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\r13-build\\live-acceptance-b7e4c0a95d31f2687ac40e1b93d5f726\\entry.stderr.log",
+    "stdout_log": "E:\\竞赛\\routecache-opt-20261103-01a19fb2\\r13-build\\live-acceptance-b7e4c0a95d31f2687ac40e1b93d5f726\\entry.stdout.log"
+  },
+  "schema": "routecache-r13-acceptance-execution-receipt-v1",
+  "side_effects": {
+    "all_backings_retained": true,
+    "balances_unchanged": {
+      "C64_reserved": 1030,
+      "active_reserved": 0,
+      "charged": 66072,
+      "protected": 10758,
+      "unreserved": 8540
+    },
+    "business_phases_started": false,
+    "journal_events": [
+      "EXECUTE_ENTER",
+      "PROVISION_FAIL"
+    ],
+    "ledger_after": {
+      "bytes": 144277,
+      "sha256": "760975439790cbcecff2f9cb37fa298507cb3b3e071071395e3cf33078541c27"
+    },
+    "ledger_before": {
+      "bytes": 144277,
+      "sha256": "760975439790cbcecff2f9cb37fa298507cb3b3e071071395e3cf33078541c27"
+    },
+    "ledger_unchanged": true,
+    "marker_created": true,
+    "marker_one_time_consumed": true,
+    "marker_sha256": "373117e51c472e37364abd8e605bd92460ae80a152b7fa02be7fcc14add9f8d8",
+    "provision_fee_charged": false,
+    "real_RunAs": 0,
+    "real_ledger_writes": 0,
+    "retained_mount_points": 18,
+    "retained_vhd_count": 18,
+    "services_HTTP": 0,
+    "transfer_230_seconds_executed": false,
+    "uac_prompt_reached": false,
+    "volume_operations": 0,
+    "volumes_created": 0
+  },
+  "verdict": "FAIL_STOPPED_AT_PREFLIGHT"
+}

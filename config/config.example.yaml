@@ -426,6 +426,19 @@ routing:
   # ---- 保守 TTFT 预测误差保护（默认关闭）----
   # 支持 service_curve / weighted_cost。shadow 不改变排序；只有完整成功的后端
   # 请求会更新 backend × 输出档位残差窗口，缓存回放/合并等待不参与。
+  decode_guard:
+    enabled: false
+    fit_window_ms: 10000
+    calibration_end_ms: 20000
+    occupancy_band_width: 4
+    minimum_fit_samples: 8
+    minimum_calibration_samples: 8
+    maximum_sample_age_ms: 60000
+    prompt_bounds: [128, 512, 2048, 8192]
+    output_bounds: [128, 256, 1024]
+    error_quantile: 0.95
+    tradeoff_ms_per_d_ms: 22.2
+    initialization_requests: 4
   prediction_guard:
     enabled: false
     mode: "shadow"                    # shadow 仅观测；enforce 显式参与现有选点

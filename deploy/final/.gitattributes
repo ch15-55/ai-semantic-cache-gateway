@@ -1,0 +1,2 @@
+assets.json -text whitespace=cr-at-eol
+race.ps1 text eol=lf

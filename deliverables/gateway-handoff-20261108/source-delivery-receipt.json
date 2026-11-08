@@ -1,0 +1,19 @@
+{
+  "status": "PASS",
+  "file_count": 966,
+  "source_logical_bytes": 44170487,
+  "zip_bytes": 27600930,
+  "zip_sha256": "4784f6ae0621155d46c9a50eb1b72063f46345336e98e7bd1372af93eeea3dd9",
+  "source_manifest_sha256": "14267c42e16ea71c87651b10073ca334344c28b4da0d0870b13381591c134912",
+  "all_zip_member_sha256_and_CRC_verified": true,
+  "ledger_sha256": "f35d5cee7f360e89887fcd2d9473e3bd2d2c35de448073cf66b36a706da60f83",
+  "charged_seconds": 64912,
+  "unreserved_seconds": 5848,
+  "protected_seconds": 14640,
+  "c64_reserved_seconds": 1000,
+  "new_charge_seconds": 0,
+  "new_reserved_seconds": 0,
+  "final_project_complete": false,
+  "remote_final_release_pushed": false,
+  "stock_limit_note": "This ZIP and the post-scan B24 check copy are additional owned growth after new-final-stock; require fresh future admission, no scan repeated."
+}

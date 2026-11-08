@@ -1,0 +1,507 @@
+# RouteCache Gateway 配置示例（脱敏版）
+# 本文件可安全提交：不包含真实密钥、真实主机名、真实内网地址。
+
+server:
+  listen: "127.0.0.1:8080"
+  # 网关自身超时（毫秒）。0 表示不限制，交由上游与客户端控制。
+  # 本网关刻意不设置写超时 / 读超时 / 空闲超时：SSE 长回答需要长时间保持连接。
+  # 注意 Go 的语义——一旦设置 http.Server.WriteTimeout，标准库会在读完请求头后
+  # 一次性固定整条连接的写截止时间（不是每次 Write 续期），长回答会被中途掐断。
+  # 因此本文件没有 write_timeout / read_timeout / idle_timeout 这三个键：
+  # ServerConfig 只有 listen / read_header_timeout_ms / max_request_body_bytes
+  # （见 internal/config/config.go），
+  # 写入未知键会因解码器的 KnownFields(true) 直接报错，而不是被静默忽略。
+  # 上游侧唯一的超时保护是 upstream.response_header_timeout_ms，
+  # 它只覆盖“发出请求 → 收到响应头”，不限制已经开始传输的流。
+  read_header_timeout_ms: 10000
+  # 请求体上限（字节）。不写或写 0 = 未配置，由接入层（M11）回落 8 MiB（8388608）；
+  # 负数会加载失败。超限请求在读取阶段即被拒（错误码 request_too_large，HTTP 400），
+  # 不会先把整份请求体读进内存。默认按注释保留，显式写出值即生效。
+  # max_request_body_bytes: 8388608
+
+# 接入鉴权：留空表示不校验（仅本地开发使用）。
+# 正式提交材料中必须使用占位符，真实密钥通过环境变量注入。
+auth:
+  api_keys:
+    - "sk-demo-replace-me"
+  # 是否允许未携带 Key 的请求（仅用于本地调试，交付版本必须为 false）
+  allow_anonymous: false
+
+  # 管理接口专用密钥：与业务密钥分离。/admin/* 能改模型拓扑，
+  # 若与业务密钥共用白名单，任何能调推理接口的业务方都能改路由。
+  admin_api_keys:
+    - "sk-admin-local-only"
+  # 演示环境若想用业务密钥调管理接口，显式设为 true（默认 false）。
+  allow_admin_with_api_key: false
+# 模型路由表：对外模型名 -> 后端模型名 + 实例列表
+# 一个对外模型名可以配置多个副本，P0 阶段为轮询选点，P1 阶段替换为动态评分调度。
+models:
+  - name: "qwen2.5-14b-instruct"          # 客户端请求使用的模型名
+    backend_model: "qwen2.5-14b-instruct" # 实际转发给后端推理服务的模型名
+    cache_revision: "qwen2.5-14b-instruct-r1" # 权重/知识库/系统提示词变更时必须更新
+    max_context: 32768
+    endpoints:
+      - id: "mock-a"
+        url: "http://127.0.0.1:9001"
+        weight: 1
+      - id: "mock-b"
+        url: "http://127.0.0.1:9002"
+        weight: 1
+
+  - name: "deepseek-v3-33b"
+    backend_model: "deepseek-v3-33b"
+    cache_revision: "deepseek-v3-33b-r1"
+    max_context: 32768
+    endpoints:
+      # endpoint.id 是注册中心的全局唯一主键；即使复用同一个 URL，
+      # 不同模型也必须使用不同实例 ID。
+      - id: "mock-a-deepseek"
+        url: "http://127.0.0.1:9001"
+        weight: 1
+
+logging:
+  level: "info"          # debug | info | warn | error
+  # 请求级结构化日志；压测时建议保持 true 但降低 level
+  access_log: true
+
+# P2 阶段启用：多级缓存参数（P0 阶段读取但不生效）
+cache:
+  enabled: true
+  singleflight:
+    delivery_mode: "complete_replay" # complete_replay 默认基线；live_fanout 仅在审计批准后显式启用
+    max_journal_bytes: 1048576
+    max_subscribers: 64
+    max_subscriber_queue_bytes: 65536
+    max_total_queue_bytes: 67108864
+    max_active_flights: 64
+    subscriber_write_timeout_ms: 5000
+  l1:
+    max_entries: 10000
+    ttl_seconds: 30
+    # L2 命中不会直接挤入 L1：先用有界频率估计过滤一次性扫描流量。
+    admission:
+      enabled: true
+      min_frequency: 2    # 达到两次近期访问后才有资格提升到 L1
+      counters: 16384     # Count-Min Sketch 每行计数器数，内存固定
+      reset_after: 100000 # 达到此访问量后频率减半，旧热点自然退场
+  l2:
+    driver: "memory"     # memory | redis
+    ttl_seconds: 1800
+    redis_addr: ""       # 例：127.0.0.1:6379（留空则使用内存实现）
+    # 以下四键仅在 driver=redis 时生效；不写或写 0 = 采用 M8 的兜底默认值
+    # （64 / 2 / 2000ms / 500ms），负数会加载失败。默认按注释保留，
+    # 显式写出值即生效。
+    # redis_pool_size: 64        # go-redis 连接池上限
+    # redis_min_idle_conns: 2    # 连接池保有的最小空闲连接数
+    # redis_dial_timeout_ms: 2000 # 建立连接超时（毫秒）
+    # redis_read_timeout_ms: 500  # 单次读超时（毫秒）；写超时与之同值
+  # 生产默认启用 ECHO-32。以下依赖均为必填环境变量：缺失时配置加载失败，
+  # 不允许以“启用但实际持续 failure-open”的状态上线。
+  l3:
+    enabled: true
+    mode: "enforce"
+    # 仅抑制本请求最终 enforce low_margin MISS 的新语义记录/Profile 入队，默认关闭。
+    suppress_ambiguous_writeback: false
+    # 研究开关：语义判断与唯一上游并行；命中也可能产生真实取消工作，默认关闭。
+    overlap_upstream: false
+    # modular 并行查询；staged 仅在 Stage1 有候选时等完整查询；legacy 保留原语义。
+    execution_core: legacy
+    knowledge_revision: '${ROUTECACHE_L3_KNOWLEDGE_REVISION}'
+    context_window_tokens: 32768
+    chunk_tokens: 2048
+    chunk_overlap_tokens: 256
+    dense_candidates: 20
+    sparse_candidates: 20
+    fused_candidates: 10
+    rerank_candidates: 5
+    query_budget_ms: 45
+    profile_queue_capacity: 1024
+    max_entries: 10000
+    ttl_seconds: 86400
+    shadow_sample_ratio: 1.0
+    score: {question: 0.35, evidence: 0.35, session: 0.15, slots: 0.15, threshold: 0.92, margin: 0.08}
+    embedding: {endpoint: '${ROUTECACHE_L3_EMBEDDING_ENDPOINT}', model: '${ROUTECACHE_L3_EMBEDDING_MODEL}', api_key: '${ROUTECACHE_L3_EMBEDDING_API_KEY:-}', timeout_ms: 15}
+    vector_store: {driver: "qdrant", address: '${ROUTECACHE_L3_QDRANT_ADDRESS}', collection: '${ROUTECACHE_L3_QDRANT_COLLECTION}', api_key: '${ROUTECACHE_L3_QDRANT_API_KEY:-}'}
+    reranker: {endpoint: '${ROUTECACHE_L3_RERANKER_ENDPOINT}', model: '${ROUTECACHE_L3_RERANKER_MODEL}', api_key: '${ROUTECACHE_L3_RERANKER_API_KEY:-}', timeout_ms: 25}
+    # 第一阶段（纯本地候选规划）。enabled 为指针语义：缺失 = 采用 M8 默认（开启），
+    # 显式 false = 关闭第一阶段，退化成单阶段消融基线。其余键 0 = 由 M8 默认值接管。
+    stage1:
+      enabled: true
+      local_budget_us: 2000      # 本地计算硬上界，超限即升级到第二阶段
+      index_refresh_ms: 30000    # 索引新鲜度窗口，必须小于 ttl_seconds；也是多副本可见性上界
+      index_max_entries: 10000   # 0 = 沿用上面的 max_entries
+      posting_fanout: 64         # 关键词并集上限，超过即认为索引粒度不足
+      repeat_miss_ttl_ms: 0      # 0 = 关闭负缓存（默认）。它天然是漏召回的来源
+      repeat_miss_capacity: 4096 # 只在 repeat_miss_ttl_ms > 0 时生效
+    # 第二阶段的准入。0 = 由 M8 的 DefaultSemanticTuning() 接管
+    # （**唯一例外见下面的 min_stage2_budget_ms**）。
+    max_concurrent_queries: 16   # 防止一次压测把 embedding / 重排服务打爆
+    acquire_timeout_ms: 2        # 拿不到并发槽位等 2ms 就回源，绝不排队
+    # ⚠️ 本键是这一段**唯一"0 是合法取值"**的键（M8 特意用 `< 0` 而不是 `<= 0`
+    # 收敛它，`admitStage2` 也正用 `> 0` 判断）：
+    #   不写这一项   → 由 M8 默认值接管（20ms，预算门开着）
+    #   显式写 0     → **关闭预算门**（剩余 deadline 再少也不因此跳过第二阶段）
+    #   显式写 n > 0 → 门槛为 n 毫秒
+    # 用普通 int 会让"关闭预算门"这个合法运行点无法从 YAML 表达。
+    min_stage2_budget_ms: 20     # 客户端剩余 deadline 小于它就直接回源
+    fp_sample_capacity: 64       # false positive 脱敏样本环容量（只存哈希与分数）
+    # L3 依赖（embedding / 向量库 / 重排）的熔断。L3 是 failure-open 的，
+    # 熔断只影响命中率、不影响正确性，但故障期的跳过必须可见。
+    breaker: {failure_threshold: 5, open_ms: 3000}
+
+# 动态调度。以下为可解释的默认权重；所有正向成本先归一化为 0~1，
+# prefix_affinity 是奖励项，实际在成本函数中相减。
+routing:
+  weights:
+    gpu: 0.25
+    concurrency: 0.25
+    ewma_ttft: 0.20
+    queue: 0.15
+    context_mismatch: 0.15
+    prefix_affinity: 0.20
+    # decode 负载感知（TPOT 感知路由）。四项默认 0 = 关闭，
+    # 关闭时调度行为与未引入这四项之前逐位一致（M7 有回归测试守着）。
+    # 启用需要同时确认后端能提供对应信号，否则该实例按「不确定」参与打分。
+    tpot: 0.0            # decode 阶段每输出 Token 耗时（EWMA TPOT）
+    decode_queue: 0.0    # 等待 decode 调度的请求数
+    decode_tokens: 0.0   # 当前正在生成的 Token 总数
+    long_request: 0.0    # 长输出请求占比
+  ewma_alpha: 0.2
+  max_concurrency_per_instance: 64
+  ttft_normalize_ms: 3000
+  queue_normalize: 16
+  # decode 负载项的归一化上界。0 表示回落到 M7 DefaultConfig() 的取值。
+  tpot_normalize_ms: 0.0
+  decode_queue_normalize: 0.0
+  decode_tokens_normalize: 0.0
+  tie_epsilon: 0.02
+  hysteresis_bonus: 0.0
+  cumulative_share_margin: 0.0 # 0 表示关闭派发份额门控
+  log_decisions: true
+
+  # ---- 调度策略 ----
+  # weighted_cost（默认，既有加权成本评分）
+  # estimated_completion（预计完成时间最短优先：长输出请求主动避开 Token 积压
+  #   严重的节点，不需要为"长请求该避开谁"反复猜权重）
+  # capacity_aware（容量感知评分：work / capacity × kv_pressure_penalty）
+  # service_curve（服务曲线 + 双预算 slack：用在线估计的服务曲线预测每个候选的
+  #   TTFT / TPOT，与按输出档位的预算比较，取 max(预测/预算) 最小者；
+  #   参数见下面的 routing.service_curve）
+  # 缺省或留空等价于 weighted_cost，因此不写这一段时路由行为与引入它之前一致。
+  # 拼错的策略名加载即失败，不会静默回落成默认值。
+  # first_token: observed TTFT first; load balances only within the best latency band.
+  # input_isolation, admission.max_conns and cache.l3.sync_budget_ms stay omitted here.
+  # See config.tail-opt.example.yaml. Defaults keep this file's behavior.
+  strategy: "weighted_cost"
+  estimate:
+    decode_capacity: 0.0        # 0 = 用 M7 默认 4。单实例可并行 decode 的流数
+    default_output_tokens: 0    # 0 = 用 M7 默认 256。请求没给 max_tokens 时的保守输出估计
+    max_tokens_scan_bytes: 0    # 0 = 用 M7 默认 262144。解析 max_tokens 的请求体体积上限
+  # ---- 三级过载门（正常 / 拥塞 / 过载）----
+  # 加权评分只能"少选"，过载门是"禁止选"。**默认关闭**：开启会改变路由行为。
+  # 迟滞由成对的进入/恢复阈值给出（例如过载：进入 80%、恢复到 60% 以下才离开），
+  # 防止实例状态在阈值附近反复切换。
+  overload:
+    enabled: false
+    token_budget_per_instance: 0   # 0 = 用 M7 默认 16384
+    enter_ratio: 0.0               # 0 = 用 M7 默认 0.80
+    exit_ratio: 0.0                # 0 = 用 M7 默认 0.60
+    congest_enter_ratio: 0.0       # 0 = 用 M7 默认 0.50
+    congest_exit_ratio: 0.0        # 0 = 用 M7 默认 0.35
+    congested_max_output_tokens: 0 # 0 = 用 M7 默认 256。拥塞态只接短请求
+    decode_queue_threshold: 0      # 0 = 用 M7 默认 16
+    tpot_median_ratio: 0.0         # 0 = 用 M7 默认 1.5
+    tpot_median_exit_ratio: 0.0    # 0 = 用 M7 默认 1.2
+    tpot_worsen_windows: 0         # 0 = 用 M7 默认 3。连续多少个窗口恶化才算恶化
+    kv_cache_threshold: 0.0        # 0 = 用 M7 默认 0.90
+    kv_cache_exit_ratio: 0.0       # 0 = 用 M7 默认 0.70
+  # ---- 流式实时进度上报口径 ----
+  # 它同时决定 M11 多久更新一次瞬时 TPOT、以及 M4 用多强的平滑。
+  progress:
+    chunk_interval: 0   # 0 = 用默认 16。每多少个输出增量块更新一次
+    interval_ms: 0      # 0 = 用默认 500。进度更新的最长间隔
+    instant_alpha: 0.0  # 0 = 用 M4 默认 0.3。瞬时 TPOT 的 EWMA 平滑系数
+    tpot_window: 0      # 0 = 用 M4 默认 8。"连续多个窗口恶化"的窗口长度
+
+  # ---- 长短请求分池 ----
+  # 不同输出长度的请求，瓶颈不在同一阶段：短输出（<128）看 TTFT 与队列长度，
+  # 长输出（≥256）看 TPOT、剩余 Token 与 decode 容量，超长输出需要独立实例池
+  # 或严格 Token 配额。分池给每档一套权重，并让超长档能限定实例池与配额。
+  #
+  # **默认关闭**：不配置它时路由行为与引入分池之前逐位一致（选点与成本分
+  # 逐位相同，M7 有回归测试守着）。档位名与压测工具 `loadgen -length-mix`
+  # 的档位表同名同义（其内置 max_tokens 为 96/192/384/1024）。
+  output_pools:
+    enabled: false                    # 总开关
+    short_max_tokens: 0               # 0 = 用 M7 默认 128。短档上界（不含）
+    medium_max_tokens: 0              # 0 = 用 M7 默认 256。中档上界（不含）
+    xlong_min_tokens: 0               # 0 = 用 M7 默认 1024。超长档下界（含）
+    # 各档权重覆盖。不写某一档 = 该档沿用 routing.weights；
+    # 要让某一档用 M7 的建议权重（短档重 TTFT、长档重 decode），
+    # 在 routing.output_pools.weights 下显式写出该档即可，例如：
+    #   weights:
+    #     long: {gpu: 0.15, concurrency: 0.15, ewma_ttft: 0.10, queue: 0.10,
+    #            context_mismatch: 0.10, prefix_affinity: 0.20,
+    #            tpot: 0.20, decode_queue: 0.10, decode_tokens: 0.10}
+    # 三档阈值按生效值必须**严格递增**，否则加载即失败（某档区间为空会让
+    # 该档永远取不到请求，症状却只是"这一档没有流量"）。
+    xlong:
+      endpoints: []                  # 超长档专属实例池（实例 ID）；空 = 不限制
+      token_budget_per_instance: 0   # 0 = 沿用 overload.token_budget_per_instance
+
+  # ---- 动态覆盖前缀亲和 ----
+  # 前缀亲和能改善 TTFT，但会把大量相同前缀的请求集中到同一个实例上，
+  # 把那个实例的 decode 压力推高，最终让 TPOT 恶化——收益被它自己造成的
+  # 排队吃回去。本段按"该实例的 decode 压力相对集群中位数的倍数"缩放亲和奖励：
+  #
+  #   压力正常（≤ reduce_ratio）         → 保留亲和
+  #   介于两个阈值之间                   → 线性降权，从 1.0 降到 floor_factor
+  #   达到 break_ratio                   → 系数 0，打破亲和、换实例
+  #   过载门判定该实例过载                → 系数 0（与过载门协同，不重复剔除判定）
+  #
+  # **默认关闭**：不配置它时亲和度仍是 raw × AffinityGate，成本分与选点与
+  # 引入本机制之前逐位一致（M7 有 math.Float64bits 回归测试守着）。
+  affinity_override:
+    enabled: false            # 总开关
+    reduce_ratio: 0.0         # 0 = 用 M7 默认 1.2。开始降低亲和奖励的倍数阈值
+    break_ratio: 0.0          # 0 = 用 M7 默认 1.5。打破亲和的倍数阈值（必须 > reduce_ratio）
+    floor_factor: 0.0         # 0 = 用 M7 默认 0.2。降权区间下端的系数（0~1）
+    # 过载门判定该实例过载时直接打破亲和。**不写 = true**（第 5 项方案明确要求）；
+    # 显式写 false 才关闭那一条。
+    break_on_overload: true
+
+  # ---- 网关排队与背压 ----
+  # 高负载下无条件把请求继续推给后端，会让每个实例的 decode 队列持续加深，
+  # TPOT 的 P99 明显恶化。开启本段后，选点因"全候选都忙"失败时不再立刻回
+  # 503，而是先在有界的网关队列里等一小段：
+  #
+  #   短请求优先，但给长请求保留 long_reserved_share 的最低份额
+  #   队列已满 → 429（限流：退避可恢复）
+  #   等待超时 → 503（过载：后端确实腾不出容量）
+  #   每实例 Token 速率限制：限制"往这个实例灌 Token 的速度"，而不是请求数
+  #
+  # **默认关闭**：不配置它时过载请求仍然立刻返回 503，行为与引入本项之前
+  # 完全一致（M7 有 math.Float64bits 回归测试守着）。令牌速率限制跟随本开关，
+  # 关闭时一次都不参与判定。
+  queue:
+    enabled: false              # 总开关
+    short_capacity: 0           # 0 = 用 M7 默认 256。短请求（short/medium）等待位
+    long_capacity: 0            # 0 = 用 M7 默认 64。长请求（long/xlong）等待位
+    long_reserved_share: 0.0    # 0 = 用 M7 默认 0.2。长请求最低出队份额（必须 < 1）
+    max_wait_ms: 0              # 0 = 用 M7 默认 2000。排队等待上限，超时返回 503
+    retry_interval_ms: 0        # 0 = 用 M7 默认 50。放行节流间隔，避免等待者同时重试
+    token_rate_per_instance: 0.0  # 每实例 Token 速率上限（Token/秒）；0 = 不限制
+    token_burst_per_instance: 0   # 0 = 按 速率 × 1 秒 推导。Token 速率桶容量
+
+  # ---- 容量感知评分（routing.strategy: capacity_aware）----
+  # 把"已有工作量"与"后端实际消化速度"分开计量，用
+  # `work / capacity × kv_pressure_penalty` 取代加权成本作为选点准则：
+  #
+  #   work     = running_requests + queue_weight × waiting_requests
+  #            + token_weight × inflight_tokens / target_tokens
+  #   capacity = 该实例的实时输出 Token 吞吐（Token/秒）
+  #   score    = work / capacity × kv_pressure_penalty
+  #
+  # **本段没有 enabled 键**：总开关是 routing.strategy。缺省（不写 strategy）
+  # 等价于 weighted_cost，此时本段一次都不会被读到——OFF 面的选点与成本分
+  # 与改动前逐位一致。要启用把 routing.strategy 写成 capacity_aware。
+  #
+  # KV 压力到 kv_pressure_threshold 即把实例**硬过滤**剔除（不是在评分里
+  # 轻微扣分）；无 KV 信号（后端不暴露该指标）时整条跳过，既不当成 0 也
+  # 不当成"满足"。
+  capacity:
+    queue_weight: 0.0             # 0 = 用 M7 默认 1.0。等待中请求数在 work 里的权重
+    token_weight: 0.0             # 0 = 用 M7 默认 1.0。在途 Token 折算成"等价请求数"的系数
+    target_tokens: 0.0            # 0 = 用 M7 默认 2048。Token 折算的归一化基准
+    kv_penalty_slope: 0.0         # 0 = 用 M7 默认 1.0。KV 软惩罚斜率（分数最高放大到 1+slope 倍）
+    # KV Cache 使用率的**硬过滤**进入阈值。**本键用指针表达三态**，与其他键不同：
+    #   不写这一项（当前就是没写） → 用 M7 默认 **0.90**
+    #   显式写 0                  → 关闭这条硬过滤
+    #   显式写正数                 → 用它
+    # 用普通 float64 的零值无法区分"未配置"与"显式关闭"，那会让
+    # "这个部署到底开没开 KV 硬过滤"变成无法回答的问题（本机 Mock 不暴露
+    # KV 信号，两种情况下行为一样，问题会被长期掩盖）。
+    # kv_pressure_threshold: 0.0
+    kv_pressure_exit_threshold: 0.0  # 0 = 用 M7 默认 0.80。必须小于进入阈值，否则加载即失败
+    throughput_alpha: 0.0         # 0 = 用 M7 默认 0.2。实时吞吐 EWMA 系数（0~1）
+    throughput_ttl_ms: 0          # 0 = 用 M7 默认 10000。"上一次有效吞吐"的保鲜期；超期才回退集群中位数
+    min_throughput: 0.0           # 0 = 用 M7 默认 1.0。吞吐物理下界（Token/秒），防除零
+    # 容量模式下对 routing.tie_epsilon 的覆盖值。**同样是指针三态**：
+    #   不写这一项（当前就是没写） → 用 M7 默认 **0.002**（比基础值 0.02 窄一个数量级）
+    #   显式写 0                  → 沿用 routing.tie_epsilon
+    #   显式写正数                 → 用它
+    # tie_epsilon: 0.002
+
+  # ---- 真正的网关准入（改造 2）----
+  # 每个后端**独立**维护三项预算，超预算即从候选集剔除：
+  #
+  #   max_waiting_requests  → queue gate    （该后端的等待队列长度）
+  #   max_inflight_tokens   → capacity gate （在途 Token 工作量）
+  #   max_decode_streams    → capacity gate （解码流槽位：首 Token 之后 + 未移交预留）
+  #
+  # 两道门的拒绝是**两个不同的原因**（「实例等待队列已达上限」/
+  # 「实例准入容量预算已满」），对应两个不同的处置：前者该换后端或削峰，
+  # 后者该扩容。合并成一个指标之后"该做哪件事"无法回答。
+  #
+  # 全部候选都被挡住时不直接 503：由 routing.queue 把请求放进网关等待队列，
+  # 等后端腾出预算再放行（队列满 → 429，等待超时 → 503）。
+  #
+  # **默认关闭**：不配置它时三项预算一次都不读，选点与错误码与改动前逐位一致。
+  admission:
+    enabled: false                  # 总开关
+    default:
+      max_waiting_requests: 0       # 0 = 不限制。该实例允许的等待中请求数上限
+      max_inflight_tokens: 0        # 0 = 不限制。该实例在途 Token 工作量上限
+      max_decode_streams: 0         # 0 = 不限制。该实例解码流槽位上限
+    # 按实例 ID **逐字段**覆盖 default（未列出的字段沿用 default）。
+    # 例：overrides: {mock-a: {max_decode_streams: 6}}
+    overrides: {}
+    fallback: "off"                 # off / p2c / least_pressure。后两者会绕过准入门（允许超预算）
+
+  # ---- 按「后端 × 输出长度档位」公平调度（改造 3）----
+  # 为 {实例 × short/medium/long/xlong} 的 8 个组合各维护一个赤字计数，
+  # 用 deficit round robin 分配放行机会：**评分决定顺序，DRR 只决定份额**。
+  #
+  # 目的：保证 ON 面与 OFF 面的请求构成一致——否则 pooled 口径过了、
+  # 按输出长度分层的口径仍然失败（这类失真在总量指标上看不出来）。
+  #
+  # **权重只能按实例给、不能按档位给**：按实例给时每个档位的分配比例被
+  # 缩放成同一个比值，实例的"各档构成"仍等于整体到达构成；按档位给会让
+  # 该实例的构成偏离整体构成，正是本机制要消除的失真。因此这里只有
+  # instance_weights。
+  #
+  # **默认关闭**：不配置它时赤字计数一次都不读，选点与成本分与改动前逐位一致。
+  fair_share:
+    enabled: false                  # 总开关
+    quantum: 0.0                    # 0 = 用 M7 默认 1.0。每轮补充赤字额度的基准
+    # 按实例的份额权重（缺省 1.0 = 等分）。例：overrides: {mock-a: 1.75}
+    # 权重必须为正，否则加载即失败（0 会让该实例永远拿不到放行机会）。
+    instance_weights: {}
+
+  # ---- 服务曲线 + 双预算 slack（routing.strategy: service_curve）----
+  # 用每个 {后端 × 输出档位} 单元格里最近的一批观测，在线估计该实例的服务曲线
+  # （拐点并发、放大斜率、纯解码 TPOT），据此预测本次请求的 TTFT / TPOT，再与
+  # **按输出档位**的预算比较，取 max(predicted_ttft/ttft_budget,
+  # predicted_tpot/tpot_budget) 最小者；双预算都满足者优先。
+  #
+  # 与 tail_guard / amplification_guard 的分工：那两道守卫是"降放行速率"，
+  # 本段是**选点准则**本身，因此它不是又一道门，而是另一种调度策略。
+  #
+  # **本段没有 enabled 键**：总开关是 routing.strategy。选 weighted_cost /
+  # estimated_completion / capacity_aware 时本段一次都不会被读到，路由行为
+  # 与引入它之前逐位一致。要启用把 routing.strategy 写成 service_curve。
+  #
+  # 注意：服务曲线的**观测**在任何策略下都在跑（流式收尾照常上报，
+  # /debug/instances?explain= 里的 service_curve.cells 是真实数据）；
+  # 本段影响的是它的**选点**半段。
+  #
+  # 0 = 由 M7 的 normalizeServiceCurveConfig 用默认值接管。三个例外——
+  # window_ttl_ms、knee_slope_default、tie_epsilon 的 0 是**合法且与"不写"
+  # 不同**的运营取值（不过期 / 不建模放大 / 沿用 routing.tie_epsilon），
+  # 因此不写这三项才能拿到默认值，显式写 0 就是上面的语义。
+  service_curve:
+    decode_load_mode: "legacy"  # legacy（默认）/ shadow（只诊断）/ output_only（受控选点实验）
+    decode_exposure_training: false # false 保留旧拟合；true 仅以解码期间有效在途负载 P95 拟合 TPOT 曲线
+    ttft_queue_mode: "legacy"   # legacy（默认）/ observed（阶段实测 queue/prefill 校准，要求显式开启）
+    window_samples: 64            # 每个单元格保留的最近样本数（拐点估计靠同档重复观测）
+    # window_ttl_ms: 60000        # 样本保鲜期；显式 0 = 样本不过期
+    min_samples: 8                # 置信度门槛：低于它 ConfidenceLow，为 0 ConfidenceInvalid
+    knee_tolerance: 0.10          # 拐点判据：TPOT 比该实例最低上界高出这个比例即越过拐点
+    # knee_slope_default: 0.08    # 样本不足时的放大斜率（每多一条流）；显式 0 = 不建模放大
+    knee_fallback_streams: 0.0    # 0 = 复用 routing.amplification_guard.knee_inflight（默认 6）
+    max_amplification: 4.0        # 放大系数上限，必须 ≥ 1（小于 1 会把放大变成缩小）
+    ttft_budget_ratio: 0.70       # TTFT 预算 = 0.70 × 按档 baseline_ttft_p99_ms
+    tpot_budget_ratio: 0.80       # TPOT 预算 = 0.80 × 按档 baseline_pure_tpot_p99_ms（比 TTFT 松）
+    gateway_dispatch_overhead_ms: 0.0  # 网关派发固定开销，计入 predicted_ttft；0 = 不建模
+    baseline_warmup_samples: 32   # 达到这个样本数后按档基线被冻结，不再随负载漂移
+    # tie_epsilon: 0.02           # 比值量纲的 tie 阈值；显式 0 = 沿用 routing.tie_epsilon
+    # 按输出档位的基线（档位名 → 毫秒）。档位名只能取 short / medium / long /
+    # xlong——写错的档位名不会被任何候选读到，因此加载即失败，而不是静默变成
+    # "这一档没有基线"。缺一档或值为 0 = 该档没有配置基线，此时 M7 按
+    # 「冻结 → 窗口临时值 → 候选参考量」三级回退，并把来源记进 budget_source。
+    # 没有实测标定时**不要**凭空填这两个映射：留空即可。
+    baseline_ttft_p99_ms: {}
+    baseline_pure_tpot_p99_ms: {}
+
+  # ---- 保守 TTFT 预测误差保护（默认关闭）----
+  # 支持 service_curve / weighted_cost。shadow 不改变排序；只有完整成功的后端
+  # 请求会更新 backend × 输出档位残差窗口，缓存回放/合并等待不参与。
+  prediction_guard:
+    enabled: false
+    mode: "shadow"                    # shadow 仅观测；enforce 显式参与现有选点
+    weighted_cost_max_delta: 0         # 0 保留原成本 tie；正数仅在已校准尾差明显时放宽
+    weighted_tpot_max_ratio: 0         # 0 关闭；>=1 限制首字保护允许的 TPOT 相对让步
+    weighted_inflight_max: 0           # 0 关闭；正数为首字软偏好的在途上限，含未提交租约
+    window_samples: 256
+    window_ttl_ms: 900000
+    min_samples: 30
+    underestimate_quantile: 0.90       # residual = actual TTFT - predicted TTFT
+    fallback_underestimate_ms: 100.0  # 样本不足时显式使用的保守余量
+    stale_after_ms: 5000
+    stale_penalty_ms: 50.0
+    uncertainty_ms: 25.0              # 只标记 shadow 近似并列候选
+
+# 实例可靠性与负载采集。健康探测失败会影响可用性；指标采集失败只降低信号置信度。
+breaker:
+  failure_threshold: 3
+  success_threshold: 2
+  cooldown_ms: 10000
+collector:
+  health_interval_ms: 3000
+  metrics_interval_ms: 5000
+  # 「长输出请求」判定阈值（输出 Token 数）。0 表示回落到 M4 默认值 256。
+  long_output_tokens: 0
+  # 覆盖 /metrics 解析时的标签过滤口径。默认（留空）是安全口径：
+  # 已知实例的 backend_model 时按 model_name = backend_model 精确过滤，
+  # 多模型同进程部署不会串负载。
+  #
+  # 只有当后端指标里的标签值与 backend_model 不一致时才需要它——那种情况下
+  # 每一条样本都会被默认口径筛掉（症状：日志里 metrics_scrape_failed 刷屏、
+  # /metrics 上一个实例 gauge 都没有），而配置里别处改不动它。
+  #
+  # 取值：条目形如 `标签名=值`；写 `"*"` 表示不加任何标签过滤（接受全部模型）。
+  # 例（本地 Mock 的标签是 model_name="mock"）：
+  #   metrics_label_filters:
+  #     - "model_name=mock"
+  metrics_label_filters: []
+
+# 前缀亲和只是一项受负载门控的软奖励，不保证粘连到同一实例。
+prefix:
+  enabled: true
+  ttl_seconds: 300
+  max_instances_per_prefix: 8
+
+metrics:
+  enabled: true
+  stats_interval_ms: 5000
+  # Accept 返回之前的入口观测（缺省关闭）。
+  # 打开后网关会自行创建监听器并在日志里记录连接侧的入口窗口，
+  # 并提供只读端点 GET /debug/accept-timing。
+  # backlog_sample_interval_ms 为 0 表示不采样内核 accept 队列深度。
+  accept_timing:
+    enabled: false
+    capacity: 4096
+    backlog_sample_interval_ms: 100
+
+# 默认不限流；生产部署应按实际容量为租户设置 QPS 与并发配额。
+rate_limit:
+  enabled: false
+  default_qps: 0
+  default_burst: 0
+  global_qps: 0
+  global_burst: 0
+  idle_ttl_seconds: 600
+
+# 等待上游首个响应头的上限。流式响应开始后不受此项限制。
+upstream:
+  response_header_timeout_ms: 60000
+  # 0 时网关装配使用 8192 / 2048，避免 5000 RPS 下 HTTP/1.1 连接被用完后反复拨号。
+  # 适配器构造函数在参数 <= 0 时仍是 512 / 64，供未经过装配层的调用保持原行为。
+  max_idle_conns: 0
+  max_idle_conns_per_host: 0
+
+# 失败时最多跨节点重试一次，并由令牌桶限制总重试量。
+retry:
+  enabled: true
+  budget_ratio: 0.05
+  budget_burst: 5

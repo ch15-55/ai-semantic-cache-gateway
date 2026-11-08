@@ -23,7 +23,7 @@ var semanticEmbeddingFactTerms = func() []string {
 		第一级 第二级 第三级 第四级 第一层 第二层 第三层 第四层 一级 二级 三级 四级 l1 l2 l3 l4
 		嵌入向量 嵌入 向量 集合 每条 单条 每个 单个 一个 记录 条目 键值对 键值 缓存项 缓存 层 数据 键
 		重排器 重排 接口 服务 候选 列表 打分 调用 请求 每次 单次 一次 每批 单批 一批
-		默认情况下 默认 缺省 当前 目前 实际 现在 配置项 配置 设置 采用 使用 存放 存储 保存 写入 保留 存活 留在 容纳
+		默认情况下 默认 缺省 当前 目前 实际 现在 配置项 配置 具体 设置 采用 使用 存放 存储 保存 写入 保留 存活 有效 留在 容纳
 		最多 最大 上限 有效期 有效时间 有效时长 失效窗口 过期窗口 过期时间间隔 过期时间 过期时长 存活时长 存活时间
 		保留时长 保留时间 留存时长 留存时间 保存时长 失效时间 过期 失效 到期 时间间隔 时长 时间
 		坐标分量 坐标个数 坐标值 坐标 维度数 维度 维数 向量长度 长度 分量
@@ -69,7 +69,7 @@ func semanticEmbeddingModelQuestion(query semanticEntry) string {
 		return original
 	}
 	for _, clause := range semanticClauseSplit(body) {
-		if condition := semanticClauseCondition(clause); condition != "" && !semanticEmbeddingRoutineConditionRE.MatchString(condition) {
+		if condition := semanticClauseCondition(clause); condition != "" && !semanticEmbeddingRoutineConditionRE.MatchString(condition) && !strings.HasSuffix(condition, "在默认") {
 			return original
 		}
 	}

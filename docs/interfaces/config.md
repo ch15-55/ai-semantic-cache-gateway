@@ -21,6 +21,10 @@
 
 ## 对外接口
 
+2026-11-06：`config.final.acceptance.yaml`为DG22＋P工程候选的完整脱敏配置，保留历史受测业务参数并用回环固定端口/演示身份/独立collection装配；`config.b24.acceptance.yaml`移除DG22专有decode_guard段，供冻结B24独立副本比较使用。均不代表最终性能已验收；配置schema、默认值及生产算法没有随交付入口改变。
+
+2026-11-05：新增独立实验 `routing.decode_guard`（`RoutingDecodeGuardConf`），`enabled=false`。`EffectiveDecodeGuard()`冻结零值默认：fit_window_ms=10000、calibration_end_ms=20000、occupancy_band_width=4、minimum_fit_samples=8、minimum_calibration_samples=8、maximum_sample_age_ms=60000、prompt_bounds=[128,512,2048,8192]、output_bounds=[128,256,1024]、error_quantile=.95、tradeoff_ms_per_d_ms=22.2、initialization_requests=4。仅weighted_cost可启用；负数、非法有限数、逆序边界、校准结束不晚于fit、过短max age拒绝。前4次完整初始化派发不训练，第5次选点为单调时间anchor；初始化数不匹配或出现重试必须拒绝本轮证据。M12原样装配给M7，M11仅搬运完整成功生成的同请求观测；不开新等待队列，不改Mock、缓存或分块。此为S1-DG22，不重开已关闭S2。
+
 2026-11-04：`cache.l3.execution_core` 字符串，空串或 `legacy` 为默认旧执行路径，`modular` 选择 M11 并行请求协调器，`staged` 在同一核心中消费 M8 的真实 Stage1 进度：有兼容候选才等完整查询，其余三态及早期结束按 M11 契约派发；其它值加载失败。`modular`/`staged` 不要求 `overlap_upstream=true`；`legacy` 时 `overlap_upstream` 保持既有含义。`staged` 沿用原完整查询预算，新增等待计入端到端时间，不增加固定宽限时间。该字段不自动启用 L3 或缓存，不改变预算、存储层、安全阈值和调度配置。消费模块 M11，无 M12 特殊装配；示例 `config/config.example.yaml` 显式 `legacy`。
 
 2026-10-29 新增 upstream.max_concurrent_dials（非负，0保留旧行为）；独立限制并发建连，消费模块M3/M12。尾延迟示例显式16；活动连接容量仍由max_conns_per_host决定。
@@ -659,6 +663,8 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 越界时应怎么办：如果发现需要一个 M0 没有的配置项，走铁律 4——在本文档「变更记录」登记需求，由 M0 增字段；不要在业务模块里硬编码，也不要新建一个旁路配置文件。
 
 ## 变更记录
+
+2026-11-05：新增缺省关闭的独立S1-DG22配置与`EffectiveDecodeGuard()`；冻结参数、合法值和初始化口径见对外接口，本轮不重开S2。
 
 - 2026-11-04：新增 execution_core=staged，消费真实 Stage1 进度协调派发；legacy/modular 默认及既有含义不变。
 - 2026-11-04：新增 execution_core 的 legacy/modular 枚举、默认兼容和严格加载校验。

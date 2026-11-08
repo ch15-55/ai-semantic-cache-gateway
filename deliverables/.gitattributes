@@ -1,0 +1,6 @@
+final-engineering/historical/acceptance-result.json -text whitespace=cr-at-eol
+final-engineering/historical/performance.csv -text whitespace=cr-at-eol
+final-engineering/historical/SUMMARY.json -text whitespace=cr-at-eol
+gateway-handoff-20261108/source-manifest.json -text whitespace=cr-at-eol
+gateway-handoff-20261108/source-delivery-receipt.json -text whitespace=cr-at-eol
+gateway-handoff-20261108/evidence/*.json -text whitespace=cr-at-eol

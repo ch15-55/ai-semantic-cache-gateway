@@ -1030,6 +1030,7 @@ func buildDynamicRouting(ctx context.Context, cfg *config.Config, logger *access
 	// `?explain=`，而"按预测耗时与按档预算选点"的那半段永远跑不到。
 	applyServiceCurveConfig(&sc, cfg.Routing.ServiceCurve)
 	applyPredictionGuardConfig(&sc, cfg.Routing.PredictionGuard)
+	applyDecodeGuardConfig(&sc, cfg.EffectiveDecodeGuard())
 
 	estimator := estimate.New()
 	sched, err := routing.NewScheduler(sc, reg, estimator)

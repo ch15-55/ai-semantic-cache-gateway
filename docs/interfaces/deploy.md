@@ -33,6 +33,14 @@ Linux 默认配置/数据/程序分别为 `/etc/routecache-acceptance`、`/var/l
 
 变更记录：2026-11-02，新增独立桌面验收打包契约；本候选尚未实际构建或安装，见 `docs/desktop-acceptance/validation-status.json`。
 
+### 最终工程候选入口（2026-11-06，未正式验收）
+
+`deploy/final/build.py` 为 DG22＋P 完整源集构建入口，要求 Go1.27.1，固定CGO=0、实际宿主Windows/Linux amd64、GOAMD64=v1、空GOFLAGS/GOEXPERIMENT和GOWORK=off，禁止继承外部交叉目标制造错误产物；收据绑定生产源码、配置、目标、参数和二进制SHA。候选版本标识含pending，不能视为正式发布。
+
+`config/config.final.acceptance.yaml`保留历史受测业务参数，仅使用脱敏演示身份、固定回环端口和独立collection名；L1/L2/L3开启，L2为memory，前缀亲和及upstream overlap沿用历史关闭值。`local_stack.py`默认只生成计划，显式`--run`才启真实CPU embedding/reranker、Qdrant、双Mock和网关；`--direct`只启双Mock。外部资产目录和构建目录由参数提供，资产可获取来源及全部exe/GGUF/DLL SHA见`deploy/final/assets.json`，不静默下载或替代。
+
+每个Windows服务拥有独立隐藏控制台；关闭通过精确自有控制台发CTRL_BREAK，再按共同40秒截止等待/必要强制终止。首次关闭收据记录信号、forced和退出时刻，幂等close不覆盖；进程退出不等于业务排空。真实停止时延、连续资源容量及新版本性能仍须独立验收。`rollback.py`仅在全新外部目录恢复冻结B24比较源，不覆盖候选；`race.ps1`只为测试映像采用兼容TSAN的固定布局，不修改交付网关构建或系统策略。具体命令见`deploy/final/README.md`。
+
 ### Dockerfile
 
 | 属性 | 值 |
