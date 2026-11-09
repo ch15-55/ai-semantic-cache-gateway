@@ -1,0 +1,548 @@
+{
+  "schema": "routecache-c32-historical-script-dependencies-v1",
+  "base": "deliverables",
+  "scope": "Python sources read by the historical controller retained(), graph(P), native C32 command/resolve without process creation, networking or writes, plus the historical reporter dependencies. Excludes external third-party modules.",
+  "files": [
+    {
+      "path": "acquire_timeout_diag_verify_v4.py",
+      "bytes": 47593,
+      "sha256": "630efb60a4d80820e49a8e8511673ecd5bc52146c7cf2ff913cdfbfe8e55ec49",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "acquire_timeout_diagnostic_runner_v4.py",
+      "bytes": 14643,
+      "sha256": "5419bac91963bd403a5bbfbb9c162188f839ae5b765c7f31b7bb3b38993b4d16",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "acquire_timeout_diagnostic_v4.py",
+      "bytes": 57535,
+      "sha256": "2799468f6ed9b535651906f767298ae70ca683f05fba3f0c940d54813bde11ee",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "admission.py",
+      "bytes": 2852,
+      "sha256": "2fbc7704f420bd16a9ce904c01c589254d912d0f0cfacdb8cf64a9d596ff12c1",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "archive_replace.py",
+      "bytes": 22188,
+      "sha256": "8c0236f3377b948997430512023c55f58881cd0a2fe54c26526244a934c8e5af",
+      "identity_sources": [
+        "local source observed during read-only graph reconstruction"
+      ]
+    },
+    {
+      "path": "artifact_storage.py",
+      "bytes": 1535,
+      "sha256": "8c569b355c7472a2e97b89eba635f902f18213d483298192d816b379af7aa144",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "bench.py",
+      "bytes": 18042,
+      "sha256": "6d5b550fe7a2cf1050f899797a36c38c1515112bfd9b4498adf6e8402717d8d7",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "connection_diagnostic.py",
+      "bytes": 20418,
+      "sha256": "c23fb5539edbd34f60add57c2ef08931ded43bc4288a189c9174e1a95102eed3",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "continuation-20261104-01a1a6b3/candidate-b24/native_do_binding_v24.py",
+      "bytes": 3218,
+      "sha256": "cd1a14ea63bfe639b3ec8357b315a782b1a921b71d28658c610308d25ef773de",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "continuation-20261104-01a1a6b3/candidate-b24/native_do_binding_v24_attempt2.py",
+      "bytes": 1808,
+      "sha256": "6f1385540540521d5456db22911ace476a49625d5512d4985eb31b89ca875ded",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-c30-20261105/revision-v2/live_init_capture.py",
+      "bytes": 10874,
+      "sha256": "a57ff45781fd3cae329fc2e5c0c2d763c48a888541cc0b3c4076966a9eab11ee",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-c30-20261105/revision-v2/run.py",
+      "bytes": 6391,
+      "sha256": "9429e536331944d520f9bb3db17d41f1cdb611986d4e0180a6a13b8121d8cdf9",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-c30-20261105/run.py",
+      "bytes": 20857,
+      "sha256": "56b012b20f0a6639a6a4c8a5eab7889b93311afe76b6e9a699a0207810e090f1",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-c30-20261105/service_identity.py",
+      "bytes": 9482,
+      "sha256": "8c85f21955ca27cd3f024c2281341e006dcc521c597c122e854727a8b88ef1a5",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-c30-20261105/verify.py",
+      "bytes": 6816,
+      "sha256": "b52839ce0007f58e4e127b157c4eaf28890af12a110588ea297f5202e5dabc0d",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-cache-c30-20261105/audit/audit_missing.py",
+      "bytes": 26249,
+      "sha256": "cdb610c9bae7184d95c78d2e3105cf3d80794a6181eafefe5f030e4648b34878",
+      "identity_sources": [
+        "historical parent plan",
+        "historical reporter source-bindings"
+      ]
+    },
+    {
+      "path": "dg22-cache-c30-20261105/runner/run.py",
+      "bytes": 16061,
+      "sha256": "449643f65ee314028bc53ac2632c6c382aabc90e6e6868302b169b13df85139a",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-cache-c30-20261105/runner/verify.py",
+      "bytes": 5909,
+      "sha256": "085ec4db89705f53396b5bb2f67192609d25ab2cf59b16290cd75713d3cf65f8",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-cache-c30-followup-20261105/runner/run.py",
+      "bytes": 9225,
+      "sha256": "8d5778938cf5e5428384a959fb7643bfb358c7f61a4be869c3a82d0698f6ebe5",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-cache-c30-infra2-20261105/runner/run.py",
+      "bytes": 4787,
+      "sha256": "b37b9b5899385f84f684846a3b2fe16614fc41fa5f6b6cb3f5beeade720665be",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-cache-c30-infra2-20261105/runner/verify.py",
+      "bytes": 484,
+      "sha256": "99aff42a1d2c326a86b8e427e1989449f8449dcf94925f09f80920df50897bba",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-parser-pair-20261105/runner-v2/run.py",
+      "bytes": 4162,
+      "sha256": "83855a1b417a5134f672cb72c88e4f7d143cf638202df2ee3e351cbb55a5b7e0",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-parser-pair-20261105/runner-v3/run.py",
+      "bytes": 5040,
+      "sha256": "f2410643eca379c831797e063fe33cc376d7ac2074807419ccd767534a18538a",
+      "identity_sources": [
+        "historical C32 plan",
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dg22-parser-pair-20261105/runner/run.py",
+      "bytes": 20943,
+      "sha256": "2ff606ab88b79153f8e2dd6ebb836e1c3e8c2c8e4082f8f208860cf59088e75e",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "diagnostic_runner.py",
+      "bytes": 10249,
+      "sha256": "7c2c2dc9b67bf6399f5d8619c5c04dd2aecb7440e0c744c3e8dbe9379859e163",
+      "identity_sources": [
+        "local source observed during read-only graph reconstruction"
+      ]
+    },
+    {
+      "path": "dual-track-20261104-01a1a60b/route-b/native_do_binding_v22.py",
+      "bytes": 6011,
+      "sha256": "fd96e2802af31b5b864bdb5b93e7a11367741c60b6fc7f4fa0a69f7e927e9650",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "dual-track-20261104-01a1a60b/route-b/native_do_binding_v22_attempt2.py",
+      "bytes": 5713,
+      "sha256": "652ff408d24d04ee08180b05e79f1b252194bbc0b3b26b1e85e52ebe34faf089",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "helpers.py",
+      "bytes": 14672,
+      "sha256": "1d5bc2cf90ca72322d8e7ad9517c867ec7d2dd49ebd2cdbc919dc9eabc4d6a7b",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "heterogeneous-c30-20261105/run.py",
+      "bytes": 16111,
+      "sha256": "c9a6652991fef40238bebb97f3ad8cd7fba57093ec1203ad0d53eb43a6fa933b",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "heterogeneous-c30-20261105/verify.py",
+      "bytes": 5541,
+      "sha256": "94b10dfc0aef810495734bd0431b214642787cca7486948bdd96b22c1bafe987",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "heterogeneous-c64-20261105/run.py",
+      "bytes": 4879,
+      "sha256": "a8bb678a791b87d2945beca90209a98de2dd292b8cb322dc3eddcaf7d9877389",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "heterogeneous-c64-20261105/verify.py",
+      "bytes": 552,
+      "sha256": "66f20d525aae57eef5508e428f56f3582c75b136f52eb48763be3d948b3ba28e",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "independent_verify.py",
+      "bytes": 53165,
+      "sha256": "9b0eff297b556e3b697f982768d4842f9e309ddaa7ff1db7465045a6498f021b",
+      "identity_sources": [
+        "historical parent plan",
+        "historical reporter source-bindings"
+      ]
+    },
+    {
+      "path": "live_inventory_retry_v2.py",
+      "bytes": 12247,
+      "sha256": "22658666d8c2c64168ec6edcf7fc3c4f7851e2bea2c63c7cd1e8a584828a4b1a",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "log_capture.py",
+      "bytes": 1553,
+      "sha256": "8c5a81762d0674d38cecb83b325c580a042abab03f317f837c1591f3c8862159",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "matrix_timed_controller_v4.py",
+      "bytes": 27582,
+      "sha256": "3838da6211b315ea3bd78ff17404d02d4ee0e3d14be16a1187e2453e43bcf845",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "matrix_timed_controller_v5.py",
+      "bytes": 9667,
+      "sha256": "9589ef7225d40920802bd5f9925b5e04026968f6688b34b8be6fd16e77b26d83",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "matrix_timed_verify_v2.py",
+      "bytes": 16170,
+      "sha256": "1394fbae2bdb1dc110ad5b0f6840541f92797343b4dc964c62c54d50bd3b03e5",
+      "identity_sources": [
+        "historical parent plan",
+        "historical reporter source-bindings"
+      ]
+    },
+    {
+      "path": "matrix_timed_verify_v4.py",
+      "bytes": 3854,
+      "sha256": "f16c4635bce01ef0a5638a2045f3024ab5791421917151b808950f73af5e8ce2",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "matrix_timed_verify_v5.py",
+      "bytes": 1909,
+      "sha256": "51d1f595e011a574f21ef391f0f70d887be00b3a0a204e303768834e6d936e88",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "native_end_functional_pilot.py",
+      "bytes": 19411,
+      "sha256": "e79fc745e77ea4ba36f98c0b381e2c6e5ce150980c3326e3af8b3342adb1ecab",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "native_phase_log_gate_v1.py",
+      "bytes": 9440,
+      "sha256": "7c9d064071d5852b5342a6931f066dce6066616d4991e8187254ed075934f416",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "native_stack.py",
+      "bytes": 33806,
+      "sha256": "0b0ef5677ec2e399f1fefcf495834f58733dc1ed215d1bdd8929f0298842d807",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "overhead-c64-20261105/enum-extension.py",
+      "bytes": 4989,
+      "sha256": "cb367726ff94e2509df079f90aaeeeababebeb695713e8d9ec47625aa0f1f765",
+      "identity_sources": [
+        "local source observed during read-only graph reconstruction"
+      ]
+    },
+    {
+      "path": "overhead-c64-20261105/execute.py",
+      "bytes": 5062,
+      "sha256": "a794799ad517cee2e1b69d64e8a90c8cd6937ea35eb395bb9062f7f50015a423",
+      "identity_sources": [
+        "local source observed during read-only graph reconstruction"
+      ]
+    },
+    {
+      "path": "overhead-c64-20261105/run.py",
+      "bytes": 15366,
+      "sha256": "e3f9cca9ba0d1766894950aac1660d9b81b64c0eb0c0043c7adceb0c5ade7567",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "queue-c64-20261105/compaction_inventory.py",
+      "bytes": 2610,
+      "sha256": "78db766aad38ffb4c372bc1fb2f9f06e846180a3df84a4da88621cab39326264",
+      "identity_sources": [
+        "local source observed during read-only graph reconstruction"
+      ]
+    },
+    {
+      "path": "queue-c64-20261105/run-reverse-v2.py",
+      "bytes": 2967,
+      "sha256": "7abd36d8b56dda6ecccb2acaaa26c056843f6c1d53f3b3ba094139f5ab0b6d54",
+      "identity_sources": [
+        "local source observed during read-only graph reconstruction"
+      ]
+    },
+    {
+      "path": "queue-c64-20261105/run.py",
+      "bytes": 9352,
+      "sha256": "6645d2b5fba419fdfc9b5f30708aa795de5556fc8405de62efaed4b1a83d4e6a",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "record_end_observation_gate_v2.py",
+      "bytes": 8945,
+      "sha256": "b95923618242f0cde05fbfa0325c2185c147c960c7c136c66bea05a3905aea14",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "scheduler-c64-20261105-infra2/quiescence-validator-v2.py",
+      "bytes": 9811,
+      "sha256": "b5d3575e38361074d1230e9ac3a1ea71c97aa67e1b79b70931f80f0e18db2ec9",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "scheduler-c64-20261105-infra2/quiescence-validator-v3.py",
+      "bytes": 3185,
+      "sha256": "6db57326e63aaa7cd9f696d0899cec16926699bf524183af3b76ec1090196053",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "scheduler-c64-20261105-infra2/run.py",
+      "bytes": 4382,
+      "sha256": "1e215aee134ac69b331fe2b2ab1813186aa13e24a379e41f5881e38f2bb4630b",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "scheduler-c64-20261105/run.py",
+      "bytes": 16865,
+      "sha256": "ff2f0c0e17937494dfcfefd1715a0433f4795b528f4a4e5130634cb277820fce",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "scheduler-c64-20261105/verify.py",
+      "bytes": 6681,
+      "sha256": "931ea067f6b03be5d0c9b00b8cb644e4deed6ea0cf12dd02ddbe3101c5d811e1",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "scheduler-followup-20261105/native-dg22/run.py",
+      "bytes": 17468,
+      "sha256": "24bd0460a27f03ec0ad0c8d88efe143708ee3dd81678617e7aea049f028a9f8d",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "scheduler_audit.py",
+      "bytes": 4438,
+      "sha256": "addb25615c5bc381faffaf99c572fb5b4c4dd027eb58bd4f153b451403aafc8f",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "storage_inventory.py",
+      "bytes": 6839,
+      "sha256": "29f28ddbf9b9d7a0503acdd904aa90ca55e481f468f1d9323489139dbec68105",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "strict_runner.py",
+      "bytes": 15510,
+      "sha256": "ab93226d22190320822ade35db7c047a76b1a5a2e8378f66158e51f9285f6f5c",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "takeover-20261104-01a1a514/overlap-v19/overlap_cost_gate_v2.py",
+      "bytes": 17265,
+      "sha256": "c5e4789cc15af3aeb13306afe2ca9db7351c47576925a2dca4258e4359995d01",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "takeover-20261104-01a1a514/overlap-v19/overlap_do_controller_v1.py",
+      "bytes": 21299,
+      "sha256": "7f31c5e379ecf4cfffa1d97e78944a8f760be7929fdfeced52b295fac9a9ddd8",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "takeover-20261104-01a1a514/overlap-v19/overlap_do_cost_v1.py",
+      "bytes": 10148,
+      "sha256": "a8c85308f7720145b84ea4e859562c29d1bb195e4320f382a413445ea54275cc",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "takeover-20261104-01a1a514/overlap-v19/overlap_do_verifier_v1.py",
+      "bytes": 1818,
+      "sha256": "fb0f045df500a470eecbc8c3f2e3303f313930bb82a7b13167f429b05bde503e",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "takeover-20261104-01a1a514/overlap-v19/overlap_oo_verifier_v2.py",
+      "bytes": 4220,
+      "sha256": "57061a04ec114251805303a66911131f44a910131b7c81327de7c32a80e48e60",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "takeover-20261104-01a1a514/veto_scalar_gate.py",
+      "bytes": 1861,
+      "sha256": "77f4699f3bc71d5f6f2d0bcf80d043c3e7a536168873888e9b3fc343a28b023e",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "takeover-20261104-01a1a514/wrapper_verifier.py",
+      "bytes": 4631,
+      "sha256": "f57ab26731657c5d59aad4c25c61ee1629f64964afffc0425ddd7924276b84e4",
+      "identity_sources": [
+        "historical parent plan"
+      ]
+    },
+    {
+      "path": "workload.py",
+      "bytes": 12169,
+      "sha256": "1be7d77222256ed7e3f36da2207410c844ec9244c7e6e25fd1983eecd9cfd870",
+      "identity_sources": [
+        "historical parent plan",
+        "historical reporter source-bindings"
+      ]
+    }
+  ]
+}

@@ -2,6 +2,8 @@
 
 本次发布交付 **DG22＋P 完整缓存网关源码、B24 回退源、构建入口、历史压测与验收证据**。DG22＋P 处于工程候选状态。R13 正式组在容量预检停止，C32 完成 0/6 臂，C64 完成 0/2 臂；当前版本的 TTFT、TPOT、RPS 均为 **NOT_RUN**。[正式回执](evidence/R13-ACCEPTANCE-EXECUTION-RECEIPT.json) · [工程验收表](../final-engineering/ACCEPTANCE.md)
 
+[下载入口与 C32/C64 直连、网关压测命令](../../tools/final_acceptance/README.md)
+
 ## 从源码开始
 
 1. 从仓库根执行 `python deploy/final/build.py --output output/final-build`。使用空输出目录，按生成的构建收据核对 Go 网关、Mock 和源码身份。DG22＋P 使用 `config/config.final.acceptance.yaml`，L1/L2/L3 全开，online_epochs 关闭。[构建及本地启动](../../deploy/final/README.md) · [部署配置](../../config/config.final.acceptance.yaml) · [源码清单](source-manifest.json) · [源码包交付收据](source-delivery-receipt.json)

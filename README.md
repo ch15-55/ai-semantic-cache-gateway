@@ -4,7 +4,7 @@
 
 网关工程候选为 **DG22＋P 全缓存**，默认关闭 online_epochs，B24 可独立回退。R13 正式验收在容量预检停止，新增计费 0 秒，C32/C64 共 8 臂均未运行。历史单次 C32 固定 Mock 对照的 TTFT P99 降低 49.59%、全请求平均 TPOT 降低 38.93%、成功 RPS 提高 69.75%；TTFT P50 和 TPOT P50 分别升高 30.41% 和 10.33%。
 
-[交接、证据清单与下一步](deliverables/gateway-handoff-20261108/README.md) · [构建与回退](deploy/final/README.md) · [下载完整交接材料](https://github.com/ch15-55/ai-semantic-cache-gateway/releases/tag/gateway-handoff-20261108)
+[交接、证据清单与下一步](deliverables/gateway-handoff-20261108/README.md) · [构建与回退](deploy/final/README.md) · [AIPerf 压测脚本与命令](tools/final_acceptance/README.md) · [下载完整交接材料](https://github.com/ch15-55/ai-semantic-cache-gateway/releases/tag/gateway-handoff-20261108)
 
 ## 本阶段交付收尾（2026-11-06）
 

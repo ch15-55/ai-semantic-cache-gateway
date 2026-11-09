@@ -9,6 +9,7 @@ import argparse
 import gzip
 import hashlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -20,6 +21,14 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 INPUT_SHA = "51ad3cbd43a694b5a9b3590d947a1e174a6b50d371d4ef8dd915a71eadbff4ef"
 LABEL_SHA = "f2354797140e0338c021773a0aaaf5d51d86ee1332caa0da32a24f0e7bce876d"
+
+
+# This snapshot is loaded by its sibling path so script, module, and external
+# importlib entry points all resolve the same profile policy.
+profile_spec = importlib.util.spec_from_file_location(
+    "routecache_sealed_profiles", Path(__file__).with_name("sealed_profiles.py"))
+sealed_profiles = importlib.util.module_from_spec(profile_spec)
+profile_spec.loader.exec_module(sealed_profiles)
 
 
 def digest(path):
@@ -43,36 +52,32 @@ def unpack(target):
     return result
 
 
-def command(python, role, urls, inputs, out, concurrency=32):
-    if concurrency not in (32, 64):
-        raise ValueError("Only registered C32/C64 shapes")
-    if len(urls) != (2 if role == "D" else 1) or len(set(urls)) != len(urls):
-        raise ValueError("D needs two direct URLs; G needs one gateway URL")
+def command(python, role, urls, inputs, out, concurrency=32, protocol="portable"):
+    if protocol not in ("portable", "acceptance"):
+        raise ValueError("Unknown profile protocol")
+    endpoints = []
     for value in urls:
         parsed = urlsplit(value)
         if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or
                 not parsed.port or parsed.path not in ("", "/") or
-                parsed.query or parsed.fragment or parsed.username or parsed.password):
+                parsed.query or parsed.fragment or parsed.username is not None or parsed.password is not None):
             raise ValueError("Only distinct local base URLs are supported")
-    argv = [str(python), "-m", "aiperf", "profile", "--model", "DeepSeek33BV3"]
-    for url in urls:
-        argv.extend(("--url", url.rstrip("/")))
-    return argv + [
-        "--endpoint-type", "chat", "--api-key", "<KEY_FROM_ENV>", "--streaming",
-        "--input-file", str(inputs), "--custom-dataset-type", "mooncake_trace",
-        "--no-fixed-schedule", "--dataset-sampling-strategy", "sequential",
-        "--concurrency", str(concurrency), "--request-count", "48000",
-        "--request-timeout-seconds", "120", "--wait-for-model-timeout", "0",
-        "--tokenizer", "builtin", "--use-server-token-count", "--use-legacy-max-tokens",
-        "--random-seed", "2026110303", "--workers-max", "4", "--record-processors", "2",
-        "--ui", "none", "--no-gpu-telemetry", "--log-level", "NOTICE",
-        "--export-level", "raw", "--export-http-trace", "--artifact-dir", str(out / "artifacts"),
-        "--url-strategy", "round_robin", "--benchmark-duration", "600" if concurrency == 32 else "60",
-        "--benchmark-grace-period", "120",
-    ]
+        endpoints.append(f"http://127.0.0.1:{parsed.port}")
+    args = sealed_profiles.command(python, role, endpoints, inputs, out / "artifacts", concurrency)
+    if protocol == "portable":
+        # The original standalone profile uses the same cap and worker layout at C32 and C64.
+        args[args.index("--api-key") + 1] = "<KEY_FROM_ENV>"
+        for flag, value in (("--request-count", "48000"), ("--workers-max", "4"), ("--record-processors", "2")):
+            args[args.index(flag) + 1] = value
+    return args
 
 
-def resolve(argv):
+def resolve(argv, protocol="portable"):
+    if protocol not in ("portable", "acceptance"):
+        raise ValueError("Unknown profile protocol")
+    if protocol == "acceptance":
+        concurrency = int(argv[argv.index("--concurrency") + 1])
+        return sealed_profiles.resolve(argv, concurrency)
     from aiperf.cli_commands.profile import app
     from aiperf.config.flags.resolver import resolve_config
     _, bound, unused = app.parse_args(argv[4:], exit_on_error=False, print_error=False)
@@ -155,6 +160,7 @@ def main():
     inputs = sub.add_parser("unpack")
     inputs.add_argument("destination", type=Path)
     profile = sub.add_parser("profile")
+    profile.add_argument("--protocol", choices=("portable", "acceptance"), default="portable")
     profile.add_argument("--role", choices=("D", "G"), required=True)
     profile.add_argument("--url", action="append", required=True)
     profile.add_argument("--input", type=Path, required=True)
@@ -170,11 +176,12 @@ def main():
         raise RuntimeError("Install the pinned AIPerf 0.13.0 environment")
     if digest(args.input) != INPUT_SHA:
         raise ValueError("Use the byte-identical frozen C32 input")
-    argv = command(sys.executable, args.role, args.url, args.input.resolve(), args.out.resolve(), args.concurrency)
-    resolved = resolve(argv)
+    argv = command(sys.executable, args.role, args.url, args.input.resolve(), args.out.resolve(), args.concurrency, args.protocol)
+    resolved = resolve(argv, args.protocol)
     args.out.mkdir(parents=True, exist_ok=False)
     receipt = {"scope": "native_profile_reproduction_only", "formal_acceptance": "NOT_EVALUATED",
                "aiperf": "0.13.0", "input_sha256": INPUT_SHA, "entry_sha256": digest(__file__),
+               "protocol": args.protocol, "profile_source_sha256": digest(sealed_profiles.__file__),
                "command_redacted": argv, "resolved": resolved, "execute": args.execute,
                "limitations": ["Requires pre-started isolated stack and four separately recorded primes",
                                "Native profile does not prove precise SSE concurrency, cache provenance, resource limits or stability",
@@ -187,7 +194,8 @@ def main():
     key = os.environ.get(args.key_env)
     if not key:
         raise ValueError("Missing local key environment variable")
-    argv[argv.index("<KEY_FROM_ENV>")] = key
+    actual_argv = argv.copy()
+    actual_argv[actual_argv.index("--api-key") + 1] = key
     env = os.environ.copy()
     env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PYTHONDONTWRITEBYTECODE="1",
                HF_HUB_OFFLINE="1", TOKENIZERS_PARALLELISM="false",
@@ -197,7 +205,7 @@ def main():
                AIPERF_HTTP_CONNECTION_LIMIT="384", AIPERF_SERVICE_HEARTBEAT_MISSED_THRESHOLD="24",
                AIPERF_ZMQ_PULL_MAX_CONCURRENCY="1024")
     with (args.out / "aiperf.stdout.log").open("xb") as stdout, (args.out / "aiperf.stderr.log").open("xb") as stderr:
-        result = run_owned(argv, env, stdout, stderr, 780 if args.concurrency == 32 else 240)
+        result = run_owned(actual_argv, env, stdout, stderr, 780 if args.concurrency == 32 else 240)
     with (args.out / "process-result.json").open("x", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2)
     if result["returncode"] != 0 or result["error"] or result["cleanup_failures"]:

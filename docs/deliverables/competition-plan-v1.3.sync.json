@@ -4,13 +4,13 @@
   "generator": "tools/documents/build_project_plan.py",
   "schema_version": 1,
   "tracked_sources": {
-    "README.md": "62ee0a05afdcbdc81d5bac417cf85cb4a7c859e99eece2f730288f5a26ca0b44",
+    "README.md": "f45c03fdcfd9b14a04eb719c0f16a48f4e6375b4063f32a8501c2d4aed246dee",
     "docs/architecture/2026-09-22-competition-plan-alignment.md": "1335edd93fa240adc1b5aea4ecd31411bcf03feff262d4c2cbc597e011735e07",
     "docs/interfaces/api.md": "7ddd055e33b3a97bc63df99ebc66ceeca01cb2ffa1f6f9656dd68c2fcdbbbac4",
     "docs/interfaces/cache.md": "1dd3a86ed0b63ab1834e52bff2e779d0ba1606cabbc8613e5c685f8356a6ee64",
     "docs/interfaces/config.md": "8ee7f029de7ca53ee747ac8d18f472bccb6449720a8444724578095880866c58",
     "docs/interfaces/gateway.md": "34214a1ef2c6bc5101244d36eff0e0a1ac4515862f067f4868ef59de0a0b63f4",
-    "docs/interfaces/tooling.md": "db8d3c7b414f90afc13e4b3e4d84d42d51acb4af3b5ba8de8ac3175c6bdcd580",
+    "docs/interfaces/tooling.md": "47841b8f94042b45a210d1c15feea9295250d1406f7daf4dd036739f99fbcc8f",
     "tools/documents/build_project_plan.py": "e3b1f0e4335e8f53d6c9cb824ad083e8662c150d57bbd33f7a6595bd55be022a"
   }
 }
