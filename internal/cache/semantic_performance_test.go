@@ -21,6 +21,7 @@ func TestSemanticQdrantLoadRequestsOnlyIndexMetadata(t *testing.T) {
 	e.ID = "a6216c83-731a-4f53-9698-930815a813ae"
 	e.StoredAt, e.ExpiresAt = time.Now(), time.Now().Add(time.Hour)
 	e.Value = bytes.Repeat([]byte("large-answer"), 10000)
+	e.Session, e.taskContextFree = "private prior history", false
 	var point map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {
@@ -44,7 +45,7 @@ func TestSemanticQdrantLoadRequestsOnlyIndexMetadata(t *testing.T) {
 		}
 		payload := map[string]any{}
 		for _, key := range body.WithPayload.Include {
-			if key == "value" || key == "session" || key == "content_type" {
+			if key == "value" || key == "content_type" {
 				t.Errorf("unneeded index field: %s", key)
 			}
 			payload[key] = point["payload"].(map[string]any)[key]
@@ -60,7 +61,7 @@ func TestSemanticQdrantLoadRequestsOnlyIndexMetadata(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("load: %v %v", entries, err)
 	}
-	if !sameSemanticFence(e, entries[0]) || !reflect.DeepEqual(e.Slots, entries[0].Slots) || entries[0].Question != e.Question || len(entries[0].Value) != 0 {
+	if !sameSemanticFence(e, entries[0]) || !reflect.DeepEqual(e.Slots, entries[0].Slots) || entries[0].Question != e.Question || len(entries[0].Value) != 0 || entries[0].Session != "" || entries[0].taskContextFree {
 		t.Fatal("index metadata changed or answer retained")
 	}
 	index := newSemanticIndex(DefaultStage1Options())

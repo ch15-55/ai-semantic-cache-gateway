@@ -28,6 +28,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -90,17 +92,17 @@ func (a VLLMAdapter) Scrape(_ context.Context, inst registry.InstanceView, body 
 	}
 
 	if v, ok := registry.ParsePrometheusMetric(body, "vllm:num_requests_running", filters); ok {
-		out.Running = registry.Some(int64(v))
+		out.Running = countMetric(v)
 	}
 	if v, ok := registry.ParsePrometheusMetric(body, "vllm:num_requests_waiting", filters); ok {
-		out.Waiting = registry.Some(int64(v))
+		out.Waiting = countMetric(v)
 		// 同一个读数也是 decode 负载信号：vLLM 的 waiting 队列就是
 		// "还没被调度进 decode 批次"的请求。
 		//
 		// 它与 Waiting 同源是**事实**而不是设计失误，因此两者同时给非 0
 		// 权重等于把同一个物理量计入两次；M0 的样例配置把队列权重拆成
 		// queue + decode_queue 两项，就是为此留出的调节手段。
-		out.DecodeQueue = registry.Some(int64(v))
+		out.DecodeQueue = countMetric(v)
 	}
 
 	// 当前 decode 批次的待产出 Token 总数。
@@ -111,7 +113,7 @@ func (a VLLMAdapter) Scrape(_ context.Context, inst registry.InstanceView, body 
 	// decode_tokens 管道在本地**可被端到端验证**；真机上它自然是无效位，
 	// 调度按"不确定"处理，绝不会被 0 冒充成"没有在生成的 Token"。
 	if v, ok := registry.ParsePrometheusMetric(body, "vllm:num_decoding_tokens", filters); ok {
-		out.DecodingTokens = registry.Some(int64(v))
+		out.DecodingTokens = countMetric(v)
 	}
 
 	// KV Cache 使用率。vLLM 的 gpu_cache_usage_perc 本身就是 KV 占用率
@@ -134,9 +136,9 @@ func (a VLLMAdapter) Scrape(_ context.Context, inst registry.InstanceView, body 
 	// 区间增量由 M4 在连续两次有效采集之间计算（累计值本身没有时间维度，
 	// 且引擎重启会归零）。
 	if sum, ok := registry.ParsePrometheusMetric(body, "vllm:time_per_output_token_seconds_sum", filters); ok {
-		if cnt, cntOK := registry.ParsePrometheusMetric(body, "vllm:time_per_output_token_seconds_count", filters); cntOK {
+		if cnt, cntOK := registry.ParsePrometheusMetric(body, "vllm:time_per_output_token_seconds_count", filters); cntOK && sum >= 0 && countMetric(cnt).Valid {
 			out.TPOTSecondsSum = registry.Some(sum)
-			out.TPOTSampleCount = registry.Some(int64(cnt))
+			out.TPOTSampleCount = countMetric(cnt)
 		}
 	}
 
@@ -154,9 +156,9 @@ func (a VLLMAdapter) Scrape(_ context.Context, inst registry.InstanceView, body 
 	} {
 		hits, hitsOK := registry.ParsePrometheusMetric(body, pair.hits, filters)
 		queries, queriesOK := registry.ParsePrometheusMetric(body, pair.queries, filters)
-		if hitsOK && queriesOK {
-			out.PrefixCachedTokens = registry.Some(int64(hits))
-			out.PrefixCacheQueries = registry.Some(int64(queries))
+		if hitsOK && queriesOK && countMetric(hits).Valid && countMetric(queries).Valid {
+			out.PrefixCachedTokens = countMetric(hits)
+			out.PrefixCacheQueries = countMetric(queries)
 			break
 		}
 	}
@@ -256,13 +258,13 @@ func (a LlamaCppAdapter) Scrape(_ context.Context, _ registry.InstanceView, body
 	out := registry.BackendMetrics{Source: a.Name()}
 
 	if v, ok := registry.ParsePrometheusMetric(body, llamaMetricRequestsProcessing, nil); ok {
-		out.Running = registry.Some(int64(v))
+		out.Running = countMetric(v)
 	}
 	if v, ok := registry.ParsePrometheusMetric(body, llamaMetricRequestsDeferred, nil); ok {
-		out.Waiting = registry.Some(int64(v))
+		out.Waiting = countMetric(v)
 		// 同一个读数也是 decode 负载信号：requests_deferred 就是
 		// "因为槽位已满而排队等待"的请求（与 vLLM 的 waiting 队列同义）。
-		out.DecodeQueue = registry.Some(int64(v))
+		out.DecodeQueue = countMetric(v)
 	}
 	if v, ok := registry.ParsePrometheusMetric(body, llamaMetricPromptTokensPerSec, nil); ok {
 		out.PromptTokensPS = registry.Some(v)
@@ -271,16 +273,16 @@ func (a LlamaCppAdapter) Scrape(_ context.Context, _ registry.InstanceView, body
 		out.DecodeTokensPS = registry.Some(v)
 	}
 	if v, ok := registry.ParsePrometheusMetric(body, llamaMetricPromptCachedTotal, nil); ok {
-		out.PrefixCachedTokens = registry.Some(int64(v))
+		out.PrefixCachedTokens = countMetric(v)
 	}
 
 	// 后端 TPOT：累计生成耗时 / 累计生成 Token 数。
 	// llama.cpp 没有直方图，但这两个 counter 的区间增量同样给出
 	// "每输出 Token 平均耗时"，与 vLLM 的直方图口径一致（秒/token）。
 	if sec, ok := registry.ParsePrometheusMetric(body, llamaMetricPredictedSecondsTotal, nil); ok {
-		if tok, tokOK := registry.ParsePrometheusMetric(body, llamaMetricPredictedTokensTotal, nil); tokOK {
+		if tok, tokOK := registry.ParsePrometheusMetric(body, llamaMetricPredictedTokensTotal, nil); tokOK && sec >= 0 && countMetric(tok).Valid {
 			out.TPOTSecondsSum = registry.Some(sec)
-			out.TPOTSampleCount = registry.Some(int64(tok))
+			out.TPOTSampleCount = countMetric(tok)
 		}
 	}
 
@@ -385,8 +387,11 @@ func (a NVMLSidecarAdapter) scrapeGPU(ctx context.Context, url string) (float64,
 				return 0, fmt.Errorf("sidecar 响应超过 %d 字节", limit)
 			}
 		}
-		if rerr != nil {
+		if rerr == io.EOF {
 			break
+		}
+		if rerr != nil {
+			return 0, fmt.Errorf("读取 sidecar 响应失败: %w", rerr)
 		}
 	}
 	return ParseGPUUsage(string(buf))
@@ -438,7 +443,7 @@ func ParseGPUUsage(body string) (float64, error) {
 	if f, err := parseLooseNumber(trimmed); err == nil {
 		return normalizeGPU(f), nil
 	}
-	return 0, fmt.Errorf("无法从 sidecar 响应解析 GPU 利用率: %.80s", trimmed)
+	return 0, fmt.Errorf("无法从 sidecar 响应解析 GPU 利用率")
 }
 
 // parseLooseNumber 解析 "25"、"25 %"、"25.0 %" 这类宽松数字写法。
@@ -447,7 +452,20 @@ func parseLooseNumber(s string) (float64, error) {
 	if len(fields) == 0 {
 		return 0, fmt.Errorf("空字符串")
 	}
-	return strconv.ParseFloat(strings.TrimSuffix(fields[0], "%"), 64)
+	v, err := strconv.ParseFloat(strings.TrimSuffix(fields[0], "%"), 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, fmt.Errorf("GPU 利用率不是有限数字")
+	}
+	return v, nil
+}
+
+// countMetric prevents invalid exporter gauges/counters from wrapping during
+// conversion and masquerading as a valid idle/negative routing signal.
+func countMetric(v float64) registry.Optional[int64] {
+	if math.IsNaN(v) || math.IsInf(v, 0) || v < 0 || v >= float64(math.MaxInt64) || math.Trunc(v) != v {
+		return registry.None[int64]()
+	}
+	return registry.Some(int64(v))
 }
 
 // normalizeGPU 把各种量纲统一到 0~1。

@@ -9,6 +9,7 @@
 | 路径 | 允许读写 |
 | --- | --- |
 | `internal/config/config.go` | ✅ 本模块 |
+| `internal/config/semantic_reuse_shadow.go` | ✅ 本模块：复核配置生效值与校验 |
 | `internal/config/*_test.go` | ✅ 本模块 |
 | `config/*.yaml` | ✅ 本模块（配置样例与各场景配置） |
 | `.env.example` | ✅ 本模块 |
@@ -20,6 +21,35 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+2026-11-12 显式复核放行模式冻结：新增 `cache.l3.reuse_shadow.mode`（`SemanticReuseShadowConfig.Mode string`）。原键名为兼容保留；空串或 `shadow` 经 `EffectiveReuseShadow()` 生效为 `shadow`，只观察、不返回缓存。只有显式 `enforce` 才启用 M8 的实际复核放行路径，并必须同时满足 `cache.enabled=true`、`cache.l3.enabled=true`、`cache.l3.reuse_shadow.enabled=true` 与 `cache.l3.mode=enforce`；其它字符串或非法组合加载失败。所有既有预算、连接参数及其上限不变，旧配置未写 mode 时真实命中/拒绝行为不变。enforce 的安全门、输出绑定、隔离与真实 HIT 语义由 M8 契约规定；M0 不进行模型判定或网络调用。Mock 判定仅用于路径测试，不建立真实语义准确率。
+
+2026-11-12 复核影子路径配置冻结：`cache.l3.reuse_shadow` 对应 `SemanticCacheConfig.ReuseShadow SemanticReuseShadowConfig`，仅 M8 消费，M12 原样装配。`(*SemanticCacheConfig).EffectiveReuseShadow() SemanticReuseShadowConfig` 返回副本并补齐下表零值默认，原配置字段保持不变，nil 接收者也返回默认关闭值。M0 不发网络请求。
+
+| YAML 字段 | Go 字段与类型 | 缺省 / 0 生效值 | 校验 |
+| --- | --- | --- | --- |
+| `enabled` | `Enabled bool` | false | true 必须同时启用 cache 与 L3 |
+| `mode` | `Mode string` | `shadow` | 空串 / `shadow` 只观察；`enforce` 必须同时启用 cache、L3、reuse_shadow 且 L3.mode=enforce；其它值拒绝 |
+| `endpoint` | `Endpoint string` | 空 | 启用时必须为完整 HTTP(S) 请求 URL，禁止 userinfo、query、fragment；不拼接路径、不配置默认公网地址 |
+| `model` | `Model string` | 空 | 启用时 trim 后非空 |
+| `api_key` | `APIKey string` | 空 | 可空以支持已明确无认证的本地服务；只使用本字段，禁止借用其它服务凭据；可经现有 `${VAR:-}` 展开 |
+| `timeout_ms` | `TimeoutMS int` | 1000 | 0..60000；M8 作为整个影子任务（检索、重排、复核）的总时限，单次 Review 仍不得超过剩余 context |
+| `max_response_bytes` | `MaxResponseBytes int64` | 65536 | 0..1048576，限制复核器单次 HTTP 响应 |
+| `max_candidates` | `MaxCandidates int` | 2 | 0..2，生效只允许 1 或 2 |
+| `max_concurrent` | `MaxConcurrent int` | 2 | 0..64；满槽立即 skip，零等待队列 |
+| `max_calls` | `MaxCalls int64` | 1000 | 0..1000000；每进程每个复核器的调用预留名额上限，启动重置，非跨进程持久预算；取消可能消耗名额而没有实际出站，HTTP 尝试数不得超过已预留数，不把预留计数称为实际出站量 |
+
+负数与超过上界始终拒绝；关闭时 endpoint/model 可空且不构造调用。启用时任何必需配置不完整即加载失败；api_key 不允许换行，校验错误不得回显 endpoint、密钥或模型原文。`mode=shadow` 的结果只统计，不能改变原 L3 命中、拒绝或正文；显式 enforce 仍必须经过 M8 的安全放行条件。数值、单位、否定、任务目标、条件与输出要求的明确冲突和原隔离围栏不能被模型意见覆盖。候选、并发与调用预算均有界，不新增无界队列。本轮默认关闭且 mode=shadow 的样例见 `config/config.example.yaml`。
+
+2026-11-11 静态知识库：`cache.read_only`（`CacheConfig.ReadOnly bool`）默认 false，原样交 M8 `Options.ReadOnly`。true 允许已有精确/语义查询与统计、索引刷新，但禁止新正文写入及 L3 向精确层提升。它不改变缓存键、质量门或七围栏。预置与在线学习需使用 false；质量评估可在导入完成后重启为 true，避免把评估查询学习成新知识。
+
+2026-11-11 检索调优：新增 `cache.l3.vector_store.hnsw_ef`（`SemanticVectorStoreConfig.HNSWEF int`）。0 不覆盖 Qdrant 原生搜索宽度；正数仅允许 qdrant，作为每次检索的 `params.hnsw_ef`；负数拒绝。该参数不改候选数、质量阈值或围栏。collection 的 HNSW 构建配置仍由独立部署/维护流程管理。
+
+2026-11-11 资源上限：`prefix.max_entries` 与 `prefix.max_shared_publishes` 为非负整数，0 由 M9 分别取默认 16384 和 16；负数拒绝。M12 原样映射至 `prefix.Options.MaxEntries` / `MaxSharedPublishes`。达到容量或发布并发上限时仅丢弃软亲和提示，不拒绝业务请求；生效统计与细节见 M9 契约。
+
+2026-11-11 安全审查：新增 `NormalizeModels([]ModelConfig) ([]ModelConfig, error)`，供文件加载和鉴权后的模型管理统一复用。返回独立 models/endpoints 副本；验证模型名称、全局实例 ID、完整 HTTP(S) base URL、非负模型/实例上下文及已知指标 adapter，填充缺省后端名、缓存版本和权重。错误不返回部分拓扑，不回显 URL 凭据或查询串。空集合可通过此局部接口，启动仍由 `Config.Validate` 要求至少一个模型。base URL 可带代理路径，不能含 userinfo/query/fragment 或空主机、非法端口；内网和回环后端继续支持。`Load` 兑现绝对路径契约，并拒绝多文档 YAML，避免只校验首文档。
+
+同轮新增 `cache.l3.max_response_bytes`（int64），限制单个 embedding/rerank/vector HTTP 响应；0 由 M8 回落至 64MiB，负数和 MaxInt64 拒绝。M12 将同值传入两项 `SemanticServiceOptions.MaxResponseBytes` 和 `SemanticVectorStoreOptions.MaxResponseBytes`；超限走依赖错误回源，不使用截断候选/分数。样例显式给出 64MiB，实际部署可依据内存与响应规模调低或调高。
 
 2026-11-06：`config.final.acceptance.yaml`为DG22＋P工程候选的完整脱敏配置，保留历史受测业务参数并用回环固定端口/演示身份/独立collection装配；`config.b24.acceptance.yaml`移除DG22专有decode_guard段，供冻结B24独立副本比较使用。均不代表最终性能已验收；配置schema、默认值及生产算法没有随交付入口改变。
 
@@ -200,6 +230,7 @@ L3 由 M8 实现并由 M12 装配。**L3 缺失或 `enabled: false` 时不得创
 | `context_window_tokens` | 启用时正整数；样例 32768 | 标定上下文窗口，单位 token；不应由实现写死。 |
 | `chunk_tokens` / `chunk_overlap_tokens` | 正整数 / 非负整数，且 overlap < chunk；样例 2048 / 256 | Context Profile 的分块长度与重叠量，单位 token。 |
 | `dense_candidates` / `sparse_candidates` / `fused_candidates` / `rerank_candidates` | 正整数；样例 20 / 20 / 10 / 5 | Dense、BM25、RRF 融合和交叉重排的候选上限；必须满足 `fused <= dense + sparse` 且 `rerank <= fused`。 |
+| `disable_vector_snapshot_warm` | 布尔值，默认 `false` | 显式跳过可选整库向量预测快照预热；元数据索引刷新、原生向量查询、质量门与 TTL 保持原行为。用于单独衡量大库后台预取成本；启用后的收益须通过实测确认，不等于关闭 L3。 |
 | `query_budget_ms` | 启用时正整数；样例 **45**（本契约改动前为 80；`config.dev.yaml` 由 3000 收紧） | 查询侧检索、融合与重排共享的延迟预算，超时必须 failure-open 回源。**它必须小于安全门禁的硬门槛「L3 查询 P95 ≤ 50 ms」**（该 P95 取自 `X-Semantic-Query-Ms`），否则预算内的慢查询会被门禁直接判 FAIL；45 留 5ms 给计数、时钟与 JSON 抖动。 |
 | `profile_queue_capacity` | 启用时正整数；样例 1024 | 异步 Context Profile 队列容量；满时丢弃本次 profile，而不是阻塞请求主链路。 |
 | `max_entries` / `ttl_seconds` | 启用时正整数；样例 10000 / 86400 | L3 元数据条目上限与保留时长（秒）。实际索引驱动的淘汰细节由 M8 实现，但不得忽略这两个上界。 |
@@ -663,6 +694,16 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 越界时应怎么办：如果发现需要一个 M0 没有的配置项，走铁律 4——在本文档「变更记录」登记需求，由 M0 增字段；不要在业务模块里硬编码，也不要新建一个旁路配置文件。
 
 ## 变更记录
+
+2026-11-12：新增 `reuse_shadow.mode`，空串与 shadow 只观察，显式 enforce 要求 cache/L3/reuse_shadow 全开启且 L3.mode=enforce；旧配置不改变实际放行，保留原预算与连接校验。
+
+2026-11-12：新增默认关闭的 `cache.l3.reuse_shadow` 与 `EffectiveReuseShadow`。冻结总时限、响应大小、候选数、并发和每进程调用预留预算（HTTP 尝试不超过预留）；启用缺地址/模型或 L3 关闭即失败，错误脱敏。并发满槽零队列、不改变原缓存判定；样例显式关闭。M0 只加载/校验数据，无网络或 goroutine。
+
+2026-11-11：新增缺省 false 的 `cache.read_only`；只读查询与正常可写导入分离，避免评估语料回流。
+
+2026-11-11：新增可选 Qdrant 搜索宽度 `vector_store.hnsw_ef`，默认 0 保留旧请求行为；M12 原样传给 M8。
+
+2026-11-11：文件与管理面共用 `NormalizeModels` 拓扑校验，拒绝含空片段分隔符 `#` 的 base URL（编码路径 `%23` 仍有效）；`Load` 拒绝相对路径及尾随 YAML 文档。新增 L3 响应大小和前缀总数/共享发布并发的非负配置预算，见对外接口。
 
 2026-11-05：新增缺省关闭的独立S1-DG22配置与`EffectiveDecodeGuard()`；冻结参数、合法值和初始化口径见对外接口，本轮不重开S2。
 

@@ -21,7 +21,7 @@
 
 | 路径 | 允许读写 |
 | --- | --- |
-| `internal/api/ingress_timing.go`、`internal/api/scalar_observation.go`、`internal/api/server.go`、`request_execution.go`、`errors.go`、`retry.go`、`cache_handler.go`、`observability.go`、`affinity.go`、`admin_models.go`、`test_fixture.go` | ✅ 本模块 |
+| `internal/api/ingress_timing.go`、`internal/api/scalar_observation.go`、`internal/api/server.go`、`request_execution.go`、`errors.go`、`retry.go`、`cache_handler.go`、`observability.go`、`affinity.go`、`admin_models.go`、`test_fixture.go`、`response_commit.go` | ✅ 本模块 |
 | `internal/api/*_test.go` | ✅ 本模块 |
 | `internal/backend/`、`internal/cache/`、`internal/registry/`、`internal/routing/`、`internal/prefix/`、`internal/ratelimit/`、`internal/metrics/`、`internal/accesslog/`、`internal/estimate/` | ❌ 只通过各自接口文档描述的接口调用，**不修改** |
 | `internal/config/` | ❌ 只读 |
@@ -29,6 +29,14 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### 安全与控制面一致性修复（2026-11-11）
+
+- `/debug/affinity`、`/debug/ratelimit` 按既有路由契约使用管理鉴权。`allow_admin_with_api_key` 仅允许回落到实际配置的业务密钥；匿名业务模式不能成为管理权限来源，未配置任何可用密钥时管理面仍关闭。
+- 未配置的请求模型不进入持久的 Prometheus `model` 标签；拒绝请求使用既有 `unknown` 维度计量，已配置模型继续正常计量。请求体超限的访问日志/指标状态与既有 HTTP 400 `request_too_large` 保持一致。
+- `/admin/models` POST 沿用 `server.max_request_body_bytes`（未配置时8MiB），只接受一个完整 JSON 文档；尾随文档和超限请求在状态变更前拒绝。新增/更新后整组拓扑通过 M0 `NormalizeModels`，包含全局 endpoint ID、URL、适配器、上下文及数值校验和兼容默认值，成功后才更新版本围栏、注册中心与配置视图。POST/DELETE/reload 控制面操作串行，防止并发覆盖丢更新；业务请求仍读取原子配置快照。
+- 请求 panic 在 HTTP 尚未提交时返回既有 `internal_error` / HTTP 500；已提交的响应不拼接额外 JSON。日志只记录 panic 类型，不持久化可能含提示词或凭据的 panic 值。提交跟踪保留原有 Flusher 能力和 ResponseController 的连接/写截止访问。
+- M8 参数解析失败时继续既有 failure-open 回源契约，但不查/写缓存；错误类型的生成参数不得命中或覆盖同提示词的合法缓存结果。
 
 ### S1-DG22 完成事实桥接（2026-11-05）
 
@@ -190,7 +198,7 @@ func New(cfg *config.Config, log *accesslog.Logger, adapter backend.Adapter, sel
 | `GET /metrics` | **无**（标准实践是网络层隔离） | Prometheus 抓取。**仅 `EnableMetrics` 后注册** |
 | `GET/POST/DELETE /admin/models` | 管理密钥 | 运行时模型管理 |
 | `POST /admin/reload` | 管理密钥 | 从配置文件声明式热加载拓扑 |
-| `/debug/pprof/*` | 无 | **仅 debug 构建**（`net/http/pprof` 的注册按构建标签控制） |
+| `/debug/pprof/*` | 管理密钥 | 始终通过管理鉴权包装后注册；不依赖 debug 构建标签保护 |
 
 `/v1/models`、`/debug/instances`、`/debug/cache`、`/debug/affinity`、`/debug/ratelimit`、`/admin/*` 在注册时按 `GET/POST/...` 校验方法：
 
@@ -210,6 +218,16 @@ func New(cfg *config.Config, log *accesslog.Logger, adapter backend.Adapter, sel
 #### 隔离缓存预置入口
 
 `MAAS_GATEWAY_ENABLE_TEST_CACHE_FIXTURE=1` 是唯一启用开关，默认未设置；此入口不由正式 YAML 配置控制。请求必须来自 loopback，并通过业务密钥鉴权。鉴权后的租户必须以 `test-` 开头，请求模型也必须以 `test-` 开头且已配置。入口读取 `{ "request": <OpenAI 请求体>, "response": <完整 JSON 响应>, "content_type": "application/json", "store_semantic": false }`，按请求自身的租户、模型版本、消息及生成参数构造正常缓存键，再调用 M8 `Store`；因此它遵守现有可缓存性策略、版本围栏、L1 admission、L1/L2 TTL 与存储语义，不提供覆盖这些策略的旁路。隔离L3测试实例可显式将 `store_semantic` 设为 true；该项必须在L3启用时使用，并调用既有 M8 `StoreSemantic` 入队，不绕过语义过滤或改变索引规则。它只用于在计时前预置明确的 test namespace。请求与响应正文上限为 4 MiB；响应必须是有效 JSON。未启用时路由不注册。不得在非隔离测试实例或非 `test-*` 命名空间使用。
+
+#### M11 交给 M8 的缓存值线格式（2026-11-11 实现核对）
+
+`Store` / `StoreSemantic` 的 value 是裸 UTF-8 OpenAI `chat.completion` JSON 字节，Content-Type 作为独立参数传递；M11 没有 `kind/content_type/body/frames` 包装，也不将 body 编成 base64。非流式成功响应直接传 `backend.Response.Body`。隔离预置入口的 `response` 是 `json.RawMessage`，也直接传入；该入口不调用上游 `Adapter.Do`，可由外部工具逐条提交确定性答案，通过原 M8 异步语义写入管线生成真实向量。它不是 bulk HTTP 接口，201 仅说明处理与存储调用未报错，不证明条目或异步 profile 已落库；调用方须分页核验最终问题、向量、范围与数量。
+
+`cache.read_only` 默认 false；true 时由 M8 全局禁止缓存写入与命中晋升，查读、缓存键与七项 scope 不变。此时 fixture seed 即使返回201也不能证明发生写入。质量评估应先通过独立可写 gateway 导入并完成 count/readback 核验，再停止导入进程，让只读评估 gateway 读取同一向量集合；held-out 改写、MISS 及缓存晋升不得改变冻结知识库。该模式不新增 M11 路由、请求头或错误码。
+
+流式成功响应在完整 `[DONE]` 后重建一个 `chat.completion`：拼接可解析的 `choices[].delta.content` / `message.content` 字符串，保存为单个 assistant message；保留最后非空 id/model、最后非零 created、最后非 null usage JSON 和最后非 null finish_reason（空时默认 stop）。没有正文或收集溢出时不写此响应。该格式用于单 choice 普通文本夹具，不承诺保留原始多 choice、工具调用或扩展诊断字段。
+
+缓存流式回放生成一个完整正文的 `chat.completion.chunk` data 事件，再生成带完整空行分隔的 `data: [DONE]`。保留 id/model、usage、正文及首 choice 的 finish_reason；delta.role 固定 assistant，created 使用回放时 Unix 秒。原始 role-only、注释/keepalive、SSE event/id 控制、分片边界和 `[DONE]` 原始字节不进入缓存值，回放时不会逐帧还原；非流式回放仍返回裸完整 JSON。真实 tokenizer 用量不得由合成夹具的 usage 数字推定。
 
 #### 默认关闭的 L3 请求轨迹
 
@@ -1174,6 +1192,8 @@ tpot_crosscheck_consistent=true
 常规 SSE JSON 的可见内容检查先以 `json.Valid` 校验完整事件，再借用原始字节读取 `choices[].delta.content`，不为每个事件反射分配对象。重复键、转义键或匹配字段的大小写变体回退既有 `encoding/json` 解码，以保留字段合并及类型校验语义；无效 JSON、choice/delta 类型错误仍不能计入可见内容。事件边界、原始字节、计量时刻和 Flush 判据均不改变。
 
 ## 变更记录
+
+2026-11-11：核对并冻结 M11→M8 裸 chat.completion JSON 缓存值格式、流式重建/回放字段与控制事件边界；明确隔离 seed 入口不调用上游生成、语义写入异步及只读模式201不证明写入，外部导入须通过可写实例完成count/readback。未新增生产 HTTP 接口或修改M11运行行为。
 
 - 2026-11-05：新增默认关闭的 S1-DG22 事实桥接：用原首可见正文及 M7 `SelectedAt` 的单调时钟差作为 T，只搬运完整真实 Mock 生成计时 D；排除取消、失败、重试与缓存回放。DG22 租约以 `CommitRegistered` 串行交接真实登记和预留；普通路径、真实释放与流式分块不变。新增决策/观测诊断字段及生产路径、排除和排空测试。
 

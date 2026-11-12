@@ -67,6 +67,8 @@ logging:
 # P2 阶段启用：多级缓存参数（P0 阶段读取但不生效）
 cache:
   enabled: true
+  # 静态预热知识库可设 true：继续查缓存，禁止正文写回及命中提升；导入时需 false。
+  read_only: false
   singleflight:
     delivery_mode: "complete_replay" # complete_replay 默认基线；live_fanout 仅在审计批准后显式启用
     max_journal_bytes: 1048576
@@ -114,14 +116,31 @@ cache:
     sparse_candidates: 20
     fused_candidates: 10
     rerank_candidates: 5
+    # 仅跳过可选整库向量预测预热，不关闭元数据刷新或原生检索；默认 false。
+    disable_vector_snapshot_warm: false
     query_budget_ms: 45
+    # 每个 embedding/rerank/vector HTTP 响应上限；0 使用 64MiB，超限拒绝部分结果。
+    max_response_bytes: 67108864
+    # 复核路径默认shadow仅统计；enforce需显式配置；没有默认外部地址。
+    reuse_shadow:
+      enabled: false
+      mode: shadow
+      endpoint: ''
+      model: ''
+      api_key: '${ROUTECACHE_L3_REUSE_SHADOW_API_KEY:-}'
+      timeout_ms: 1000         # 检索、重排和复核合计时限
+      max_response_bytes: 65536
+      max_candidates: 2
+      max_concurrent: 2        # 满槽立即 skip，零队列
+      max_calls: 1000          # 每进程复核预留名额上限，取消可消耗名额，重启重置
     profile_queue_capacity: 1024
     max_entries: 10000
     ttl_seconds: 86400
     shadow_sample_ratio: 1.0
     score: {question: 0.35, evidence: 0.35, session: 0.15, slots: 0.15, threshold: 0.92, margin: 0.08}
     embedding: {endpoint: '${ROUTECACHE_L3_EMBEDDING_ENDPOINT}', model: '${ROUTECACHE_L3_EMBEDDING_MODEL}', api_key: '${ROUTECACHE_L3_EMBEDDING_API_KEY:-}', timeout_ms: 15}
-    vector_store: {driver: "qdrant", address: '${ROUTECACHE_L3_QDRANT_ADDRESS}', collection: '${ROUTECACHE_L3_QDRANT_COLLECTION}', api_key: '${ROUTECACHE_L3_QDRANT_API_KEY:-}'}
+    # hnsw_ef: 0 保留 Qdrant 原生搜索宽度；正数应经召回/延迟对照选取。
+    vector_store: {driver: "qdrant", address: '${ROUTECACHE_L3_QDRANT_ADDRESS}', collection: '${ROUTECACHE_L3_QDRANT_COLLECTION}', api_key: '${ROUTECACHE_L3_QDRANT_API_KEY:-}', hnsw_ef: 0}
     reranker: {endpoint: '${ROUTECACHE_L3_RERANKER_ENDPOINT}', model: '${ROUTECACHE_L3_RERANKER_MODEL}', api_key: '${ROUTECACHE_L3_RERANKER_API_KEY:-}', timeout_ms: 25}
     # 第一阶段（纯本地候选规划）。enabled 为指针语义：缺失 = 采用 M8 默认（开启），
     # 显式 false = 关闭第一阶段，退化成单阶段消融基线。其余键 0 = 由 M8 默认值接管。
@@ -483,6 +502,8 @@ prefix:
   enabled: true
   ttl_seconds: 300
   max_instances_per_prefix: 8
+  max_entries: 16384
+  max_shared_publishes: 16
 
 metrics:
   enabled: true

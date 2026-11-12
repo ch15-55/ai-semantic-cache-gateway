@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -21,6 +22,7 @@ import (
 type Orchestrator struct {
 	store            *MultiStore
 	policy           Policy
+	readOnly         bool
 	flight           *singleflight
 	fanoutBudgetOnce sync.Once
 	fanoutBudget     *fanoutBudget
@@ -100,6 +102,9 @@ const (
 
 // Options 是编排器的构造参数。
 type Options struct {
+	// ReadOnly keeps stored answers immutable during queries. It does not
+	// disable lookups, local in-flight delivery or explicit invalidation.
+	ReadOnly bool
 	// L1Capacity 是 L1 条目上限。
 	L1Capacity int
 	// L1TTL 是 L1 生存时间。
@@ -163,6 +168,15 @@ func DefaultOptions() Options {
 
 // New 创建缓存编排器。
 func New(opts Options) (*Orchestrator, error) {
+	if opts.Semantic != nil && !semanticReuseModeValid(opts.Semantic.ReuseShadow.Mode) {
+		return nil, errors.New("semantic reuse mode is invalid")
+	}
+	if opts.Semantic != nil && opts.Semantic.ReuseShadow.Mode == "enforce" && (!opts.Semantic.ReuseShadow.Enabled || !opts.Semantic.Enabled || opts.Semantic.Mode != "enforce" || !opts.Policy.Enabled) {
+		return nil, errors.New("semantic reuse enforce requires enabled L3 enforce")
+	}
+	if opts.Semantic != nil && !opts.Semantic.Enabled && opts.Semantic.ReuseShadow.Enabled {
+		return nil, errors.New("semantic reuse shadow requires enabled L3")
+	}
 	l1 := NewLRUStore(opts.L1Capacity, opts.L1TTL)
 
 	// L2 的构造分两条路：Redis 需要密码/库号等完整参数，
@@ -193,6 +207,7 @@ func New(opts Options) (*Orchestrator, error) {
 	o := &Orchestrator{
 		store:         NewMultiStore(l1, l2),
 		policy:        opts.Policy,
+		readOnly:      opts.ReadOnly,
 		flight:        newSingleflight(),
 		l1:            l1,
 		l2:            l2,
@@ -212,7 +227,7 @@ func New(opts Options) (*Orchestrator, error) {
 	// 内存驱动的 L2 每个副本各存各的，"分布式锁"放上去也不会被别的副本看到，
 	// 启用它只会白白增加一次无意义的本地锁操作。因此这里按驱动自动判定，
 	// 不额外暴露一个"要不要跨副本"的开关——多一个开关就多一种配错的方式。
-	if rs, ok := l2.(*redisStore); ok {
+	if rs, ok := l2.(*redisStore); ok && !opts.ReadOnly {
 		o.crossReplica = true
 		o.lock = newRedisLock(rs.Client(), DefaultRedisKeyPrefix, opts.LockTTL)
 	}
@@ -294,11 +309,13 @@ type CacheOutcomes struct {
 // SemanticStats contains only counters and never prompts, answers, tenant
 // identifiers, API keys, or external service URLs.
 type SemanticStats struct {
-	Enabled          bool  `json:"enabled"`
-	Shadow           bool  `json:"shadow"`
-	Lookups          int64 `json:"lookups"`
-	Hits             int64 `json:"hits"`
-	ShadowCandidates int64 `json:"shadow_candidates"`
+	// ReuseShadow observes only; nil means the optional path is disabled.
+	ReuseShadow      *SemanticReuseShadowStats `json:"reuse_shadow,omitempty"`
+	Enabled          bool                      `json:"enabled"`
+	Shadow           bool                      `json:"shadow"`
+	Lookups          int64                     `json:"lookups"`
+	Hits             int64                     `json:"hits"`
+	ShadowCandidates int64                     `json:"shadow_candidates"`
 	// ShadowWouldHit counts shadow evaluations that satisfied every gate.  In
 	// shadow nothing is replayed, so this is the only way to measure what
 	// enforce would have done — and therefore the only way to compare a
@@ -326,7 +343,14 @@ type SemanticStats struct {
 	Stage           SemanticStageStats            `json:"stage"`
 	SlotObservation *SemanticSlotObservationStats `json:"slot_observation"`
 	// Index 是第一阶段本地索引的状态（就绪、条目数、新鲜度）。
-	Index SemanticIndexStats `json:"stage1_index"`
+	Index              SemanticIndexStats `json:"stage1_index"`
+	VectorWarmEnabled  bool               `json:"vectorwarm_enabled"`
+	VectorWarmReady    bool               `json:"vectorwarm_ready"`
+	VectorWarmEntries  int                `json:"vectorwarm_entries"`
+	VectorWarmAttempts int64              `json:"vectorwarm_attempts"`
+	VectorWarmSuccess  int64              `json:"vectorwarm_success"`
+	VectorWarmErrors   int64              `json:"vectorwarm_errors"`
+	VectorWarmResult   string             `json:"vectorwarm_result"`
 	// BreakerState 是 L3 依赖熔断的当前状态：0 闭、1 开。
 	BreakerState int `json:"breaker_state"`
 	// FalsePositives 是**可自证**的误命中次数：同一围栏、同一问题先被 L3 回放，
@@ -467,6 +491,7 @@ func (o *Orchestrator) semanticStats() SemanticStats {
 	}
 	s.stage.mu.Unlock()
 	idx := s.index.stats()
+	warm := s.cacheVectors.warmStats(s.opts.DisableVectorSnapshotWarm)
 	s.fpMu.Lock()
 	samples := append([]SemanticSample(nil), s.fpSamples...)
 	s.fpMu.Unlock()
@@ -478,13 +503,21 @@ func (o *Orchestrator) semanticStats() SemanticStats {
 		RepeatMiss:      s.skips.repeatMiss.Load(),
 	}
 	return SemanticStats{
-		Enabled: true, Shadow: s.opts.Mode == "shadow", Lookups: s.lookups.Load(), Hits: s.hits.Load(),
+		ReuseShadow: s.reuseShadow.snapshot(),
+		Enabled:     true, Shadow: s.opts.Mode == "shadow", Lookups: s.lookups.Load(), Hits: s.hits.Load(),
 		ShadowCandidates: s.shadows.Load(), ShadowWouldHit: s.wouldHits.Load(), Stores: s.stores.Load(),
 		DroppedProfiles: s.dropped.Load(), Failures: s.failures.Load(), Timeouts: s.timeouts.Load(),
 		Rejections: s.rejections.snapshot(), QueryP95MS: s.latencyP95MS(),
 		Skips: skips, Stage: stage,
 		SlotObservation:      s.slotObservations.snapshot(),
 		Index:                SemanticIndexStats{Ready: idx.Ready, Entries: idx.Entries, Keys: idx.Keys, AgeMS: idx.AgeMS},
+		VectorWarmEnabled:    !s.opts.DisableVectorSnapshotWarm,
+		VectorWarmReady:      warm.Ready,
+		VectorWarmEntries:    warm.Entries,
+		VectorWarmAttempts:   warm.Attempts,
+		VectorWarmSuccess:    warm.Success,
+		VectorWarmErrors:     warm.Errors,
+		VectorWarmResult:     warm.Result,
 		BreakerState:         s.breaker.state(time.Now()),
 		FalsePositives:       s.falsePositives.Load(),
 		FalsePositiveSamples: samples,
@@ -512,7 +545,7 @@ type LookupResult struct {
 	Layer string
 	// Key 是本次使用的缓存键。
 	Key Key
-	// Cacheable 表示该请求是否允许写入缓存。
+	// Cacheable 表示策略允许缓存复用；ReadOnly 仍可进一步阻止写回。
 	Cacheable bool
 	// Decision 是门控判定详情，写入日志用。
 	Decision Decision
@@ -537,6 +570,9 @@ func (o *Orchestrator) Lookup(in KeyInput, check CheckInput) (LookupResult, erro
 	}
 
 	decision := o.policy.Check(check)
+	if o.readOnly && decision.Allowed {
+		decision.BypassOnly = true
+	}
 
 	o.lookups.Add(1)
 	if !o.isCurrentVersion(key) {
@@ -636,6 +672,10 @@ func (o *Orchestrator) LookupSemantic(ctx context.Context, in SemanticInput, exa
 		}
 		return promoted
 	}
+	if o.semantic.reuseShadow != nil && o.semantic.reuseShadow.opts.Mode == "enforce" {
+		key, err := buildKeyFromSemantic(in)
+		in.reuseFinalFence = func() bool { return err == nil && ctx.Err() == nil && o.isCurrentVersion(key) }
+	}
 	return o.semantic.bindAmbiguousWriteback(in, o.semantic.lookup(ctx, in))
 }
 
@@ -699,7 +739,7 @@ func buildKeyFromSemantic(in SemanticInput) (Key, error) {
 // configured ambiguous-writeback policy. Missing or unbound results retain
 // legacy behavior; the exact L1/L2 Store path is independent.
 func (o *Orchestrator) StoreSemantic(in SemanticInput, value []byte, contentType string, lookup ...SemanticLookupResult) {
-	if o == nil || o.semantic == nil {
+	if o == nil || o.semantic == nil || o.readOnly {
 		return
 	}
 	o.semantic.enqueue(in, value, contentType, lookup...)
@@ -737,7 +777,7 @@ func (o *Orchestrator) ProbeSemantic(ctx context.Context) error {
 // bypassOnly 为 true 时只跳过写入（用于时效性内容：可以读旧缓存，
 // 但不把新结果固化下来）。
 func (o *Orchestrator) Store(key Key, value []byte, contentType string, bypassOnly bool) error {
-	if o == nil || !o.policy.Enabled || bypassOnly || len(value) == 0 {
+	if o == nil || !o.policy.Enabled || o.readOnly || bypassOnly || len(value) == 0 {
 		return nil
 	}
 	if !o.isCurrentVersion(key) {
@@ -771,7 +811,7 @@ func (o *Orchestrator) Store(key Key, value []byte, contentType string, bypassOn
 // already owns the response bytes; this method only makes an admission choice
 // and deliberately returns no cache hit/miss information.
 func (o *Orchestrator) admitL1(key Key, entry *Entry) error {
-	if o == nil || entry == nil {
+	if o == nil || o.readOnly || entry == nil {
 		return nil
 	}
 	storeKey := key.String()

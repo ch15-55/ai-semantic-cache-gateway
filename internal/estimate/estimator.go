@@ -32,7 +32,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"sync"
-	"unicode/utf8"
 )
 
 // Estimator 提供上下文长度估算。
@@ -46,11 +45,11 @@ type Estimator struct {
 	MaxTextBytes int
 
 	mu           sync.Mutex
-	cache        map[string]int
+	cache        map[[32]byte]int
 	contentCache map[[32]byte]contentEstimate
 	// cacheSize 是估算结果缓存容量。
 	// 之所以缓存：压测中 50% 是重复请求，同一请求体会被反复估算，
-	// 缓存可以把这部分 CPU 开销降到接近零。key 用请求体哈希的前若干字节。
+	// 缓存避免重复 JSON 解码与文本估算；key 覆盖完整请求体身份。
 	cacheSize int
 }
 
@@ -60,7 +59,7 @@ func New() *Estimator {
 		PerMessageOverhead:   4,
 		SystemPromptOverhead: 3,
 		MaxTextBytes:         8 << 20,
-		cache:                make(map[string]int),
+		cache:                make(map[[32]byte]int),
 		cacheSize:            512,
 	}
 }
@@ -104,7 +103,7 @@ func (e *Estimator) EstimateContextTokens(model string, body []byte) int {
 	if len(e.cache) >= e.cacheSize {
 		// 简单的清空策略：估算缓存的价值在于"同一批压测流量内复用"，
 		// 不需要严格的 LRU 语义，整体清空即可，避免引入额外复杂度。
-		e.cache = make(map[string]int, e.cacheSize)
+		e.cache = make(map[[32]byte]int, e.cacheSize)
 	}
 	e.cache[key] = est
 	e.mu.Unlock()
@@ -251,42 +250,8 @@ func estimateText(s string) int {
 	return n
 }
 
-// cacheKey 生成用于估算缓存的短键。
-//
-// 用请求体长度 + 首尾字节组合而不是完整哈希：
-// 完整 SHA-256 在 8MiB 请求体上需要数毫秒，与节省的开销相抵。
-// 这个键只用于缓存加速，即使发生碰撞也只会导致估算值略有偏差，
-// 不影响正确性，因此不需要密码学强度。
-func cacheKey(body []byte) string {
-	n := len(body)
-	var b [12]byte
-	b[0] = byte(n)
-	b[1] = byte(n >> 8)
-	b[2] = byte(n >> 16)
-	b[3] = byte(n >> 24)
-
-	// 取首、中、尾各若干字节，覆盖 messages 内容变化的常见位置。
-	copy(b[4:6], body[:min(2, n)])
-	mid := n / 2
-	copy(b[6:8], body[mid:min(mid+2, n)])
-	copy(b[8:10], body[max(0, n-2):])
-	b[10] = byte(utf8.RuneCountInString(string(body[:min(64, n)])))
-	b[11] = byte(estimateText(string(body[max(0, n-32):])))
-
-	return string(b[:])
-}
-
-// min/max 是 Go 1.21+ 内建函数的显式封装，便于此处语义清晰。
-func min(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func max(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
+// cacheKey covers the complete body: estimates participate in capacity
+// admission, so attacker-controlled unsampled content must not share a key.
+func cacheKey(body []byte) [32]byte {
+	return sha256.Sum256(body)
 }

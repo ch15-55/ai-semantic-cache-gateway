@@ -28,7 +28,7 @@ type Policy struct {
 	// Enabled 总开关。
 	Enabled bool
 	// AllowNonZeroTemperature 允许缓存 temperature>0 的请求。
-	// 默认 false：temperature>0 意味着调用方期望随机性，
+	// 默认 false：省略 temperature 时后端默认值未知，temperature>0 时期望随机性，
 	// 返回缓存结果是语义错误，不只是性能取舍。
 	AllowNonZeroTemperature bool
 	// TemperatureThreshold 是允许缓存的最大 temperature（含）。
@@ -102,14 +102,15 @@ func (p Policy) Check(in CheckInput) Decision {
 	}
 
 	// --- 1. 参数层面的确定性 ---
-	if in.Temperature != nil && *in.Temperature > 0 {
+	// An omitted value delegates to the backend's possibly random default.
+	if in.Temperature == nil || *in.Temperature > 0 {
 		if !p.AllowNonZeroTemperature {
 			return Decision{
 				Allowed: false,
 				Reason:  "temperature>0 的请求具有随机性，缓存会改变语义",
 			}
 		}
-		if *in.Temperature > p.TemperatureThreshold {
+		if in.Temperature != nil && *in.Temperature > p.TemperatureThreshold {
 			return Decision{
 				Allowed: false,
 				Reason:  "temperature 超过可缓存阈值",

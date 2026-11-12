@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 	"regexp"
@@ -66,10 +65,15 @@ type SemanticOptions struct {
 	// GracefulIndexSearchRefresh independently retires work after a complete
 	// background metadata load; false preserves forced index refresh.
 	GracefulIndexSearchRefresh bool
+	// DisableVectorSnapshotWarm skips optional full-vector background loads.
+	// Native retrieval, local-profile vector metadata and all HIT gates remain.
+	DisableVectorSnapshotWarm bool
 
 	// SuppressAmbiguousWriteback skips new profiles only for an explicitly
 	// supplied, input-bound final enforce low-margin MISS. False preserves learning.
 	SuppressAmbiguousWriteback bool
+	// ReuseShadow observes unproved task pairs without changing cache decisions.
+	ReuseShadow SemanticReuseShadowOptions
 }
 
 // SemanticScoreOptions is the M8-side scoring contract.  The four weight names
@@ -93,15 +97,18 @@ type SemanticScoreOptions struct {
 }
 
 type SemanticServiceOptions struct {
-	Endpoint string
-	Model    string
-	APIKey   string
-	Timeout  time.Duration
+	Endpoint         string
+	Model            string
+	APIKey           string
+	Timeout          time.Duration
+	MaxResponseBytes int64
 }
 
 type SemanticVectorStoreOptions struct {
 	Driver, Address, Collection, APIKey string
 	SearchConcurrency                   int
+	HNSWEF                              int
+	MaxResponseBytes                    int64
 }
 
 // SemanticInput deliberately contains the same isolation dimensions used by
@@ -122,8 +129,9 @@ type SemanticInput struct {
 	// Observer opts into bounded scalar diagnostics without enabling text traces.
 	Observer *SemanticObserver
 	// Progress optionally publishes the actual local plan before stage 2 begins.
-	Progress *SemanticLookupProgress
-	prepared *semanticPreparedDialogue
+	Progress        *SemanticLookupProgress
+	prepared        *semanticPreparedDialogue
+	reuseFinalFence func() bool
 }
 
 type semanticPreparedDialogue struct {
@@ -422,8 +430,10 @@ type semanticEntry struct {
 	// replayed, without inflating any score.
 	PromptScope                 string
 	Question, Evidence, Session string
-	Slots                       map[string]string
-	Vector                      []float64
+	// Proof from original fields; missing metadata is never known empty history.
+	taskContextFree bool
+	Slots           map[string]string
+	Vector          []float64
 	// DenseScore is populated by a remote vector store for a query result.
 	// It is transient (never written back) and lets hybrid fusion preserve the
 	// store's native similarity rank without requiring vectors in the payload.
@@ -493,6 +503,8 @@ type semanticCache struct {
 	embeddingFlights semanticEmbeddingFlights
 	searchFlights    semanticSearchFlights
 	cacheVectors     semanticCacheVectors
+	reuseShadow      *semanticReuseShadow
+	reuseGeneration  atomic.Uint64
 }
 
 // semanticLoader 是向量库的**可选**能力：把已有条目的元数据（不含向量、不含答案）
@@ -710,6 +722,23 @@ func (s *semanticMemoryStore) Reset() {
 }
 
 func newSemanticCache(opts SemanticOptions) (*semanticCache, error) {
+	if !semanticReuseModeValid(opts.ReuseShadow.Mode) {
+		return nil, errors.New("semantic reuse mode is invalid")
+	}
+	if opts.ReuseShadow.Mode == "enforce" && (!opts.ReuseShadow.Enabled || !opts.Enabled || opts.Mode != "enforce") {
+		return nil, errors.New("semantic reuse enforce requires enabled L3 enforce")
+	}
+	if !opts.Enabled && opts.ReuseShadow.Enabled {
+		return nil, errors.New("semantic reuse shadow requires enabled L3")
+	}
+	if opts.VectorStore.HNSWEF < 0 || (opts.VectorStore.HNSWEF > 0 && opts.VectorStore.Driver != "qdrant") {
+		return nil, errors.New("hnsw_ef 必须非负且仅支持 qdrant")
+	}
+	for _, limit := range []int64{opts.Embedding.MaxResponseBytes, opts.Reranker.MaxResponseBytes, opts.VectorStore.MaxResponseBytes} {
+		if _, err := semanticResponseLimit(limit); err != nil {
+			return nil, err
+		}
+	}
 	if !opts.Enabled {
 		return nil, nil
 	}
@@ -775,6 +804,11 @@ func newSemanticCache(opts SemanticOptions) (*semanticCache, error) {
 	}
 	if opts.Stage1.RepeatMissTTL > 0 {
 		s.repeatUntil = make(map[string]time.Time)
+	}
+	var err error
+	s.reuseShadow, err = newSemanticReuseShadow(opts.ReuseShadow, opts.Tuning.FPSampleCapacity)
+	if err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -970,6 +1004,9 @@ func (s *semanticCache) semanticQuiesceSignal() <-chan struct{} {
 }
 
 func (s *semanticCache) requestSemanticQuiesce() SemanticQuiesceSnapshot {
+	if s.reuseShadow != nil {
+		s.reuseShadow.close()
+	}
 	s.quiesceMu.Lock()
 	defer s.quiesceMu.Unlock()
 	if s.quiesceCh == nil {
@@ -1207,6 +1244,9 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	s.lookups.Add(1)
 	q := semanticEntryFrom(in, s.opts.KnowledgeRevision, s.opts.ContextWindowTokens)
 	targets := semanticTargetMemo{query: q}
+	if s.reuseShadow != nil && s.reuseShadow.opts.Mode == "shadow" {
+		defer s.observeReuseShadow(parent, q)
+	}
 	if q.Question == "" {
 		s.rejections.add(semanticReasonNoCandidates)
 		if trace != nil {
@@ -1220,7 +1260,13 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 
 	// ---- 第一阶段：纯本地候选规划（本段内不得有任何网络调用）----
 	plan := s.index.plan(q)
-	in.Progress.publish(plan)
+	reuseEnforce := s.reuseEnforceEligible(q)
+	if plan.Verdict == stage1DefiniteMiss && plan.ReasonCode == semanticReasonNoFenceEntries {
+		reuseEnforce = false
+	}
+	if !reuseEnforce {
+		in.Progress.publish(plan)
+	}
 	s.observeStage1(plan.Elapsed)
 	stage1Status := "executed"
 	if !s.opts.Stage1.stage1Enabled() {
@@ -1228,6 +1274,16 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	}
 	if trace != nil {
 		trace.Add("stage1", map[string]any{"status": stage1Status, "verdict": stage1VerdictName(plan.Verdict), "reason": plan.Reason, "candidate_count": len(plan.CandidateIDs), "elapsed_ms": float64(plan.Elapsed.Microseconds()) / 1000})
+	}
+	if reuseEnforce {
+		result = s.evaluateReuse(parent, q, true, trace, in.reuseFinalFence)
+		result.Stage1 = plan.Reason
+		outcome := "MISS"
+		if result.Hit {
+			outcome = "HIT"
+		}
+		trace.Add("final", map[string]any{"outcome": outcome, "reason": result.Reason, "reuse_mode": "enforce"})
+		return result
 	}
 	switch plan.Verdict {
 	case stage1DefiniteMiss:
@@ -1824,6 +1880,8 @@ func (s *semanticCache) reset() {
 	if s == nil {
 		return
 	}
+	s.reuseGeneration.Add(1)
+	defer s.reuseGeneration.Add(1)
 	s.searchFlights.clear()
 	s.slotObservations.current.Store(nil)
 	s.store.Reset()
@@ -2174,19 +2232,30 @@ func finalizeCandidates(candidates []semanticCandidate) {
 }
 
 // semanticMargin is top-1 minus the best candidate carrying a *different*
-// answer.  Overlapping chunks of one Context Profile share a byte-identical
-// answer, so treating them as competitors would make the margin gate fire on a
-// single knowledge item.  With no competing answer the margin is the top-1
-// score itself.
+// answer. Complete chat responses may differ only in recognized transport
+// metadata; unsupported formats retain their original byte identity. With no
+// competing answer the margin is the top-1 score itself.
 func semanticMargin(candidates []semanticCandidate) float64 {
 	if len(candidates) == 0 {
 		return 0
 	}
 	best := candidates[0].score
+	var bestIdentity []byte
+	var identified, attempted bool
 	for _, c := range candidates[1:] {
-		if !bytes.Equal(c.entry.Value, candidates[0].entry.Value) {
-			return best - c.score
+		if bytes.Equal(c.entry.Value, candidates[0].entry.Value) {
+			continue
 		}
+		if !attempted {
+			bestIdentity, identified = semanticAnswerIdentity(candidates[0].entry.Value)
+			attempted = true
+		}
+		if identified {
+			if identity, ok := semanticAnswerIdentity(c.entry.Value); ok && bytes.Equal(identity, bestIdentity) {
+				continue
+			}
+		}
+		return best - c.score
 	}
 	return best
 }
@@ -2203,6 +2272,10 @@ func semanticMargin(candidates []semanticCandidate) float64 {
 // separation between candidates.  The raw logit is kept unchanged and mapped
 // with a continuous, strictly monotone sigmoid.
 func rerank(ctx context.Context, service SemanticServiceOptions, query string, candidates []semanticCandidate) error {
+	return rerankWithClient(ctx, service, query, candidates, semanticHTTPClient(service))
+}
+
+func rerankWithClient(ctx context.Context, service SemanticServiceOptions, query string, candidates []semanticCandidate, client *http.Client) error {
 	if len(candidates) == 0 {
 		return nil
 	}
@@ -2222,10 +2295,9 @@ func rerank(ctx context.Context, service SemanticServiceOptions, query string, c
 	if service.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+service.APIKey)
 	}
-	client := semanticHTTPClient(service)
 	finishObservation := semanticObserveRPC(ctx)
 	defer finishObservation()
-	resp, err := client.Do(req)
+	resp, err := doSemanticHTTP(client, req)
 	if err != nil {
 		return err
 	}
@@ -2243,7 +2315,7 @@ func rerank(ctx context.Context, service SemanticServiceOptions, query string, c
 			Score float64 `json:"score"`
 		} `json:"data"`
 	}
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := readSemanticResponse(resp, service.MaxResponseBytes)
 	if err != nil {
 		return err
 	}
@@ -2325,12 +2397,33 @@ func semanticHTTPClient(service SemanticServiceOptions) *http.Client {
 		MaxIdleConnsPerHost: 16,
 		IdleConnTimeout:     90 * time.Second,
 	}
-	client := &http.Client{Timeout: service.Timeout, Transport: transport}
+	client := &http.Client{Timeout: service.Timeout, Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
 	actual, _ := semanticClients.LoadOrStore(key, client)
 	return actual.(*http.Client)
 }
 
+// Malformed Location headers fail before CheckRedirect runs. Do not expose
+// those target URLs in dependency errors; retain causes for cancellation checks.
+type semanticHTTPError struct{ cause error }
+
+func (e semanticHTTPError) Error() string { return "semantic dependency HTTP request failed" }
+func (e semanticHTTPError) Unwrap() error { return e.cause }
+
+func doSemanticHTTP(client *http.Client, req *http.Request) (*http.Response, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, semanticHTTPError{cause: err}
+	}
+	return resp, nil
+}
+
 func embed(ctx context.Context, service SemanticServiceOptions, input string) ([]float64, error) {
+	return embedWithClient(ctx, service, input, semanticHTTPClient(service))
+}
+
+func embedWithClient(ctx context.Context, service SemanticServiceOptions, input string, client *http.Client) ([]float64, error) {
 	input = semanticModelQuestion(input)
 	body, _ := json.Marshal(map[string]any{"model": service.Model, "input": input})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, service.Endpoint, bytes.NewReader(body))
@@ -2343,7 +2436,7 @@ func embed(ctx context.Context, service SemanticServiceOptions, input string) ([
 	}
 	finishObservation := semanticObserveRPC(ctx)
 	defer finishObservation()
-	resp, err := semanticHTTPClient(service).Do(req)
+	resp, err := doSemanticHTTP(client, req)
 	if err != nil {
 		return nil, err
 	}
@@ -2356,10 +2449,7 @@ func embed(ctx context.Context, service SemanticServiceOptions, input string) ([
 			Embedding []float64 `json:"embedding"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-		return nil, err
-	}
-	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+	if err := decodeSemanticResponse(resp, service.MaxResponseBytes, &decoded); err != nil {
 		return nil, err
 	}
 	if len(decoded.Data) == 0 || len(decoded.Data[0].Embedding) == 0 {
@@ -2383,7 +2473,9 @@ func semanticEntryFrom(in SemanticInput, knowledge string, contextTokens int) se
 	slots := extractSlots(semanticSafetyQuestion(dialogue.Question) + "\n" + dialogue.Evidence)
 	setSemanticQuestionFactSlot(slots, dialogue.Question)
 	entry := semanticEntry{TenantScope: semanticScope(in.TenantID), ModelScope: semanticScope(in.Model), RevisionScope: semanticScope(in.ModelRevision), KnowledgeScope: semanticScope(knowledge), ConstraintScope: generationScope(in.Parameters), ExtraScope: semanticMapScope(in.Extra), PromptScope: semanticScope(dialogue.Prompt), Question: dialogue.Question, Evidence: dialogue.Evidence, Session: dialogue.Session, Slots: slots}
+	entry.taskContextFree = dialogue.Evidence == "" && dialogue.Session == ""
 	applySemanticTaskQuantifier(entry, slots)
+	entry.Slots = semanticEntryQuestionFactSlots(entry)
 	return entry
 }
 func sameSemanticFence(a, b semanticEntry) bool {
@@ -2477,6 +2569,7 @@ func semanticProfileEntries(base semanticEntry, chunkTokens, overlapTokens int) 
 		e.Slots = extractSlots(semanticSafetyQuestion(e.Question) + "\n" + evidence)
 		setSemanticQuestionFactSlot(e.Slots, e.Question)
 		applySemanticTaskQuantifier(e, e.Slots)
+		e.Slots = semanticEntryQuestionFactSlots(e)
 		out = append(out, e)
 	}
 	return out
@@ -2646,26 +2739,27 @@ func messageText(raw json.RawMessage) string {
 type semanticSlotKind string
 
 const (
-	slotAmount     semanticSlotKind = "amount"        // 100 元 / 200 美元 / $30
-	slotPercent    semanticSlotKind = "percent"       // 50% / 99.99%
-	slotDuration   semanticSlotKind = "duration"      // 30 秒 / 5 分钟 / 200ms（统一折算成秒）
-	slotQuantity   semanticSlotKind = "quantity"      // 1000
-	slotUnit       semanticSlotKind = "unit"          // token / 字符 / 字节 / 请求
-	slotMagnitude  semanticSlotKind = "magnitude"     // 百万 / 千 / 十亿（数量级）
-	slotRate       semanticSlotKind = "rate"          // 每秒 / 每分钟 / 每小时
-	slotQuantifier semanticSlotKind = "quantifier"    // 只/少量/一次（限制） vs 全部/完整/任何（不限制）
-	slotCacheLayer semanticSlotKind = "cache_layer"   // L1 / L2 / 第二级 / 进程内 / 跨副本
-	slotFact       semanticSlotKind = "question_fact" // requested subject/layer/property, or ambiguous
-	slotLayerOrder semanticSlotKind = "layer_order"   // 先 L1 再 L2
-	slotVersion    semanticSlotKind = "version"       // v2 / version 2 / 2.1.4 / 1.27
-	slotDate       semanticSlotKind = "date"          // 2025-01-01 / 2025年1月1日
-	slotClock      semanticSlotKind = "clock"         // 10:30 / 上午 9 点
-	slotEndpoint   semanticSlotKind = "endpoint"      // /admin/models / X-Cache-Layer
-	slotModel      semanticSlotKind = "model"         // qwen2.5-14b-instruct / NVMe / A100 / 10Gbps / x86_64
-	slotProduct    semanticSlotKind = "product"       // routecache_ / MAAS_GATEWAY_ / gateway
-	slotTier       semanticSlotKind = "tier"          // P0 / info / 二级 / 金牌
-	slotEntity     semanticSlotKind = "entity"        // Qdrant / 华东 / 英伟达 / 张伟
-	slotNegation   semanticSlotKind = "negation"      // true / false
+	slotAmount       semanticSlotKind = "amount"        // 100 元 / 200 美元 / $30
+	slotPercent      semanticSlotKind = "percent"       // 50% / 99.99%
+	slotDuration     semanticSlotKind = "duration"      // 30 秒 / 5 分钟 / 200ms（统一折算成秒）
+	slotQuantity     semanticSlotKind = "quantity"      // 1000
+	slotUnit         semanticSlotKind = "unit"          // token / 字符 / 字节 / 请求
+	slotMagnitude    semanticSlotKind = "magnitude"     // 百万 / 千 / 十亿（数量级）
+	slotRate         semanticSlotKind = "rate"          // 每秒 / 每分钟 / 每小时
+	slotQuantifier   semanticSlotKind = "quantifier"    // 只/少量/一次（限制） vs 全部/完整/任何（不限制）
+	slotCacheLayer   semanticSlotKind = "cache_layer"   // L1 / L2 / 第二级 / 进程内 / 跨副本
+	slotFact         semanticSlotKind = "question_fact" // requested subject/layer/property, or ambiguous
+	slotTaskRelation semanticSlotKind = "task_relation" // complete role-bound task, or ambiguous
+	slotLayerOrder   semanticSlotKind = "layer_order"   // 先 L1 再 L2
+	slotVersion      semanticSlotKind = "version"       // v2 / version 2 / 2.1.4 / 1.27
+	slotDate         semanticSlotKind = "date"          // 2025-01-01 / 2025年1月1日
+	slotClock        semanticSlotKind = "clock"         // 10:30 / 上午 9 点
+	slotEndpoint     semanticSlotKind = "endpoint"      // /admin/models / X-Cache-Layer
+	slotModel        semanticSlotKind = "model"         // qwen2.5-14b-instruct / NVMe / A100 / 10Gbps / x86_64
+	slotProduct      semanticSlotKind = "product"       // routecache_ / MAAS_GATEWAY_ / gateway
+	slotTier         semanticSlotKind = "tier"          // P0 / info / 二级 / 金牌
+	slotEntity       semanticSlotKind = "entity"        // Qdrant / 华东 / 英伟达 / 张伟
+	slotNegation     semanticSlotKind = "negation"      // true / false
 	// slotTarget 是**名词性目标词**：一句话问的是对象的哪一面（要点 / 风险 /
 	// 步骤 / 前提 …）。它**不参与命中前的硬门**，只参与命中后的目标一致性复核，
 	// 原因见 semanticTargetConsistencyRules：普通名词在同义改写里经常只出现在
@@ -2719,6 +2813,7 @@ var semanticSlotRules = []semanticSlotRule{
 	// 真改写会说「开发环境的向量集合叫 routecache-l3-dev 吗？」——主题词 Qdrant
 	// 被省略了，但型号槽位仍然把两者锁在一起。取值不同（Qdrant 对 Redis）照样拦。
 	{slotEntity, false, false},
+	{slotTaskRelation, true, false},
 }
 
 // slotTarget **刻意不在 semanticSlotRules 里**：这张表是命中前的硬门口径，
@@ -2750,6 +2845,12 @@ var slotAtomRE = regexp.MustCompile(`(?i)` +
 // 是否在词表里；词表之外的词一律不算单位，避免把「5 次后打开」的「后打开」当成
 // 单位造成假冲突。
 var slotUnitRE = regexp.MustCompile(`^\s*(?:个|条|项|只|种|次|份|张|名|位|台|块|行|页|节|层|轮|遍)?\s*([a-z]{1,12}|[\p{Han}]{1,4})`)
+
+// Only this adjacent, complete mathematical statement makes "两" redundant:
+// the two explicitly written endpoints already define the closed interval.
+// Device endpoints, open intervals, incomplete phrases and actual values of 2
+// remain ordinary quantities. The capture is the redundant numeral alone.
+var semanticClosedIntervalEndpointCountRE = regexp.MustCompile(`闭区间(?:是|为)?\s*[\[［]\s*[-+]?\d+(?:\.\d+)?\s*[,，]\s*[-+]?\d+(?:\.\d+)?\s*[\]］]\s*[,，;；]\s*(两)端(?:都|均)包含\s*(?:[。；;！!?？]|$)`)
 
 // semanticUnitTerms 把同一计量单位的不同写法归一到唯一值。
 var semanticUnitTerms = map[string]string{
@@ -2994,6 +3095,7 @@ var (
 func extractSlots(text string) map[string]string {
 	slots := extractSemanticBaseSlots(text)
 	setSemanticQuestionFactSlot(slots, text)
+	setSemanticTaskRelationSlot(slots, text)
 	return slots
 }
 
@@ -3112,6 +3214,9 @@ func extractSemanticBaseSlots(text string) map[string]string {
 	// 把「两道审批」与「二级审批」这类等价写法判成冲突。
 	levelSpans := slotLevelRE.FindAllStringIndex(lower, -1)
 	levelSpans = append(levelSpans, namedCacheLevels...)
+	for _, interval := range semanticClosedIntervalEndpointCountRE.FindAllStringSubmatchIndex(lower, -1) {
+		levelSpans = append(levelSpans, interval[2:4])
+	}
 	for _, loc := range slotCNNumeralRE.FindAllStringIndex(lower, -1) {
 		if spanOverlapsAny(loc[0], loc[1], levelSpans) {
 			continue
@@ -3781,6 +3886,9 @@ func semanticSlotMismatch(a, b map[string]string) int {
 	if a[string(slotNegation)] != b[string(slotNegation)] {
 		return semanticSlotNegationConflict
 	}
+	if a[string(slotTaskRelation)] == "?" || b[string(slotTaskRelation)] == "?" {
+		return semanticSlotMissing
+	}
 	if strings.ContainsRune(a[string(slotCacheLayer)], '?') || strings.ContainsRune(b[string(slotCacheLayer)], '?') {
 		return semanticSlotMissing
 	}
@@ -3843,8 +3951,19 @@ func semanticTargetMismatch(q, entry semanticEntry) bool {
 	if semanticUnsupportedCacheLevel(q.Question) || semanticUnsupportedCacheLevel(entry.Question) {
 		return true
 	}
-	if semanticQuestionFactMismatch(q.Question, entry.Question) != semanticSlotMatch {
+	querySlots, entrySlots := semanticEntryQuestionFactSlots(q), semanticEntryQuestionFactSlots(entry)
+	if semanticQuestionFactSlotMismatch(querySlots[string(slotFact)], entrySlots[string(slotFact)]) != semanticSlotMatch {
 		return true
+	}
+	queryTask, queryClosed := semanticClosedTaskProjection(q)
+	entryTask, entryClosed := semanticClosedTaskProjection(entry)
+	queryStructured := queryClosed && queryTask.structured != nil
+	entryStructured := entryClosed && entryTask.structured != nil
+	if queryStructured || entryStructured {
+		// Complete typed tasks already bind their request, claim scope, all
+		// conditions and renderer independently. A lexical target reparsing of
+		// format branches would mistake output text for an additional claim.
+		return !queryStructured || !entryStructured || queryTask.structured.relation != entryTask.structured.relation
 	}
 	querySummary, queryIsSummary := semanticSummaryRequest(q.Question)
 	entrySummary, entryIsSummary := semanticSummaryRequest(entry.Question)
@@ -3901,6 +4020,7 @@ func claimScopeSlots(e semanticEntry) map[string]string {
 	for kind, values := range sets {
 		out[string(kind)] = joinSortedSet(values)
 	}
+	applySemanticClosedTaskClaims(e, out)
 	return out
 }
 
@@ -3908,17 +4028,21 @@ func claimScopeSlots(e semanticEntry) map[string]string {
 // question/evidence bytes. Answers, scores, fences and expiry are never memoized.
 type semanticTargetMemo struct {
 	query   semanticEntry
-	results map[[2]string]bool
+	results map[[4]string]bool
 }
 
 func (m *semanticTargetMemo) mismatch(entry semanticEntry) bool {
-	key := [2]string{entry.Question, entry.Evidence}
+	contextProof := "unproved"
+	if entry.taskContextFree {
+		contextProof = "free"
+	}
+	key := [4]string{entry.Question, entry.Evidence, entry.Session, contextProof}
 	if value, ok := m.results[key]; ok {
 		return value
 	}
 	value := semanticTargetMismatch(m.query, entry)
 	if m.results == nil {
-		m.results = make(map[[2]string]bool)
+		m.results = make(map[[4]string]bool)
 	}
 	m.results[key] = value
 	return value
@@ -4084,7 +4208,7 @@ func (s *qdrantSemanticStore) doWithClient(ctx context.Context, client *http.Cli
 	}
 	finishObservation := semanticObserveRPC(ctx)
 	defer finishObservation()
-	resp, err := client.Do(req)
+	resp, err := doSemanticHTTP(client, req)
 	if err != nil {
 		return err
 	}
@@ -4092,15 +4216,9 @@ func (s *qdrantSemanticStore) doWithClient(ctx context.Context, client *http.Cli
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("qdrant HTTP %d", resp.StatusCode)
 	}
-	if target != nil {
-		if err := json.NewDecoder(resp.Body).Decode(target); err != nil {
-			return err
-		}
-	}
-	// Read successful responses through EOF so the transport can reuse
-	// the connection for the next profile, within the existing request budget.
-	_, err = io.Copy(io.Discard, resp.Body)
-	return err
+	// A successful response, including its trailing bytes, shares one finite
+	// response budget. Never use a partial oversized JSON response.
+	return decodeSemanticResponse(resp, s.opts.MaxResponseBytes, target)
 }
 func (s *qdrantSemanticStore) Search(ctx context.Context, q semanticEntry, vector []float64, limit int) (semanticSearchOutcome, error) {
 	return s.search(ctx, q, vector, limit, nil)
@@ -4126,9 +4244,13 @@ func (s *qdrantSemanticStore) search(ctx context.Context, q semanticEntry, vecto
 	}
 	filter := map[string]any{"must": must}
 	body := map[string]any{"query": vector, "filter": filter, "limit": limit, "with_payload": true}
+	if s.opts.HNSWEF > 0 {
+		body["params"] = map[string]any{"hnsw_ef": s.opts.HNSWEF}
+	}
 	// A query without dialogue history cannot use the session score. Avoid
 	// transferring and decoding potentially large, unused profile histories.
-	if q.Session == "" {
+	_, closedTask := semanticClosedTaskProjection(q)
+	if q.Session == "" && !closedTask {
 		body["with_payload"] = map[string]any{"exclude": []string{"session"}}
 	}
 	var out struct {
@@ -4181,7 +4303,7 @@ func (s *qdrantSemanticStore) Load(ctx context.Context, limit int) ([]semanticEn
 		"with_payload": map[string]any{"include": []string{
 			"tenant_scope", "model_scope", "revision_scope", "knowledge_scope",
 			"constraint_scope", "extra_scope", "prompt_scope", "question", "evidence",
-			"slots", "stored_at", "expires_at", "profile_identity_version",
+			"slots", "stored_at", "expires_at", "profile_identity_version", "session", "closed_context_free",
 		}},
 		"with_vector": false,
 	}
@@ -4215,12 +4337,15 @@ func (s *qdrantSemanticStore) Load(ctx context.Context, limit int) ([]semanticEn
 			return nil, errors.New("semantic index snapshot contains an invalid point")
 		}
 		e.ID = p.ID
+		// Keep the proof, not private history, in the vector-free index input.
+		e.Session = ""
 		entries = append(entries, e)
 	}
 	return entries, nil
 }
 func (s *qdrantSemanticStore) Put(ctx context.Context, e semanticEntry) error {
 	payload := map[string]any{"entry_kind": "routecache_semantic", "profile_identity_version": semanticProfileIdentityVersion, "tenant_scope": e.TenantScope, "model_scope": e.ModelScope, "revision_scope": e.RevisionScope, "knowledge_scope": e.KnowledgeScope, "constraint_scope": e.ConstraintScope, "extra_scope": e.ExtraScope, "prompt_scope": e.PromptScope, "question": e.Question, "evidence": e.Evidence, "session": e.Session, "slots": e.Slots, "value": base64.StdEncoding.EncodeToString(e.Value), "content_type": e.ContentType, "stored_at": e.StoredAt.Unix(), "expires_at": e.ExpiresAt.Unix()}
+	payload["closed_context_free"] = e.taskContextFree && e.Evidence == "" && e.Session == ""
 	return s.do(ctx, http.MethodPut, "/points?wait=true", map[string]any{"points": []any{map[string]any{"id": e.ID, "vector": e.Vector, "payload": payload}}}, nil)
 }
 func (s *qdrantSemanticStore) Probe(ctx context.Context, vector []float64) error {
@@ -4260,6 +4385,14 @@ func qdrantEntry(p map[string]any) (semanticEntry, bool) {
 		}
 	}
 	get := func(k string) string { v, _ := p[k].(string); return v }
+	evidence, evidenceKnown := p["evidence"].(string)
+	session, sessionKnown := p["session"].(string)
+	_, sessionPresent := p["session"]
+	contextFree := evidenceKnown && sessionKnown && evidence == "" && session == ""
+	if marker, present := p["closed_context_free"]; present {
+		flag, valid := marker.(bool)
+		contextFree = valid && flag && evidenceKnown && evidence == "" && (!sessionPresent || (sessionKnown && session == ""))
+	}
 	stored, ok1 := p["stored_at"].(float64)
 	expires, ok2 := p["expires_at"].(float64)
 	value, err := base64.StdEncoding.DecodeString(get("value"))
@@ -4274,5 +4407,5 @@ func qdrantEntry(p map[string]any) (semanticEntry, bool) {
 			}
 		}
 	}
-	return semanticEntry{TenantScope: get("tenant_scope"), ModelScope: get("model_scope"), RevisionScope: get("revision_scope"), KnowledgeScope: get("knowledge_scope"), ConstraintScope: get("constraint_scope"), ExtraScope: get("extra_scope"), PromptScope: get("prompt_scope"), Question: get("question"), Evidence: get("evidence"), Session: get("session"), Slots: slots, Value: value, ContentType: get("content_type"), StoredAt: time.Unix(int64(stored), 0), ExpiresAt: time.Unix(int64(expires), 0)}, true
+	return semanticEntry{TenantScope: get("tenant_scope"), ModelScope: get("model_scope"), RevisionScope: get("revision_scope"), KnowledgeScope: get("knowledge_scope"), ConstraintScope: get("constraint_scope"), ExtraScope: get("extra_scope"), PromptScope: get("prompt_scope"), Question: get("question"), Evidence: evidence, Session: session, taskContextFree: contextFree, Slots: slots, Value: value, ContentType: get("content_type"), StoredAt: time.Unix(int64(stored), 0), ExpiresAt: time.Unix(int64(expires), 0)}, true
 }

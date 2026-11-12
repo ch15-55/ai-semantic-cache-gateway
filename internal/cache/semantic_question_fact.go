@@ -252,17 +252,32 @@ func semanticQuestionFactMismatch(query, source string) int {
 	return semanticQuestionFactSlotMismatch(semanticQuestionFactValue(query), semanticQuestionFactValue(source))
 }
 
-// Recompute only from this entry's actual question. Old serialized slots and
-// cached prediction metadata cannot supply or borrow a requested fact.
+// Recompute from this entry's actual question (and evidence for task relations).
+// Old serialized slots cannot supply or borrow a requested fact or relation.
 func semanticEntryQuestionFactSlots(entry semanticEntry) map[string]string {
 	value := semanticQuestionFactValue(entry.Question)
-	if entry.Slots[string(slotFact)] == value {
+	relation := semanticTaskRelationValue(semanticSafetyQuestion(entry.Question) + "\n" + entry.Evidence)
+	_, projected := semanticClosedTaskProjection(entry)
+	if _, structured := semanticClosedTaskProof(entry.Question); structured && !projected {
+		// Never inherit stored v4 projection when history was not loaded or the
+		// original task had context. Rebuild raw slots and fail closed explicitly.
+		slots := extractSlots(semanticSafetyQuestion(entry.Question) + "\n" + entry.Evidence)
+		setSemanticQuestionFactSlot(slots, entry.Question)
+		slots[string(slotTaskRelation)] = "?"
+		return slots
+	}
+	if !projected && entry.Slots[string(slotFact)] == value && entry.Slots[string(slotTaskRelation)] == relation {
 		return entry.Slots
 	}
-	slots := make(map[string]string, len(entry.Slots)+1)
+	slots := make(map[string]string, len(entry.Slots)+2)
 	for key, item := range entry.Slots {
 		slots[key] = item
 	}
 	setSemanticQuestionFactSlot(slots, entry.Question)
+	delete(slots, string(slotTaskRelation))
+	if relation != "" {
+		slots[string(slotTaskRelation)] = relation
+	}
+	applySemanticClosedTaskSlots(entry, slots)
 	return slots
 }

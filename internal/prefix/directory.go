@@ -56,6 +56,12 @@ const DefaultTTL = 5 * time.Minute
 // 计算在关键路径上变贵。
 const MaxPrefixTokens = 2048
 
+// DefaultMaxEntries bounds distinct prefix keys in a directory.
+const DefaultMaxEntries = 16384
+
+// DefaultMaxSharedPublishes bounds asynchronous work for any SharedStore.
+const DefaultMaxSharedPublishes = 16
+
 // Directory 是亲和目录。
 type Directory struct {
 	mu sync.RWMutex
@@ -75,21 +81,24 @@ type Directory struct {
 	byInstance map[string]map[string]struct{}
 
 	ttl time.Duration
-	// maxEntries 限制单个前缀的实例记录数，防止异常流量把目录撑爆。
+	// Distinct prefix keys and per-prefix instance records have separate bounds.
+	maxEntries            int
 	maxInstancesPerPrefix int
 
 	// shared 是可选的跨副本共享后端（见 shared.go）。
 	//
 	// 为 nil 时目录是纯进程内的，行为与之前完全一致——单副本部署不需要它，
 	// 也没有必要为它付出任何开销。
-	shared SharedStore
+	shared       SharedStore
+	publishSlots chan struct{}
 
 	// 统计
-	records atomic.Int64
-	lookups atomic.Int64
-	hits    atomic.Int64
-	evicted atomic.Int64
-	pruned  atomic.Int64
+	records       atomic.Int64
+	lookups       atomic.Int64
+	hits          atomic.Int64
+	evicted       atomic.Int64
+	pruned        atomic.Int64
+	capacityDrops atomic.Int64
 	// sharedPublish / sharedMerge 用于回答"共享到底有没有在工作"。
 	// 没有这两个计数时，"跨副本亲和"只能靠观察流量分布间接推断。
 	sharedPublish atomic.Int64
@@ -101,6 +110,10 @@ type Directory struct {
 type Options struct {
 	TTL                   time.Duration
 	MaxInstancesPerPrefix int
+	// Nonpositive values use the exported defaults; configuration validation
+	// rejects negative user-supplied values before construction.
+	MaxEntries         int
+	MaxSharedPublishes int
 	// Shared 为 nil 时目录只在进程内生效。
 	Shared SharedStore
 }
@@ -115,12 +128,22 @@ func NewDirectory(opts Options) *Directory {
 	if maxInst <= 0 {
 		maxInst = 8
 	}
+	maxEntries := opts.MaxEntries
+	if maxEntries <= 0 {
+		maxEntries = DefaultMaxEntries
+	}
+	maxPublishes := opts.MaxSharedPublishes
+	if maxPublishes <= 0 {
+		maxPublishes = DefaultMaxSharedPublishes
+	}
 	return &Directory{
 		entries:               make(map[string]map[string]time.Time),
 		byInstance:            make(map[string]map[string]struct{}),
 		ttl:                   ttl,
+		maxEntries:            maxEntries,
 		maxInstancesPerPrefix: maxInst,
 		shared:                opts.Shared,
+		publishSlots:          make(chan struct{}, maxPublishes),
 	}
 }
 
@@ -145,7 +168,10 @@ type Stats struct {
 	// TTLSeconds 是当前 TTL。
 	TTLSeconds int `json:"ttl_seconds"`
 	// MaxInstancesPerPrefix 是单前缀的实例记录上限。
-	MaxInstancesPerPrefix int `json:"max_instances_per_prefix"`
+	MaxInstancesPerPrefix int   `json:"max_instances_per_prefix"`
+	MaxEntries            int   `json:"max_entries"`
+	MaxSharedPublishes    int   `json:"max_shared_publishes"`
+	CapacityDrops         int64 `json:"capacity_drops"`
 
 	// ---- 跨副本共享（未启用时全为 false/0）----
 	//
@@ -186,6 +212,9 @@ func (d *Directory) Stats() Stats {
 		Pruned:                d.pruned.Load(),
 		TTLSeconds:            int(d.ttl.Seconds()),
 		MaxInstancesPerPrefix: maxInst,
+		MaxEntries:            d.maxEntries,
+		MaxSharedPublishes:    cap(d.publishSlots),
+		CapacityDrops:         d.capacityDrops.Load(),
 		SharedEnabled:         d.shared != nil,
 		SharedPublished:       d.sharedPublish.Load(),
 		SharedMerged:          d.sharedMerge.Load(),
@@ -206,10 +235,14 @@ func (d *Directory) Observe(prefixHash, instanceID string) {
 	now := time.Now()
 
 	d.mu.Lock()
-	defer d.mu.Unlock()
 
 	insts, ok := d.entries[prefixHash]
 	if !ok {
+		if len(d.entries) >= d.maxEntries {
+			d.capacityDrops.Add(1)
+			d.mu.Unlock()
+			return
+		}
 		insts = make(map[string]time.Time, 2)
 		d.entries[prefixHash] = insts
 	}
@@ -245,6 +278,7 @@ func (d *Directory) Observe(prefixHash, instanceID string) {
 	if shared != nil {
 		d.sharedPublish.Add(1)
 	}
+	d.mu.Unlock()
 
 	// 发布放在锁外执行：Redis 往返有毫秒级耗时，而这里持有的是目录的全局写锁，
 	// 所有副本的 Observe/Weight 都要抢它。把网络调用放在锁内会直接拖慢调度热路径。
@@ -260,7 +294,14 @@ func (d *Directory) Observe(prefixHash, instanceID string) {
 // 代价是进程在发布完成前退出会丢掉这一条记录——亲和本就是软提示，
 // 丢一条只影响一次 KV 复用，不影响正确性。
 func (d *Directory) publishAsync(s SharedStore, prefixHash, instanceID string, at time.Time) {
+	select {
+	case d.publishSlots <- struct{}{}:
+	default:
+		d.sharedErrors.Add(1)
+		return
+	}
 	go func() {
+		defer func() { <-d.publishSlots }()
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if err := s.Publish(ctx, prefixHash, instanceID, at); err != nil {
@@ -290,20 +331,30 @@ func (d *Directory) SyncFromShared(ctx context.Context) (int, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for prefixHash, insts := range remote {
+		if prefixHash == "" || len(insts) == 0 {
+			continue
+		}
 		local, ok := d.entries[prefixHash]
 		if !ok {
-			local = make(map[string]time.Time, len(insts))
+			if len(d.entries) >= d.maxEntries {
+				d.capacityDrops.Add(1)
+				continue
+			}
+			local = make(map[string]time.Time, min(len(insts), d.maxInstancesPerPrefix))
 			d.entries[prefixHash] = local
 		}
 		for inst, at := range insts {
+			if inst == "" {
+				continue
+			}
 			prev, existed := local[inst]
 			if existed && !at.After(prev) {
 				continue
 			}
 			local[inst] = at
 			merged++
-			d.records.Add(1)
 			if !existed {
+				d.records.Add(1)
 				set, ok := d.byInstance[inst]
 				if !ok {
 					set = make(map[string]struct{}, 8)
@@ -311,9 +362,9 @@ func (d *Directory) SyncFromShared(ctx context.Context) (int, error) {
 				}
 				set[prefixHash] = struct{}{}
 			}
-		}
-		if len(local) > d.maxInstancesPerPrefix {
-			d.evictOldestLocked(prefixHash, local)
+			if len(local) > d.maxInstancesPerPrefix {
+				d.evictOldestLocked(prefixHash, local)
+			}
 		}
 	}
 	if merged > 0 {

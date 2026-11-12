@@ -33,7 +33,6 @@ import (
 	"fmt"
 	"sort"
 	"strings"
-	"sync"
 )
 
 // KeyInput 是构造缓存键所需的全部信息。
@@ -324,41 +323,12 @@ func normalizeMessage(m map[string]json.RawMessage, fieldOrder []string) (json.R
 	return json.RawMessage(sb.String()), nil
 }
 
-// contentNormCache 记住大段 content 的规范化结果。系统提示在每条请求里重复，
-// 而整包请求体因为末尾标记不同无法复用。规范化是纯函数，命中结果与现算相同。
-var contentNormCache = struct {
-	sync.Mutex
-	items map[[32]byte]json.RawMessage
-}{}
-
 // normalizeContent 规范化 content 字段。
 // content 可能是字符串，也可能是多模态数组。
 func normalizeContent(v json.RawMessage) (json.RawMessage, error) {
-	if len(v) < 256 {
-		return normalizeContentSlow(v)
-	}
-	key := sha256.Sum256(v)
-	contentNormCache.Lock()
-	if contentNormCache.items != nil {
-		if cached, ok := contentNormCache.items[key]; ok {
-			contentNormCache.Unlock()
-			return cached, nil
-		}
-	}
-	contentNormCache.Unlock()
-	out, err := normalizeContentSlow(v)
-	if err != nil {
-		return nil, err
-	}
-	contentNormCache.Lock()
-	if contentNormCache.items == nil {
-		contentNormCache.items = make(map[[32]byte]json.RawMessage, 64)
-	}
-	if len(contentNormCache.items) < 64 {
-		contentNormCache.items[key] = out
-	}
-	contentNormCache.Unlock()
-	return out, nil
+	// Normalization precedes policy checks. A cross-request plaintext memo here
+	// would retain sensitive prompts even when the policy refuses to cache them.
+	return normalizeContentSlow(v)
 }
 
 func normalizeContentSlow(v json.RawMessage) (json.RawMessage, error) {
@@ -420,41 +390,42 @@ func ExtractParams(body []byte) (GenerationParams, error) {
 
 	var p GenerationParams
 
-	p.Temperature = optFloat(raw, "temperature")
-	p.TopP = optFloat(raw, "top_p")
-	p.PresencePenalty = optFloat(raw, "presence_penalty")
-	p.FrequencyPenalty = optFloat(raw, "frequency_penalty")
-
-	if v, ok := raw["max_tokens"]; ok {
-		var n int
-		if err := json.Unmarshal(v, &n); err == nil {
-			p.MaxTokens = &n
-		}
-	}
-	if v, ok := raw["n"]; ok {
-		var n int
-		if err := json.Unmarshal(v, &n); err == nil {
-			p.N = &n
-		}
-	}
-	if v, ok := raw["seed"]; ok {
-		var n int64
-		if err := json.Unmarshal(v, &n); err == nil {
-			p.Seed = &n
+	// Discarding an invalid known field would give it the same cache identity
+	// as an omitted field, even though the original body reaches the backend.
+	// Decode optional pointers so JSON null remains equivalent to omission.
+	for _, field := range []struct {
+		name   string
+		target any
+	}{
+		{"temperature", &p.Temperature}, {"top_p", &p.TopP},
+		{"presence_penalty", &p.PresencePenalty}, {"frequency_penalty", &p.FrequencyPenalty},
+		{"max_tokens", &p.MaxTokens}, {"n", &p.N}, {"seed", &p.Seed},
+	} {
+		if value, ok := raw[field.name]; ok {
+			if err := json.Unmarshal(value, field.target); err != nil {
+				return GenerationParams{}, fmt.Errorf("生成参数 %s 类型无效: %w", field.name, err)
+			}
 		}
 	}
 	if v, ok := raw["stop"]; ok {
-		var stops []string
+		var stops []*string
 		if err := json.Unmarshal(v, &stops); err == nil {
+			for _, stop := range stops {
+				if stop == nil {
+					return GenerationParams{}, fmt.Errorf("生成参数 stop 数组只能包含字符串")
+				}
+				p.Stop = append(p.Stop, *stop)
+			}
 			// stop 的顺序不影响语义，排序后参与键计算，
 			// 避免 ["a","b"] 与 ["b","a"] 被当成不同请求。
-			sort.Strings(stops)
-			p.Stop = stops
+			sort.Strings(p.Stop)
 		} else {
 			// 也可能是单个字符串形式。
 			var one string
 			if err := json.Unmarshal(v, &one); err == nil {
 				p.Stop = []string{one}
+			} else {
+				return GenerationParams{}, fmt.Errorf("生成参数 stop 必须是字符串或字符串数组: %w", err)
 			}
 		}
 	}
@@ -500,19 +471,6 @@ func ExtractParams(body []byte) (GenerationParams, error) {
 	return p, nil
 }
 
-// optFloat 读取可选浮点参数。
-func optFloat(raw map[string]json.RawMessage, key string) *float64 {
-	v, ok := raw[key]
-	if !ok {
-		return nil
-	}
-	var f float64
-	if err := json.Unmarshal(v, &f); err != nil {
-		return nil
-	}
-	return &f
-}
-
 // canonicalJSON 生成确定性的 JSON 表示（对象键排序）。
 //
 // 直接 json.Marshal 一个 map 在 Go 中其实已经按键排序，但嵌套结构中的
@@ -556,4 +514,3 @@ func canonicalJSONMap(m map[string]json.RawMessage) ([]byte, error) {
 	sb.WriteByte('}')
 	return []byte(sb.String()), nil
 }
-

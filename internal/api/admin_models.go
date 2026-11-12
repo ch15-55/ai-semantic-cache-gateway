@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -41,6 +42,8 @@ func (s *Server) handleAdminModels(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": false, "note": "注册中心未启用（P0 轮询模式不支持运行时模型管理）"})
 		return
 	}
+	s.topologyMu.Lock()
+	defer s.topologyMu.Unlock()
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 
@@ -54,7 +57,17 @@ func (s *Server) handleAdminModels(w http.ResponseWriter, r *http.Request) {
 
 	case http.MethodPost:
 		var mc config.ModelConfig
-		if err := json.NewDecoder(r.Body).Decode(&mc); err != nil {
+		limit := s.maxRequestBody()
+		body, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+		if err != nil {
+			WriteError(w, ErrBadJSON("cannot read model configuration"))
+			return
+		}
+		if int64(len(body)) > limit {
+			WriteError(w, ErrBodyTooLarge(limit))
+			return
+		}
+		if err := json.Unmarshal(body, &mc); err != nil {
 			WriteError(w, ErrBadJSON(err.Error()))
 			return
 		}
@@ -72,6 +85,27 @@ func (s *Server) handleAdminModels(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// Validate the complete proposed topology before touching registry or
+		// cache fences, including IDs already owned by another model.
+		models := append([]config.ModelConfig(nil), s.cfg.Load().Models...)
+		position := len(models)
+		for i := range models {
+			if models[i].Name == mc.Name {
+				position = i
+				break
+			}
+		}
+		if position == len(models) {
+			models = append(models, mc)
+		} else {
+			models[position] = mc
+		}
+		models, err = config.NormalizeModels(models)
+		if err != nil {
+			WriteError(w, ErrBadJSON("invalid model topology: "+err.Error()))
+			return
+		}
+		mc = models[position]
 		// 版本围栏必须先于配置视图切换：这样旧视图下已经在途的请求即使
 		// 晚完成，也会被 M8 拒绝回填到当前版本的缓存。
 		if oldCfg := s.cfg.Load(); oldCfg != nil {
@@ -87,15 +121,7 @@ func (s *Server) handleAdminModels(w http.ResponseWriter, r *http.Request) {
 		//
 		// 必须复制而不是就地改：cfg 是 atomic.Pointer，可能仍有并发的
 		// 读取者持有旧指针。就地修改会让那些请求看到一半新一半旧的状态。
-		s.mutateConfig(func(c *config.Config) {
-			for i := range c.Models {
-				if c.Models[i].Name == mc.Name {
-					c.Models[i] = mc
-					return
-				}
-			}
-			c.Models = append(c.Models, mc)
-		})
+		s.mutateConfig(func(c *config.Config) { c.Models = models })
 		s.rebuildCandidates(s.cfg.Load())
 
 		writeJSON(w, map[string]any{
@@ -190,6 +216,8 @@ func (s *Server) handleAdminReload(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]any{"ok": false, "note": "注册中心未启用"})
 		return
 	}
+	s.topologyMu.Lock()
+	defer s.topologyMu.Unlock()
 
 	// 在原子替换配置视图前先激活所有变更后的版本。这个顺序保证旧请求
 	// 绝不会把结果写进新版本；配置回滚时把 cache_revision 改回目标版本
@@ -237,6 +265,7 @@ func (s *Server) activateCacheTopologyVersions(before, after []config.ModelConfi
 }
 
 // mutateConfig 以"复制-修改-原子替换"的方式更新配置视图。
+// The caller holds topologyMu through the registry/fence/config transaction.
 //
 // 不就地修改的原因：cfg 是 atomic.Pointer，并发的请求可能仍持有旧指针。
 // 就地改会让它们观察到被改到一半的配置。

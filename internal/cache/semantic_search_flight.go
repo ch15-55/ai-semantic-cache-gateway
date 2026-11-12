@@ -54,6 +54,11 @@ func semanticQdrantSearchKey(store *qdrantSemanticStore, q semanticEntry, vector
 	// request. Each caller uses its own text for subsequent scoring. Only the
 	// presence of history changes the payload projection sent to Qdrant.
 	var encoded [8]byte
+	if store.opts.HNSWEF > 0 {
+		writeSemanticRerankKey(digest, "hnsw_ef")
+		binary.LittleEndian.PutUint64(encoded[:], uint64(store.opts.HNSWEF))
+		_, _ = digest.Write(encoded[:])
+	}
 	for _, value := range []uint64{uint64(limit), uint64(store.timeout), uint64(len(vector)), uint64(len(ids))} {
 		binary.LittleEndian.PutUint64(encoded[:], value)
 		_, _ = digest.Write(encoded[:])

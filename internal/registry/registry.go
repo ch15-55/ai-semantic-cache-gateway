@@ -22,6 +22,7 @@ package registry
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -1574,7 +1575,7 @@ func ParsePrometheusMetric(body string, metricName string, labelFilters map[stri
 			continue
 		}
 		f, err := strconv.ParseFloat(value, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 			continue
 		}
 		return f, true

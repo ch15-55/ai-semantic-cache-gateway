@@ -122,7 +122,7 @@ func TestCacheHitReleasesNormalizationMemo(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.EnableCache(o)
-	body := []byte(`{"model":"m1","messages":[{"role":"user","content":"memo cached response"}]}`)
+	body := []byte(`{"model":"m1","messages":[{"role":"user","content":"memo cached response"}],"temperature":0}`)
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body)))
 	r.Header.Set("Authorization", "Bearer sk-test")
 	lookup, err := s.buildLookup("m1", &cfg.Models[0], body,

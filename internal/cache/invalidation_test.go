@@ -63,7 +63,7 @@ func TestVersionFenceRejectsLateOldResult(t *testing.T) {
 		Model:              "model-a",
 		ModelRevision:      "r2",
 		NormalizedMessages: []byte(`[{"role":"user","content":"hello"}]`),
-	}, CheckInput{})
+	}, CheckInput{Temperature: &zeroTemp})
 	if err != nil || !lookup.Hit || string(lookup.Entry.Value) != `{"answer":"new"}` {
 		t.Fatalf("r2 必须命中新结果，lookup=%+v err=%v", lookup, err)
 	}
@@ -115,7 +115,7 @@ func TestRetiredModelRejectsLookupAndStore(t *testing.T) {
 		Model:              "model-a",
 		ModelRevision:      "r1",
 		NormalizedMessages: []byte(`[{"role":"user","content":"hello"}]`),
-	}, CheckInput{})
+	}, CheckInput{Temperature: &zeroTemp})
 	if err != nil {
 		t.Fatalf("Lookup: %v", err)
 	}

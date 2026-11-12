@@ -1,0 +1,6268 @@
+{
+  "schema_version": "shared-gpu-mock-v1",
+  "calibration_status": "estimated",
+  "model": {
+    "id": "RedHatAI/Qwen3.8-27B-INT4",
+    "revision": "e45c27e8f463817db788d141a73a3c235a0a7c0c",
+    "quantization": "compressed-tensors GPTQ W4A16 group128",
+    "attention_backend": "FlashAttention-2 planning target",
+    "engine": "vLLM",
+    "engine_version": "UNMEASURED; no GPU engine executed"
+  },
+  "gpus": [
+    {
+      "id": "gpu-0",
+      "memory_bytes": 80000000000
+    },
+    {
+      "id": "gpu-1",
+      "memory_bytes": 80000000000
+    }
+  ],
+  "replicas": [
+    {
+      "id": "mock-1",
+      "listen": "127.0.0.1:19101",
+      "gpu_id": "gpu-0",
+      "weight_bytes": 19452788048,
+      "runtime_bytes": 2147483648,
+      "cache_bytes": 15032385536,
+      "max_sequences": 32,
+      "max_context_units": 16384,
+      "kv_bytes_per_token": 65536,
+      "recurrent_bytes_per_sequence": 153944064,
+      "prefill_chunk_units": 512,
+      "max_batched_prefill_units": 512
+    },
+    {
+      "id": "mock-2",
+      "listen": "127.0.0.1:19102",
+      "gpu_id": "gpu-0",
+      "weight_bytes": 19452788048,
+      "runtime_bytes": 2147483648,
+      "cache_bytes": 15032385536,
+      "max_sequences": 32,
+      "max_context_units": 16384,
+      "kv_bytes_per_token": 65536,
+      "recurrent_bytes_per_sequence": 153944064,
+      "prefill_chunk_units": 512,
+      "max_batched_prefill_units": 512
+    },
+    {
+      "id": "mock-3",
+      "listen": "127.0.0.1:19103",
+      "gpu_id": "gpu-1",
+      "weight_bytes": 19452788048,
+      "runtime_bytes": 2147483648,
+      "cache_bytes": 15032385536,
+      "max_sequences": 32,
+      "max_context_units": 16384,
+      "kv_bytes_per_token": 65536,
+      "recurrent_bytes_per_sequence": 153944064,
+      "prefill_chunk_units": 512,
+      "max_batched_prefill_units": 512
+    },
+    {
+      "id": "mock-4",
+      "listen": "127.0.0.1:19104",
+      "gpu_id": "gpu-1",
+      "weight_bytes": 19452788048,
+      "runtime_bytes": 2147483648,
+      "cache_bytes": 15032385536,
+      "max_sequences": 32,
+      "max_context_units": 16384,
+      "kv_bytes_per_token": 65536,
+      "recurrent_bytes_per_sequence": 153944064,
+      "prefill_chunk_units": 512,
+      "max_batched_prefill_units": 512
+    }
+  ],
+  "timing_cells": [
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13762602,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 13901328,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14456234,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16675855,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 25554340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 37392321,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 61068282,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 13974801,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14113527,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14668433,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 16888054,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 25766539,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 37604520,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 61280481,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14399199,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14537925,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15092830,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17312452,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 26190937,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 38028918,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 61704879,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15247994,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15386721,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 15941626,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18161247,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 27039733,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 38877713,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 62553674,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 16945586,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17084312,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17639217,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 19858839,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 28737324,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 40575305,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 64251266,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20340768,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20479495,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21034400,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23254021,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 32132507,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 43970487,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 67646448,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 13762602,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 13901328,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 14456234,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 16675855,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 25554340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 37392321,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 61068282,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13974801,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 14113527,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14668433,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16888054,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 25766539,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 37604520,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 61280481,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 14187000,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14325726,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14880632,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 17100253,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 25978738,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 37816719,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 61492680,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14611398,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14750124,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15305029,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17524651,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 26403136,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 38241117,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 61917078,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15460193,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15598920,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 16153825,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18373446,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 27251932,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 39089912,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 62765873,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 17157785,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17296511,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17851416,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 20071038,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 28949523,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 40787503,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 64463464,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20552967,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20691693,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21246599,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23466220,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 32344706,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 44182686,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 67858647,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 13763279,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 13902006,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 14456911,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 16676532,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 25555018,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 37392998,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 61068959,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13975478,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 14114205,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14669110,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16888731,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 25767217,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 37605197,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 61281158,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 14187677,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14326404,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14881309,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 17100930,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 25979416,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 37817396,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 61493357,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14612075,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14750801,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15305707,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17525328,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 26403813,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 38241794,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 61917755,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15460871,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15599597,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 16154502,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18374124,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 27252609,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 39090590,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 62766551,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 17158462,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17297188,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17852094,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 20071715,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 28950200,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 40788181,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 64464142,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20553645,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20692371,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21247276,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23466898,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 32345383,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 44183363,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 67859324,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 13764002,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 13902728,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 14457634,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 16677255,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 26952224,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 44572602,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 79813360,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13976201,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 14114927,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14669833,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16889454,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 27791322,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 45962338,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 82304369,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 14188400,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14327126,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14882031,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 17101653,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 28079784,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 46250799,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 82592830,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14612798,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14751524,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15306429,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17526051,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 28656707,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 46827722,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 83169753,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15461593,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15600320,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 16155225,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18374846,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 29810553,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 47981568,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 84323599,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 17159185,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17297911,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17852816,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 20072438,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 32118245,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 50289261,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 86631292,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20554367,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20693093,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21247999,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23467620,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 36733630,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 54904645,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 91246676,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 18703500,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 19116478,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 20768388,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 27376030,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 53806598,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 89047355,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 159528870,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 18994112,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 19413543,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 21091264,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 27802151,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 54645696,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 90437091,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 162019879,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 19282574,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 19702004,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 21379726,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 28090612,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 54934158,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 90725552,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 162308340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 19859497,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 20278927,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 21956649,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 28667535,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 55511081,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 91302475,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 162885263,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 21013343,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 21432774,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 23110495,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 29821382,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 56664927,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 92456321,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 164039110,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 23321036,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 23740466,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 25418188,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 32129074,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 58972620,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 94764014,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 166346802,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 27936420,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 28355851,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 30033572,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 36744459,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 63588004,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 99379398,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 170962187,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 37315603,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 38141558,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 41445379,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 54660663,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 107521799,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 178003314,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 318966343,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 37606216,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 38438624,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 41768256,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 55086784,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 108360898,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 179393049,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 321457352,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 37894677,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 38727085,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 42056717,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 55375246,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 108649359,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 179681511,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 321745814,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 38471600,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 39304008,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 42633640,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 55952169,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 109226282,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 180258434,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 322322737,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 39625446,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 40457854,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 43787487,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 57106015,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 110380129,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 181412280,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 323476583,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 41933139,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 42765547,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 46095179,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 59413707,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 112687821,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 183719972,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 325784275,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 46548523,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 47380931,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 50710564,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 64029092,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 117303205,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 188335357,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 330399660,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 74565621,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 76217531,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 82825173,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 109255741,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 214978013,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 355941042,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 637867101,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 74856233,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 76514597,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 83148050,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 109681862,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 215817112,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 357330778,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 640358110,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 75144695,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 76803058,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 83436511,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 109970324,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 216105573,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 357619239,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 640646571,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 75721618,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 77379981,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 84013434,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 110547247,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 216682496,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 358196162,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 641223494,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 76875464,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 78533827,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 85167280,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 111701093,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 217836342,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 359350008,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 642377340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 79183156,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 80841520,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 87474973,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 114008785,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 220144035,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 361657701,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 644685033,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 83798541,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 85456904,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 92090357,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 118624170,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 224759419,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 366273085,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 649300417,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 149168900,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 152472721,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 165688005,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 218549141,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 429993685,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 711919743,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 1275771860,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 149459513,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 152769787,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 166010882,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 218975262,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 430832783,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 713309479,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 1278262869,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 149747974,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 153058248,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 166299343,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 219263723,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 431121245,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 713597940,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 1278551331,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 150324897,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 153635171,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 166876266,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 219840647,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 431698168,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 714174863,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 1279128254,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 151478744,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 154789017,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 168030112,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 220994493,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 432852014,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 715328709,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 1280282100,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 153786436,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 157096710,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 170337805,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 223302185,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 435159706,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 717636402,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 1282589792,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 158401820,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 161712094,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 174953189,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 227917570,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 439775091,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 722251786,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-0",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 1287205177,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13762602,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 13901328,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14456234,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16675855,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 25554340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 37392321,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 61068282,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 13974801,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14113527,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14668433,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 16888054,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 25766539,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 37604520,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 61280481,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14399199,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14537925,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15092830,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17312452,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 26190937,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 38028918,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 61704879,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15247994,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15386721,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 15941626,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18161247,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 27039733,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 38877713,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 62553674,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 16945586,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17084312,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17639217,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 19858839,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 28737324,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 40575305,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 64251266,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20340768,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20479495,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21034400,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23254021,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 32132507,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 43970487,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 0,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 67646448,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 13762602,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 13901328,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 14456234,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 16675855,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 25554340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 37392321,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 61068282,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13974801,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 14113527,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14668433,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16888054,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 25766539,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 37604520,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 61280481,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 14187000,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14325726,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14880632,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 17100253,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 25978738,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 37816719,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 61492680,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14611398,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14750124,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15305029,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17524651,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 26403136,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 38241117,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 61917078,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15460193,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15598920,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 16153825,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18373446,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 27251932,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 39089912,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 62765873,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 17157785,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17296511,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17851416,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 20071038,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 28949523,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 40787503,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 64463464,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20552967,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20691693,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21246599,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23466220,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 32344706,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 44182686,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 1,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 67858647,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 13763279,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 13902006,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 14456911,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 16676532,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 25555018,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 37392998,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 61068959,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13975478,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 14114205,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14669110,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16888731,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 25767217,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 37605197,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 61281158,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 14187677,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14326404,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14881309,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 17100930,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 25979416,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 37817396,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 61493357,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14612075,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14750801,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15305707,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17525328,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 26403813,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 38241794,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 61917755,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15460871,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15599597,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 16154502,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18374124,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 27252609,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 39090590,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 62766551,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 17158462,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17297188,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17852094,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 20071715,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 28950200,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 40788181,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 64464142,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20553645,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20692371,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21247276,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23466898,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 32345383,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 44183363,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 16,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 67859324,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 13764002,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 13902728,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 14457634,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 16677255,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 26952224,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 44572602,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 79813360,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 13976201,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 14114927,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 14669833,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 16889454,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 27791322,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 45962338,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 82304369,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 14188400,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 14327126,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 14882031,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 17101653,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 28079784,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 46250799,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 82592830,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 14612798,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 14751524,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 15306429,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 17526051,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 28656707,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 46827722,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 83169753,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 15461593,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 15600320,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 16155225,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 18374846,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 29810553,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 47981568,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 84323599,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 17159185,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 17297911,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 17852816,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 20072438,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 32118245,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 50289261,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 86631292,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 20554367,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 20693093,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 21247999,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 23467620,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 36733630,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 54904645,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 32,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 91246676,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 18703500,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 19116478,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 20768388,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 27376030,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 53806598,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 89047355,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 159528870,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 18994112,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 19413543,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 21091264,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 27802151,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 54645696,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 90437091,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 162019879,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 19282574,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 19702004,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 21379726,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 28090612,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 54934158,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 90725552,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 162308340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 19859497,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 20278927,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 21956649,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 28667535,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 55511081,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 91302475,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 162885263,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 21013343,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 21432774,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 23110495,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 29821382,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 56664927,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 92456321,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 164039110,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 23321036,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 23740466,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 25418188,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 32129074,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 58972620,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 94764014,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 166346802,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 27936420,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 28355851,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 30033572,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 36744459,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 63588004,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 99379398,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 64,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 170962187,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 37315603,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 38141558,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 41445379,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 54660663,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 107521799,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 178003314,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 318966343,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 37606216,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 38438624,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 41768256,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 55086784,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 108360898,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 179393049,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 321457352,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 37894677,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 38727085,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 42056717,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 55375246,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 108649359,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 179681511,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 321745814,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 38471600,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 39304008,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 42633640,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 55952169,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 109226282,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 180258434,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 322322737,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 39625446,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 40457854,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 43787487,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 57106015,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 110380129,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 181412280,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 323476583,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 41933139,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 42765547,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 46095179,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 59413707,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 112687821,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 183719972,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 325784275,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 46548523,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 47380931,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 50710564,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 64029092,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 117303205,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 188335357,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 128,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 330399660,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 74565621,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 76217531,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 82825173,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 109255741,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 214978013,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 355941042,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 637867101,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 74856233,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 76514597,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 83148050,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 109681862,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 215817112,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 357330778,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 640358110,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 75144695,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 76803058,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 83436511,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 109970324,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 216105573,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 357619239,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 640646571,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 75721618,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 77379981,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 84013434,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 110547247,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 216682496,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 358196162,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 641223494,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 76875464,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 78533827,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 85167280,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 111701093,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 217836342,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 359350008,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 642377340,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 79183156,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 80841520,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 87474973,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 114008785,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 220144035,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 361657701,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 644685033,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 83798541,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 85456904,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 92090357,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 118624170,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 224759419,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 366273085,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 256,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 649300417,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 1024,
+      "duration_ns": 149168900,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 4096,
+      "duration_ns": 152472721,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 16384,
+      "duration_ns": 165688005,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 65536,
+      "duration_ns": 218549141,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 262144,
+      "duration_ns": 429993685,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 524288,
+      "duration_ns": 711919743,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 0,
+      "max_context_units": 1048576,
+      "duration_ns": 1275771860,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 1024,
+      "duration_ns": 149459513,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 4096,
+      "duration_ns": 152769787,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 16384,
+      "duration_ns": 166010882,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 65536,
+      "duration_ns": 218975262,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 262144,
+      "duration_ns": 430832783,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 524288,
+      "duration_ns": 713309479,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 1,
+      "max_context_units": 1048576,
+      "duration_ns": 1278262869,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 1024,
+      "duration_ns": 149747974,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 4096,
+      "duration_ns": 153058248,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 16384,
+      "duration_ns": 166299343,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 65536,
+      "duration_ns": 219263723,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 262144,
+      "duration_ns": 431121245,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 524288,
+      "duration_ns": 713597940,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 2,
+      "max_context_units": 1048576,
+      "duration_ns": 1278551331,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 1024,
+      "duration_ns": 150324897,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 4096,
+      "duration_ns": 153635171,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 16384,
+      "duration_ns": 166876266,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 65536,
+      "duration_ns": 219840647,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 262144,
+      "duration_ns": 431698168,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 524288,
+      "duration_ns": 714174863,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 4,
+      "max_context_units": 1048576,
+      "duration_ns": 1279128254,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 1024,
+      "duration_ns": 151478744,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 4096,
+      "duration_ns": 154789017,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 16384,
+      "duration_ns": 168030112,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 65536,
+      "duration_ns": 220994493,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 262144,
+      "duration_ns": 432852014,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 524288,
+      "duration_ns": 715328709,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 8,
+      "max_context_units": 1048576,
+      "duration_ns": 1280282100,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 1024,
+      "duration_ns": 153786436,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 4096,
+      "duration_ns": 157096710,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 16384,
+      "duration_ns": 170337805,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 65536,
+      "duration_ns": 223302185,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 262144,
+      "duration_ns": 435159706,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 524288,
+      "duration_ns": 717636402,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 16,
+      "max_context_units": 1048576,
+      "duration_ns": 1282589792,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 1024,
+      "duration_ns": 158401820,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 4096,
+      "duration_ns": 161712094,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 16384,
+      "duration_ns": 174953189,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 65536,
+      "duration_ns": 227917570,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 262144,
+      "duration_ns": 439775091,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 524288,
+      "duration_ns": 722251786,
+      "evidence_id": "roofline-estimator"
+    },
+    {
+      "gpu_id": "gpu-1",
+      "max_prefill_units": 512,
+      "max_decode_sequences": 32,
+      "max_context_units": 1048576,
+      "duration_ns": 1287205177,
+      "evidence_id": "roofline-estimator"
+    }
+  ],
+  "evidence": [
+    {
+      "id": "int4-checkpoint-metadata",
+      "path": "evidence/redhat-int4-metadata.json",
+      "source": "see evidence/sources.json",
+      "sha256": "9b6d3b24a7d30548377055d636a55a8889ca40d006a0635dd5cfb7995b9fbd37"
+    },
+    {
+      "id": "official-checkpoint-metadata",
+      "path": "evidence/qwen38-official-metadata.json",
+      "source": "see evidence/sources.json",
+      "sha256": "c519493096a705b8035232222c8ae85df57d3ea546cb7b9c86f0e23ea7e281ad"
+    },
+    {
+      "id": "estimate-assumptions",
+      "path": "evidence/sources.json",
+      "source": "see evidence/sources.json",
+      "sha256": "1cc12f989f68f0d731344896d5832b234e7e37f5dfa15f13b86ddccb5ce200be"
+    },
+    {
+      "id": "roofline-estimator",
+      "path": "build_qwen38_a100.py",
+      "source": "hardware-constrained estimate; see evidence/sources.json",
+      "sha256": "85efa677270d1379becc678662e676772e94474980d39d5aedd1a9600e280d52"
+    }
+  ]
+}

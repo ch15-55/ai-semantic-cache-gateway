@@ -240,7 +240,10 @@ func TestPurgeIdle(t *testing.T) {
 	l := New(Config{Enabled: true, DefaultQPS: 10, IdleTTL: 50 * time.Millisecond})
 
 	for i := 0; i < 100; i++ {
-		l.Acquire("tenant-" + string(rune('a'+i%26)) + string(rune('0'+i/26)))
+		tenant := "tenant-" + string(rune('a'+i%26)) + string(rune('0'+i/26))
+		if l.Acquire(tenant).Allowed {
+			l.Release(tenant)
+		}
 	}
 	if st := l.Stats(); st.ActiveTenants == 0 {
 		t.Fatal("应已建立租户记录")

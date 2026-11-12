@@ -82,7 +82,7 @@ func TestStageLatencyIsNeverMeasuredByAccident(t *testing.T) {
 			Parameters:         in.Parameters,
 			Extra:              in.Extra,
 		}
-		res, err := o.Lookup(keyIn, CheckInput{})
+		res, err := o.Lookup(keyIn, CheckInput{Temperature: &zeroTemp})
 		if err != nil {
 			t.Fatal(err)
 		}

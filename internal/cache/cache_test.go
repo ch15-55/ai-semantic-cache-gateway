@@ -36,8 +36,16 @@ func TestPolicyAllowsZeroTemperature(t *testing.T) {
 	if d := p.Check(CheckInput{Temperature: &temp}); !d.Allowed {
 		t.Fatalf("temperature=0 应可缓存，拒绝原因: %s", d.Reason)
 	}
-	if d := p.Check(CheckInput{}); !d.Allowed {
-		t.Fatalf("未指定 temperature 应可缓存，拒绝原因: %s", d.Reason)
+}
+
+func TestPolicyMissingTemperatureRequiresExplicitOptIn(t *testing.T) {
+	p := DefaultPolicy()
+	if d := p.Check(CheckInput{Temperature: nil}); d.Allowed {
+		t.Fatal("omitted temperature delegates to an unknown backend default and must bypass by default")
+	}
+	p.AllowNonZeroTemperature = true
+	if d := p.Check(CheckInput{Temperature: nil}); !d.Allowed {
+		t.Fatal("explicit nonzero-temperature cache opt-in must retain omitted-temperature compatibility")
 	}
 }
 
@@ -62,7 +70,7 @@ func TestPolicyAllowsNonZeroWhenConfigured(t *testing.T) {
 // 工具调用结果依赖外部状态（时间、数据库、库存），复用会返回过期结果。
 func TestPolicyRejectsTools(t *testing.T) {
 	p := DefaultPolicy()
-	d := p.Check(CheckInput{Tools: []byte(`[{"type":"function"}]`)})
+	d := p.Check(CheckInput{Temperature: &zeroTemp, Tools: []byte(`[{"type":"function"}]`)})
 	if d.Allowed {
 		t.Fatal("带工具调用的请求默认不应缓存")
 	}
@@ -91,7 +99,7 @@ func TestPolicySensitiveDetection(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			d := p.Check(CheckInput{Text: c.text})
+			d := p.Check(CheckInput{Temperature: &zeroTemp, Text: c.text})
 			if d.Allowed {
 				t.Errorf("应识别为敏感内容并拒绝缓存: %s", c.text)
 			}
@@ -115,7 +123,7 @@ func TestPolicyCleanTextAllowed(t *testing.T) {
 		`总结一下多级缓存的设计要点`,
 	}
 	for _, text := range clean {
-		if d := p.Check(CheckInput{Text: text}); !d.Allowed {
+		if d := p.Check(CheckInput{Temperature: &zeroTemp, Text: text}); !d.Allowed {
 			t.Errorf("正常文本应可缓存，实际被拒: %q 原因: %s", text, d.Reason)
 		}
 	}
@@ -145,7 +153,7 @@ func TestSensitivePrefilterAgrees(t *testing.T) {
 		"ask me about the task",
 	}
 	for _, text := range texts {
-		got := p.Check(CheckInput{Text: text})
+		got := p.Check(CheckInput{Temperature: &zeroTemp, Text: text})
 		wantSensitive := false
 		for _, re := range p.SensitivePatterns {
 			if re.MatchString(text) {
@@ -160,7 +168,7 @@ func TestSensitivePrefilterAgrees(t *testing.T) {
 
 	custom := DefaultPolicy()
 	custom.SensitivePatterns = []*regexp.Regexp{regexp.MustCompile(`hello`)}
-	if d := custom.Check(CheckInput{Text: "say hello"}); d.Allowed || !d.Sensitive {
+	if d := custom.Check(CheckInput{Temperature: &zeroTemp, Text: "say hello"}); d.Allowed || !d.Sensitive {
 		t.Fatalf("自定义规则应仍命中: %+v", d)
 	}
 }
@@ -170,7 +178,7 @@ func TestPolicySensitiveBypassOnly(t *testing.T) {
 	p := DefaultPolicy()
 	p.SensitiveBypassOnly = true
 
-	d := p.Check(CheckInput{Text: `电话 13812345678`})
+	d := p.Check(CheckInput{Temperature: &zeroTemp, Text: `电话 13812345678`})
 	if !d.Allowed {
 		t.Fatal("BypassOnly 模式下应允许读取缓存")
 	}
@@ -185,7 +193,7 @@ func TestPolicySensitiveBypassOnly(t *testing.T) {
 // TestPolicyForceBypass 验证调用方可显式绕过。
 func TestPolicyForceBypass(t *testing.T) {
 	p := DefaultPolicy()
-	if d := p.Check(CheckInput{ForceBypass: true}); d.Allowed {
+	if d := p.Check(CheckInput{Temperature: &zeroTemp, ForceBypass: true}); d.Allowed {
 		t.Fatal("显式绕过时不应使用缓存")
 	}
 }
@@ -195,10 +203,10 @@ func TestPolicyMaxTokens(t *testing.T) {
 	p := DefaultPolicy()
 	p.MaxCacheableTokens = 1000
 
-	if d := p.Check(CheckInput{EstimatedTokens: 500}); !d.Allowed {
+	if d := p.Check(CheckInput{Temperature: &zeroTemp, EstimatedTokens: 500}); !d.Allowed {
 		t.Errorf("未超限应可缓存: %s", d.Reason)
 	}
-	if d := p.Check(CheckInput{EstimatedTokens: 5000}); d.Allowed {
+	if d := p.Check(CheckInput{Temperature: &zeroTemp, EstimatedTokens: 5000}); d.Allowed {
 		t.Error("超过上限不应缓存")
 	}
 }
@@ -207,7 +215,7 @@ func TestPolicyMaxTokens(t *testing.T) {
 func TestPolicyDisabled(t *testing.T) {
 	p := DefaultPolicy()
 	p.Enabled = false
-	if d := p.Check(CheckInput{}); d.Allowed {
+	if d := p.Check(CheckInput{Temperature: &zeroTemp}); d.Allowed {
 		t.Error("总开关关闭时不应可缓存")
 	}
 }
@@ -216,7 +224,7 @@ func TestPolicyDisabled(t *testing.T) {
 func TestPolicyDenyStream(t *testing.T) {
 	p := DefaultPolicy()
 	p.DenyStream = true
-	if d := p.Check(CheckInput{Stream: true}); d.Allowed {
+	if d := p.Check(CheckInput{Temperature: &zeroTemp, Stream: true}); d.Allowed {
 		t.Error("配置禁止流式缓存时应拒绝")
 	}
 }
@@ -638,7 +646,7 @@ func TestOrchestratorDefersFirstL2Promotion(t *testing.T) {
 	o := newTestOrchestrator(t, DefaultPolicy())
 	in := baseKeyInput()
 
-	res, err := o.Lookup(in, CheckInput{})
+	res, err := o.Lookup(in, CheckInput{Temperature: &zeroTemp})
 	if err != nil {
 		t.Fatalf("查询失败: %v", err)
 	}
@@ -653,7 +661,7 @@ func TestOrchestratorDefersFirstL2Promotion(t *testing.T) {
 		t.Fatalf("写入失败: %v", err)
 	}
 
-	res2, err := o.Lookup(in, CheckInput{})
+	res2, err := o.Lookup(in, CheckInput{Temperature: &zeroTemp})
 	if err != nil {
 		t.Fatalf("查询失败: %v", err)
 	}
@@ -668,7 +676,7 @@ func TestOrchestratorDefersFirstL2Promotion(t *testing.T) {
 	}
 
 	// 第二次观察达到默认门槛后，L2 结果才被提升进 L1。
-	res3, err := o.Lookup(in, CheckInput{})
+	res3, err := o.Lookup(in, CheckInput{Temperature: &zeroTemp})
 	if err != nil {
 		t.Fatalf("第三次查询失败: %v", err)
 	}
@@ -706,12 +714,12 @@ func TestOrchestratorTenantIsolation(t *testing.T) {
 
 	a := baseKeyInput()
 	a.TenantID = "tenant-a"
-	ra, _ := o.Lookup(a, CheckInput{})
+	ra, _ := o.Lookup(a, CheckInput{Temperature: &zeroTemp})
 	_ = o.Store(ra.Key, []byte("A 的答案"), "application/json", false)
 
 	b := baseKeyInput()
 	b.TenantID = "tenant-b"
-	rb, _ := o.Lookup(b, CheckInput{})
+	rb, _ := o.Lookup(b, CheckInput{Temperature: &zeroTemp})
 	if rb.Hit {
 		t.Fatal("B 租户不应命中 A 租户的缓存——这是跨租户数据泄露")
 	}
@@ -733,7 +741,7 @@ func TestOrchestratorGetOrCompute(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, _, err := o.GetOrCompute(context.Background(), in, CheckInput{},
+			_, _, err := o.GetOrCompute(context.Background(), in, CheckInput{Temperature: &zeroTemp},
 				func(ctx context.Context) ([]byte, string, error) {
 					calls.Add(1)
 					time.Sleep(30 * time.Millisecond)
@@ -752,7 +760,7 @@ func TestOrchestratorGetOrCompute(t *testing.T) {
 		t.Errorf("50 并发相同请求应只计算 1 次，实际 %d 次", got)
 	}
 
-	res, _ := o.Lookup(in, CheckInput{})
+	res, _ := o.Lookup(in, CheckInput{Temperature: &zeroTemp})
 	if !res.Hit {
 		t.Error("计算完成后应写入缓存并命中")
 	}
@@ -763,10 +771,10 @@ func TestOrchestratorStats(t *testing.T) {
 	o := newTestOrchestrator(t, DefaultPolicy())
 	in := baseKeyInput()
 
-	_, _ = o.Lookup(in, CheckInput{}) // miss
-	res, _ := o.Lookup(in, CheckInput{})
+	_, _ = o.Lookup(in, CheckInput{Temperature: &zeroTemp}) // miss
+	res, _ := o.Lookup(in, CheckInput{Temperature: &zeroTemp})
 	_ = o.Store(res.Key, []byte("v"), "application/json", false)
-	_, _ = o.Lookup(in, CheckInput{}) // hit
+	_, _ = o.Lookup(in, CheckInput{Temperature: &zeroTemp}) // hit
 
 	st := o.Stats()
 	if st.Lookups != 3 {
@@ -810,7 +818,7 @@ func TestOrchestratorNilSafe(t *testing.T) {
 	if o.Enabled() {
 		t.Error("nil 编排器不应报告已启用")
 	}
-	if _, err := o.Lookup(baseKeyInput(), CheckInput{}); err != nil {
+	if _, err := o.Lookup(baseKeyInput(), CheckInput{Temperature: &zeroTemp}); err != nil {
 		t.Errorf("nil 编排器查询不应报错: %v", err)
 	}
 	if err := o.Store(Key{}, []byte("v"), "", false); err != nil {

@@ -96,14 +96,18 @@ func TestDefaultStrategyIsWeightedCostAndOverloadDisabled(t *testing.T) {
 func TestNewSignalsDoNotAffectPickWhenStrategyOff(t *testing.T) {
 	pick := func(withWorkload bool) (string, float64, []ScoreBreakdown) {
 		reg := buildRegistry(t, 32768, "e1", "e2")
-		// 让两个实例之间有明确的成本差，排除 tie-break 的随机性。
-		setGPU(reg, "e1", 0.9)
-		setGPU(reg, "e2", 0.1)
 		for _, v := range reg.Instances("m1") {
 			inst := reg.Get(v.ID)
 			inst.OnRequestEnd(0.5, 200, false) // 填充 EWMA TTFT 与在途计数的初值
+			gpu := 0.9
+			if v.ID == "e2" {
+				gpu = 0.1
+			}
+			// 同次写入 GPU 与 Waiting；缺省 GPU 的 UpdateMetrics 会使其失效，
+			// 两个成本退回相同的不确定值，意外进入加权随机 tie-break。
 			inst.UpdateMetrics(registry.BackendMetrics{
-				Waiting: registry.Some(int64(1)),
+				GPUUsage: registry.Some(gpu),
+				Waiting:  registry.Some(int64(1)),
 			})
 		}
 		if withWorkload {
@@ -116,6 +120,9 @@ func TestNewSignalsDoNotAffectPickWhenStrategyOff(t *testing.T) {
 		_, dec, _, err := s.Pick("m1", nil)
 		if err != nil {
 			t.Fatalf("Pick 失败: %v", err)
+		}
+		if dec.Chosen != "e2" || dec.Strategy != "lowest_cost" {
+			t.Fatalf("夹具必须保留明确 GPU 成本差而不进入平局：chosen=%s strategy=%s", dec.Chosen, dec.Strategy)
 		}
 		return dec.Chosen, dec.Cost, dec.Candidates
 	}

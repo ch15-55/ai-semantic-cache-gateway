@@ -1,16 +1,16 @@
-# DG22＋P 工程候选入口
+# L3 语义复用工程候选入口
 
-状态：**NOT_ACCEPTED**。最终源码已恢复为完整源集；新构建尚未完成正式性能、运行资源及停止时延验收。`online_epochs` 不包含在本源集中。默认候选配置为 `config/config.final.acceptance.yaml`，完整 L1/L2/L3 缓存开启；前缀亲和与上游重叠按历史受测配置关闭。
+状态：**NOT_ACCEPTED（正式性能及部署验收）**。当前候选为 `l3-semantic-reuse-20261112`；新构建的正式性能、运行资源及停止时延验收仍为 pending。受控 Mock 结果见 [L3 命中率报告](../../docs/experiments/l3-semantic-hit-20261112.md)，不转移 B24/DG22＋P 历史成绩。`online_epochs` 不包含在本源集中。默认候选配置为 `config/config.final.acceptance.yaml`，完整 L1/L2/L3 缓存开启；前缀亲和与上游重叠按历史受测配置关闭。
 
 ## 构建及身份
 
-依赖 Go **1.27.1**、Python 3.13/3.14；Go 依赖版本及校验固定在根目录 `go.mod`/`go.sum`。从仓库根运行：
+依赖 Windows/Linux amd64 的正式 Go **1.27.x（patch ≥4）**、Python 3.13/3.14；拒绝 prerelease、devel、未知版本格式及其他 minor。Go 最低版本及依赖校验固定在根目录 `go.mod`/`go.sum`。从仓库根运行：
 
 ```sh
 python deploy/final/build.py --output output/final-build
 ```
 
-输出目录必须全新。构建版本为 `routecache-final-dg22p-20261106-pending`。收据绑定生产源码、脱敏配置、工具链版本、目标、构建参数及两份二进制 SHA256。无 Git 元数据仍可构建；不使用 Go overlay 或本机未提交文件。配置文件为合法 JSON/YAML，演示密钥只用于回环本地部署。
+输出目录必须全新。构建版本与收据 candidate 均为 `l3-semantic-reuse-20261112`。收据绑定生产源码、脱敏配置、工具链版本、目标、构建参数及两份二进制 SHA256，`historical_performance_transfer=false`。无 Git 元数据仍可构建；不使用 Go overlay 或本机未提交文件。配置文件为合法 JSON/YAML，演示密钥只用于回环本地部署。
 
 ## 本地完整依赖部署
 
@@ -50,4 +50,4 @@ pwsh -File deploy/final/race.ps1 -ToolchainRoot <ascii-gcc16-root>
 python deploy/final/rollback.py <new-outside-directory>
 ```
 
-只在一个全新的独立目录恢复 B24 比较源，按 [B24回退清单](../../docs/releases/b24/rollback.json)校验资产；不覆盖本候选目录。B24 的原始46文件 seal 保留。生产133项冻结输入和 P overlay 来源见 [恢复收据](../../docs/releases/final-engineering-20261106/recovery.json)。历史源码一致不能把历史性能成绩转移给新二进制。
+只在一个全新的独立目录恢复 B24 比较源，按 [B24回退清单](../../docs/releases/b24/rollback.json)校验资产；不覆盖本候选目录。B24 的原始46文件 seal 保留。历史 DG22＋P 的生产133项冻结输入和 P overlay 来源见 [恢复收据](../../docs/releases/final-engineering-20261106/recovery.json)。历史源码一致不能把历史性能成绩转移给新二进制。

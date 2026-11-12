@@ -108,8 +108,7 @@ type Limiter struct {
 	windows map[string]*window
 
 	// global 是全局窗口。
-	global   window
-	globalMu sync.Mutex
+	global window
 
 	// 统计
 	rejected atomic.Int64
@@ -181,12 +180,12 @@ func (l *Limiter) Acquire(tenant string) Result {
 	}
 
 	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
 
 	// --- 全局并发 ---
 	if l.cfg.GlobalBurst > 0 {
-		cur := l.global.inflight.Add(1)
-		if cur > int64(l.cfg.GlobalBurst) {
-			l.global.inflight.Add(-1)
+		if l.global.inflight.Load() >= int64(l.cfg.GlobalBurst) {
 			l.rejected.Add(1)
 			return Result{
 				Allowed:    false,
@@ -199,10 +198,11 @@ func (l *Limiter) Acquire(tenant string) Result {
 
 	// --- 全局 QPS ---
 	if l.cfg.GlobalQPS > 0 {
-		if !l.allowInWindow(&l.global, &l.globalMu, l.cfg.GlobalQPS, now) {
-			if l.cfg.GlobalBurst > 0 {
-				l.global.inflight.Add(-1)
-			}
+		if now.Sub(l.global.start) >= time.Second {
+			l.global.start = now
+			l.global.count = 0
+		}
+		if l.global.count >= l.cfg.GlobalQPS {
 			l.rejected.Add(1)
 			return Result{
 				Allowed:    false,
@@ -216,7 +216,6 @@ func (l *Limiter) Acquire(tenant string) Result {
 	// --- 租户级 ---
 	lim := l.limitsFor(tenant)
 
-	l.mu.Lock()
 	w, ok := l.windows[tenant]
 	if !ok {
 		w = &window{start: now}
@@ -231,27 +230,20 @@ func (l *Limiter) Acquire(tenant string) Result {
 			w.count = 0
 		}
 		if w.count >= lim.QPS {
-			l.mu.Unlock()
-			l.releaseGlobal()
 			l.rejected.Add(1)
 			return Result{
 				Allowed:    false,
 				Dimension:  "qps",
 				Tenant:     tenant,
 				Limit:      lim.QPS,
-				RetryAfter: time.Until(w.start.Add(time.Second)),
+				RetryAfter: w.start.Add(time.Second).Sub(now),
 			}
 		}
-		w.count++
 	}
-	l.mu.Unlock()
 
 	// 租户并发。
 	if lim.Burst > 0 {
-		cur := w.inflight.Add(1)
-		if cur > int64(lim.Burst) {
-			w.inflight.Add(-1)
-			l.releaseGlobal()
+		if w.inflight.Load() >= int64(lim.Burst) {
 			l.rejected.Add(1)
 			return Result{
 				Allowed:    false,
@@ -263,6 +255,19 @@ func (l *Limiter) Acquire(tenant string) Result {
 		}
 	}
 
+	// Commit all dimensions together only after every limit permits the request.
+	// Track inflight even when the tenant burst limit is disabled so idle cleanup
+	// cannot discard a live request or make a later Release unaccountable.
+	if l.cfg.GlobalQPS > 0 {
+		l.global.count++
+	}
+	if l.cfg.GlobalBurst > 0 {
+		l.global.inflight.Add(1)
+	}
+	if lim.QPS > 0 {
+		w.count++
+	}
+	w.inflight.Add(1)
 	l.allowed.Add(1)
 	return Result{Allowed: true, Tenant: tenant}
 }
@@ -272,39 +277,17 @@ func (l *Limiter) Release(tenant string) {
 	if l == nil || !l.cfg.Enabled {
 		return
 	}
-	if l.cfg.GlobalBurst > 0 {
-		l.global.inflight.Add(-1)
-	}
 	l.mu.Lock()
 	if w, ok := l.windows[tenant]; ok {
 		if w.inflight.Load() > 0 {
 			w.inflight.Add(-1)
+			if l.cfg.GlobalBurst > 0 {
+				l.global.inflight.Add(-1)
+			}
 		}
 		w.lastSeen = time.Now()
 	}
 	l.mu.Unlock()
-}
-
-// releaseGlobal 在"已占用全局名额但租户级被拒"时回滚全局名额。
-func (l *Limiter) releaseGlobal() {
-	if l.cfg.GlobalBurst > 0 {
-		l.global.inflight.Add(-1)
-	}
-}
-
-// allowInWindow 在固定窗口内判定是否放行。
-func (l *Limiter) allowInWindow(w *window, mu *sync.Mutex, limit int, now time.Time) bool {
-	mu.Lock()
-	defer mu.Unlock()
-	if now.Sub(w.start) >= time.Second {
-		w.start = now
-		w.count = 0
-	}
-	if w.count >= limit {
-		return false
-	}
-	w.count++
-	return true
 }
 
 // PurgeIdle 回收长时间未使用的租户计数，返回回收数量。

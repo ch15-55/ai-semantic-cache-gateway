@@ -157,6 +157,8 @@ type Server struct {
 	// 为什么不放在 New 的参数里：多数调用方（例如单元测试）并不需要
 	// 热加载能力，不该被迫传一个路径。由 main 在装配时调用 SetConfigPath。
 	configPath string
+	// Serialize topology changes across registry, cache fences and config views.
+	topologyMu sync.Mutex
 }
 
 // New 创建接入层。
@@ -338,7 +340,7 @@ func (s *Server) handlePprof(w http.ResponseWriter, r *http.Request) {
 
 // handleDebugRateLimit 暴露限流统计。
 func (s *Server) handleDebugRateLimit(w http.ResponseWriter, r *http.Request) {
-	if err := s.authorize(r); err != nil {
+	if err := s.authorizeAdmin(r); err != nil {
 		WriteError(w, err)
 		return
 	}
@@ -356,7 +358,7 @@ func (s *Server) handleDebugRateLimit(w http.ResponseWriter, r *http.Request) {
 // 下线或过期被清除，都直接决定"Prefix Cache 这条优化路径是否真的在起作用"。
 // 只看端到端延迟无法区分"亲和生效但收益小"与"亲和根本没命中"。
 func (s *Server) handleDebugAffinity(w http.ResponseWriter, r *http.Request) {
-	if err := s.authorize(r); err != nil {
+	if err := s.authorizeAdmin(r); err != nil {
 		WriteError(w, err)
 		return
 	}
@@ -618,6 +620,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	//
 	// 注意它**不吞掉 panic 的语义**：记录一条 error 级日志 + 计一次 500，
 	// 不重新抛出（重新抛出会让连接被直接断开，客户端拿不到任何响应）。
+	w, responseState := trackResponseCommit(w)
 	guard := &inflightTicket{}
 	defer func() {
 		rec := recover()
@@ -626,8 +629,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 		guard.release()
 		fields["status"] = http.StatusInternalServerError
-		fields["error"] = "panic: " + fmt.Sprint(rec)
+		// A panic value may contain a prompt or credential from a dependency.
+		fields["error"] = "request handler panic"
+		fields["panic_type"] = fmt.Sprintf("%T", rec)
 		fields["terminal"] = "panic"
+		if !responseState.committed {
+			s.writeErr(w, requestID, ErrGatewayInternal("request handler failed"))
+		}
 		if s.metrics != nil {
 			// 走**标准的终止计数**：panic 在指标上必须表现为一次 500，
 			// 否则错误率会系统性偏低。不用任何"专用计数器"——
@@ -651,7 +659,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if int64(len(body)) > maxBody {
-		fields["status"] = http.StatusRequestEntityTooLarge
+		fields["status"] = ErrBodyTooLarge(maxBody).HTTPStatus()
 		s.writeErr(w, requestID, ErrBodyTooLarge(maxBody))
 		s.logAccess(fields, start)
 		return
@@ -667,12 +675,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		s.logAccess(fields, start)
 		return
 	}
-	fields["model"] = req.Model
 	fields["stream"] = req.Stream
-
-	if s.metrics != nil {
-		s.metrics.RequestBodyBytes.WithLabelValues(req.Model).Observe(float64(len(body)))
-	}
 
 	if req.Model == "" {
 		fields["status"] = http.StatusBadRequest
@@ -697,6 +700,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, requestID, ErrModelNotFound(req.Model))
 		s.logAccess(fields, start)
 		return
+	}
+	// Unrecognized model names are client-controlled and must never create
+	// persistent Prometheus label series (including rejected requests).
+	fields["model"] = req.Model
+	if s.metrics != nil {
+		s.metrics.RequestBodyBytes.WithLabelValues(req.Model).Observe(float64(len(body)))
 	}
 
 	// 把 request_id 注入 context：既用于上游透传，也用于后续链路追踪。
@@ -4645,7 +4654,7 @@ func (s *Server) authorize(r *http.Request) *APIError {
 //  3. 都没配 → 403 并说明怎么配，而不是默默放行。
 func (s *Server) authorizeAdmin(r *http.Request) *APIError {
 	if len(s.adminKeys) == 0 {
-		if s.allowAdminWithAPIKey {
+		if s.allowAdminWithAPIKey && len(s.keys) > 0 {
 			return s.authorize(r)
 		}
 		return ErrAdminDisabled()

@@ -39,8 +39,8 @@ auth:
     - "${ROUTECACHE_REVIEW_API_KEY:-sk-review-demo}"
   allow_anonymous: false
 
-  # 管理密钥（/admin/*、/debug/* 的写操作与 /debug/pprof/*）：与业务密钥分离，演示用固定占位值。
-  # 注意：/debug/* 的**只读视图**走业务密钥（api.md 路由表写的是"管理密钥"，已登记为 D13 偏差）。
+  # 管理密钥（/admin/*、/debug/affinity、/debug/ratelimit、诊断写操作及 pprof）：与业务密钥分离。
+  # /debug/cache 只读统计仍走业务密钥；各路由以 api.md 鉴权表为准。
   admin_api_keys:
     - "${ROUTECACHE_REVIEW_ADMIN_KEY:-sk-review-admin-only}"
   allow_admin_with_api_key: false

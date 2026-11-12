@@ -23,6 +23,7 @@ package collector
 import (
 	"context"
 	"io"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -155,6 +156,12 @@ func New(cfg Config, reg *registry.Registry, breakers registry.BreakerConfig, lo
 	if cfg.MetricsInterval <= 0 {
 		cfg.MetricsInterval = 5 * time.Second
 	}
+	if cfg.HealthTimeout <= 0 {
+		cfg.HealthTimeout = 2 * time.Second
+	}
+	if cfg.MetricsTimeout <= 0 {
+		cfg.MetricsTimeout = 2 * time.Second
+	}
 	if cfg.HealthPath == "" {
 		cfg.HealthPath = "/health"
 	}
@@ -168,7 +175,9 @@ func New(cfg Config, reg *registry.Registry, breakers registry.BreakerConfig, lo
 	// 采集用的 client 与转发用的 client 分开：采集有明确超时，
 	// 转发不能有总超时（长回答会被截断），两者不能共用。
 	client := &http.Client{
-		Timeout: cfg.HealthTimeout,
+		// Each operation has its own context deadline. A health timeout must not
+		// silently shorten the independently configured metrics timeout.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			MaxIdleConns:        32,
 			MaxIdleConnsPerHost: 4,
@@ -434,10 +443,20 @@ func (c *Collector) scrapeOne(ctx context.Context, v registry.InstanceView, inst
 		return
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, c.cfg.MaxMetricsBytes))
+	readLimit := c.cfg.MaxMetricsBytes
+	if readLimit < math.MaxInt64 {
+		readLimit++
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, readLimit))
 	if err != nil {
 		inst.MarkMetricsStale("读取指标失败: " + err.Error())
 		c.logOnce(v.ID, "读取指标失败: "+err.Error())
+		return
+	}
+	if int64(len(body)) > c.cfg.MaxMetricsBytes {
+		reason := "指标响应超过配置的字节上限"
+		inst.MarkMetricsStale(reason)
+		c.logOnce(v.ID, reason)
 		return
 	}
 

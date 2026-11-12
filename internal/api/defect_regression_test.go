@@ -184,7 +184,9 @@ func TestDebugResetRequiresAdminKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	input := cache.KeyInput{TenantID: "tenant-a", Model: "m1", NormalizedMessages: []byte(`"prompt"`)}
+	temperature := 0.0
+	input := cache.KeyInput{TenantID: "tenant-a", Model: "m1", NormalizedMessages: []byte(`"prompt"`), Parameters: cache.GenerationParams{Temperature: &temperature}}
+	check := cache.CheckInput{Temperature: &temperature}
 	key, err := cache.BuildKey(input)
 	if err != nil {
 		t.Fatal(err)
@@ -209,7 +211,7 @@ func TestDebugResetRequiresAdminKey(t *testing.T) {
 
 	for _, ep := range resets {
 		if ep == "/debug/cache?action=reset" {
-			if result, err := o.Lookup(input, cache.CheckInput{}); err != nil || result.Entry == nil {
+			if result, err := o.Lookup(input, check); err != nil || result.Entry == nil {
 				t.Fatalf("reset 前真实缓存条目不可读：result=%+v err=%v", result, err)
 			}
 		}
@@ -227,7 +229,7 @@ func TestDebugResetRequiresAdminKey(t *testing.T) {
 			t.Errorf("%s 错误码应为 admin_forbidden，实际 body=%s", ep, rec.Body.String())
 		}
 		if ep == "/debug/cache?action=reset" {
-			if result, err := o.Lookup(input, cache.CheckInput{}); err != nil || result.Entry == nil {
+			if result, err := o.Lookup(input, check); err != nil || result.Entry == nil {
 				t.Errorf("业务密钥拒绝后缓存状态被改动：result=%+v err=%v", result, err)
 			}
 		} else {
@@ -246,7 +248,7 @@ func TestDebugResetRequiresAdminKey(t *testing.T) {
 			t.Errorf("%s 管理 reset 未成功：status=%d body=%s", ep, rec2.Code, rec2.Body.String())
 		}
 		if ep == "/debug/cache?action=reset" {
-			result, err := o.Lookup(input, cache.CheckInput{})
+			result, err := o.Lookup(input, check)
 			if err != nil || result.Entry != nil {
 				t.Errorf("管理员 reset 后缓存条目仍存在：result=%+v err=%v", result, err)
 			}

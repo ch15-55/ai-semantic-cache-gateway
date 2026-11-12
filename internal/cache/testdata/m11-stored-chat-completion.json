@@ -1,0 +1,21 @@
+{
+  "id": "chatcmpl-test-rectangle-area-48x32",
+  "model": "test-l3-retrieval",
+  "created": 1794400000,
+  "object": "chat.completion",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "面积为 1536 平方厘米。"
+      },
+      "finish_reason": "length"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 24,
+    "completion_tokens": 12,
+    "total_tokens": 36
+  }
+}

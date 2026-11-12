@@ -20,7 +20,7 @@ func TestSensitivePrefilterUnicodeFold(t *testing.T) {
 		}
 		for _, bypass := range []bool{false, true} {
 			p.SensitiveBypassOnly = bypass
-			d := p.Check(CheckInput{Text: text})
+			d := p.Check(CheckInput{Temperature: &zeroTemp, Text: text})
 			if !d.Sensitive || d.Allowed != bypass || d.BypassOnly != bypass {
 				t.Fatalf("text=%q bypass=%v decision=%+v", text, bypass, d)
 			}
@@ -43,7 +43,7 @@ func TestSensitivePrefilterMatchesOriginalRules(t *testing.T) {
 		for _, re := range p.SensitivePatterns {
 			want = want || re.MatchString(value)
 		}
-		if got := p.Check(CheckInput{Text: value}); got.Sensitive != want {
+		if got := p.Check(CheckInput{Temperature: &zeroTemp, Text: value}); got.Sensitive != want {
 			t.Fatalf("prefilter changed original rules: %q", value)
 		}
 	}
@@ -93,7 +93,7 @@ func TestSensitivePrefilterCustomUnicodePattern(t *testing.T) {
 	}
 	for _, bypass := range []bool{false, true} {
 		p.SensitiveBypassOnly = bypass
-		d := p.Check(CheckInput{Text: "这是机密"})
+		d := p.Check(CheckInput{Temperature: &zeroTemp, Text: "这是机密"})
 		if !d.Sensitive || d.Allowed != bypass || d.BypassOnly != bypass {
 			t.Fatalf("bypass=%v decision=%+v", bypass, d)
 		}

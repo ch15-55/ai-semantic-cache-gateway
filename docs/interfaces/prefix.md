@@ -25,6 +25,12 @@
 
 ## 对外接口
 
+2026-11-11：共享记录更新已有 `(prefixHash, instanceID)` 的时间戳只增加合并计数，不增加 `Records`；该字段始终表示当前键对数量，删除/逐出后可正确归零。`Options.MaxEntries` 限制独立前缀键数，默认 16384；`Options.MaxSharedPublishes` 限制异步共享发布数，默认 16，由 M0 的 `prefix.max_entries` / `prefix.max_shared_publishes` 经装配传入。旧构造器签名保持；Options 非正数使用导出默认，用户配置负数由 M0 拒绝。
+
+达到前缀上限后，`Observe` 与 `SyncFromShared` 都丢弃新前缀并增加 `CapacityDrops`，不驱逐已有前缀；已有前缀仍可更新时间及按既有单前缀实例上限合并。拒绝本地新前缀不再向共享 Store 发布。同步对单前缀实例逐条执行既有最旧淘汰，不先积累整个远端实例列表，目录记录总量由 `MaxEntries × MaxInstancesPerPrefix` 共同约束。
+
+共享发布饱和时保留本地观察、丢弃本次远端软提示并增加 `SharedErrors`，不阻塞请求，也不继续创建 goroutine。`SharedPublished` 记录发布尝试（含因发布并发饱和放弃的尝试）。该预算对任意 SharedStore 生效，不依赖 Redis 连接池容量。
+
 前缀消息 Token 估算在本地解码消息的只读字节上建立仅限当次调用的字符串视图，不保存或返回视图，避免整段复制；中日韩/其他字符权重、角色开销及无效 UTF-8 处理与原循环一致，前缀提取与哈希规则保持。
 
 ### ⚠️ 隐式契约：入参必须来自 `cache.NormalizeMessages`
@@ -75,6 +81,8 @@ hash := prefix.ExtractPrefix(normalized)          // M9 消费
 type Options struct {
     TTL                   time.Duration // <=0 时回落 DefaultTTL
     MaxInstancesPerPrefix int           // <=0 时用默认上限
+    MaxEntries            int           // <=0 时用 DefaultMaxEntries（16384）
+    MaxSharedPublishes    int           // <=0 时用 DefaultMaxSharedPublishes（16）
     Shared                SharedStore   // nil 时目录只在进程内生效
 }
 ```
@@ -114,6 +122,9 @@ type Stats struct {
     Pruned                int64   `json:"pruned"`
     TTLSeconds            int     `json:"ttl_seconds"`
     MaxInstancesPerPrefix int     `json:"max_instances_per_prefix"`
+    MaxEntries            int     `json:"max_entries"`
+    MaxSharedPublishes    int     `json:"max_shared_publishes"`
+    CapacityDrops         int64   `json:"capacity_drops"`
 }
 ```
 
@@ -122,6 +133,8 @@ type Stats struct {
 | `Prefixes` / `Instances` / `Records` | 前缀数 / 有记录的实例数 / 前缀-实例对总数 |
 | `Evicted` | 因**单前缀实例数超限**而淘汰的记录数（不是 TTL 过期） |
 | `Pruned` | 过期清理掉的记录数 |
+| `MaxEntries` / `MaxSharedPublishes` | 当前生效的独立前缀键容量及异步发布并发上限 |
+| `CapacityDrops` | 容量满时放弃新前缀的尝试数（含本地观察和同步导入，累计而非唯一键数） |
 
 `Evicted` 与 `Pruned` 分开统计的原因：前者说明「同一前缀被太多实例服务过，目录在丢信息」（可能意味着路由倾斜或在做全量广播），后者只是正常过期。混在一起就丢掉了这个信号。
 
@@ -186,6 +199,8 @@ func NewRedisShared(opts RedisSharedOptions) (SharedStore, error)
 越界时应怎么办：需要改变前缀提取规则（例如把 `tools` 也纳入前缀）→ 这是 M9 单模块改动，但**会改变亲和命中率**，必须同步更新本文档的规则描述与 `README.md` 的 P3 实测数据说明。需要亲和度之外的信号（例如 KV 命中率的真实反馈）→ M4 的 `BackendPrefixCachedTokens` 已经是这个信号，走铁律 5 讨论是否接入 M7 打分。
 
 ## 变更记录
+
+2026-11-11：修复共享时间戳刷新导致 `Records` 无界累加的统计错误；新增无 Redis 依赖的重复刷新与 Forget 回归。目录前缀键增加硬容量，超额新键软丢弃、已有键可更新；共享发布采用 M0 装配的有界后台预算。压力回归验证 10000 个唯一前缀不越界、远端导入和实例记录有界，以及发布预算 1/3/16 下饱和不丢本地记录。
 
 2026-10-09：消息 Token 估算移除整段字符串复制；Unicode/无效 UTF-8 输出对照及大内容零分配测试通过。未修改 `ExtractPrefix`、归一化或前缀哈希规则。
 

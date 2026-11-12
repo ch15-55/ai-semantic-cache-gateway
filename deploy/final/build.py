@@ -1,14 +1,15 @@
-"""Portable, immutable build receipt for the DG22+P engineering candidate."""
+"""Portable, immutable build receipt for the L3 semantic reuse candidate."""
 import argparse
 import datetime as dt
 import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = 'routecache-final-dg22p-20261106-pending'
+VERSION = 'l3-semantic-reuse-20261112'
 
 
 def sha(path):
@@ -37,8 +38,9 @@ def main():
                GOOS='windows' if os.name == 'nt' else 'linux', GOARCH='amd64',
                GOAMD64='v1', GOFLAGS='', GOEXPERIMENT='')
     version = subprocess.check_output([args.go, 'version'], cwd=ROOT, env=env, text=True).strip()
-    if not version.startswith('go version go1.27.1 '):
-        raise SystemExit('This candidate is pinned to Go 1.27.1')
+    release = re.fullmatch(r'go version go1\.27\.(0|[1-9][0-9]*) (?:windows|linux)/amd64', version)
+    if release is None or int(release.group(1)) < 4:
+        raise SystemExit('This candidate requires a released Go 1.27.x toolchain >= 1.27.4 (Windows/Linux amd64)')
     commands = []
     status = 'FAIL'
     try:
@@ -57,7 +59,7 @@ def main():
             raise RuntimeError('Compiler inputs changed during build')
         status = 'PASS'
     finally:
-        receipt = {'candidate':'DG22+P', 'version':VERSION, 'status':status, 'go':version,
+        receipt = {'candidate':VERSION, 'version':VERSION, 'status':status, 'go':version,
                    'environment':{key:env[key] for key in ('CGO_ENABLED','GOWORK','GOTOOLCHAIN','GOMAXPROCS','GOENV','GOOS','GOARCH','GOAMD64','GOFLAGS','GOEXPERIMENT')},
                    'source_sha256':before, 'commands':commands,
                    'binaries_sha256':{p.name:sha(p) for p in output.iterdir() if p.name in ('gateway','gateway.exe','mock-backend','mock-backend.exe')},

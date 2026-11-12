@@ -19,8 +19,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -321,6 +323,10 @@ type PrefixConf struct {
 	TTLSeconds int `yaml:"ttl_seconds"`
 	// MaxInstancesPerPrefix 限制单个前缀保留的实例记录数。
 	MaxInstancesPerPrefix int `yaml:"max_instances_per_prefix"`
+	// MaxEntries 限制不同前缀的数量；0 使用 M9 默认 16384。
+	MaxEntries int `yaml:"max_entries"`
+	// MaxSharedPublishes 限制异步共享发布并发；0 使用 M9 默认 16。
+	MaxSharedPublishes int `yaml:"max_shared_publishes"`
 }
 
 // RoutingConfig 是调度器的可调参数。
@@ -1536,6 +1542,7 @@ type LoggingConfig struct {
 // CacheConfig 是多级缓存配置。
 type CacheConfig struct {
 	Enabled      bool               `yaml:"enabled"`
+	ReadOnly     bool               `yaml:"read_only"`
 	Singleflight SingleflightConfig `yaml:"singleflight"`
 	L1           L1Config           `yaml:"l1"`
 	L2           L2Config           `yaml:"l2"`
@@ -1672,6 +1679,11 @@ type L2Config struct {
 // 语义检索在升级配置后意外进入请求路径。
 type SemanticCacheConfig struct {
 	Enabled bool `yaml:"enabled"`
+	// ReuseShadow defaults to observation; explicit enforce selects reviewed reuse.
+	ReuseShadow SemanticReuseShadowConfig `yaml:"reuse_shadow"`
+	// MaxResponseBytes bounds one HTTP response from embedding, reranking or vectors.
+	// Zero uses the M8 default; it never permits an unbounded dependency response.
+	MaxResponseBytes int64 `yaml:"max_response_bytes"`
 	// Mode 只能是 shadow 或 enforce。shadow 只记录候选与评估，不返回语义缓存答案。
 	Mode string `yaml:"mode"`
 	// KnowledgeRevision 是检索语料、系统提示词或知识快照的版本边界；启用时必填。
@@ -1692,6 +1704,10 @@ type SemanticCacheConfig struct {
 
 	// GracefulIndexSearchRefresh 让成功的索引快照刷新等待旧查询结束；缺省 false 保持原取消行为。
 	GracefulIndexSearchRefresh bool `yaml:"graceful_index_search_refresh"`
+
+	// DisableVectorSnapshotWarm 仅跳过可选整库向量预测快照预热；默认 false。
+	// 不影响元数据刷新、实际向量查询、TTL 或缓存质量门。
+	DisableVectorSnapshotWarm bool `yaml:"disable_vector_snapshot_warm"`
 
 	ContextWindowTokens int `yaml:"context_window_tokens"`
 	ChunkTokens         int `yaml:"chunk_tokens"`
@@ -1833,6 +1849,8 @@ type SemanticVectorStoreConfig struct {
 	APIKey     string `yaml:"api_key"`
 	// Zero preserves the shared dependency gate; positive isolates dense reads.
 	SearchConcurrency int `yaml:"search_concurrency"`
+	// HNSWEF 为 Qdrant 每次检索的搜索宽度；0 保留原生默认值。
+	HNSWEF int `yaml:"hnsw_ef"`
 }
 
 // SemanticRerankerConfig 描述 Top-N 候选的交叉重排服务。
@@ -1845,6 +1863,9 @@ type SemanticRerankerConfig struct {
 
 // Load 读取配置文件，展开环境变量占位符，并完成校验。
 func Load(path string) (*Config, error) {
+	if !filepath.IsAbs(path) {
+		return nil, errors.New("配置文件路径必须是绝对路径")
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("读取配置文件失败: %w", err)
@@ -1860,6 +1881,10 @@ func Load(path string) (*Config, error) {
 	dec.KnownFields(true) // 拼错的配置项必须报错，而不是被静默忽略
 	if err := dec.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("解析配置文件失败: %w", err)
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, errors.New("配置文件必须只包含一个 YAML 文档")
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -1925,53 +1950,10 @@ func (c *Config) Validate() error {
 		errs = append(errs, errors.New("auth.api_keys 为空时必须显式设置 auth.allow_anonymous 才能启动"))
 	}
 
-	seenModel := make(map[string]bool, len(c.Models))
-	seenEndpoint := make(map[string]bool)
-	for i, m := range c.Models {
-		where := fmt.Sprintf("models[%d]", i)
-		if strings.TrimSpace(m.Name) == "" {
-			errs = append(errs, fmt.Errorf("%s.name 不能为空", where))
-			continue
-		}
-		if seenModel[m.Name] {
-			errs = append(errs, fmt.Errorf("%s.name 重复: %s", where, m.Name))
-		}
-		seenModel[m.Name] = true
-
-		if m.BackendModel == "" {
-			// 未显式指定时沿用对外模型名，保持"业务无感"。
-			c.Models[i].BackendModel = m.Name
-		}
-		if strings.TrimSpace(m.CacheRevision) == "" {
-			// 保留旧配置的行为，但将有效值写回强类型配置，后续调用方只从
-			// CacheRevision 读取，版本来源不会散落在接入层的推断逻辑里。
-			c.Models[i].CacheRevision = c.Models[i].BackendModel
-		}
-		if len(m.Endpoints) == 0 {
-			errs = append(errs, fmt.Errorf("%s 未配置任何后端实例（endpoints）", where))
-		}
-		if m.MaxContext < 0 {
-			errs = append(errs, fmt.Errorf("%s.max_context 不能为负数", where))
-		}
-
-		for j, e := range m.Endpoints {
-			ewhere := fmt.Sprintf("%s.endpoints[%d]", where, j)
-			if strings.TrimSpace(e.ID) == "" {
-				errs = append(errs, fmt.Errorf("%s.id 不能为空", ewhere))
-			}
-			if seenEndpoint[e.ID] {
-				errs = append(errs, fmt.Errorf("%s.id 全局重复: %s", ewhere, e.ID))
-			}
-			seenEndpoint[e.ID] = true
-
-			if !strings.HasPrefix(e.URL, "http://") && !strings.HasPrefix(e.URL, "https://") {
-				errs = append(errs, fmt.Errorf("%s.url 必须是 http/https 地址: %q", ewhere, e.URL))
-			}
-			if c.Models[i].Endpoints[j].Weight <= 0 {
-				// 缺省权重为 1，表示与其他实例等价。
-				c.Models[i].Endpoints[j].Weight = 1
-			}
-		}
+	if models, err := NormalizeModels(c.Models); err != nil {
+		errs = append(errs, err)
+	} else {
+		c.Models = models
 	}
 
 	switch c.Logging.Level {
@@ -2035,6 +2017,12 @@ func (c *Config) Validate() error {
 		}
 	}
 	if l3 := c.Cache.L3; l3 != nil {
+		if err := l3.validateReuseShadow(); err != nil {
+			errs = append(errs, err)
+		}
+		if l3.MaxResponseBytes < 0 || l3.MaxResponseBytes == math.MaxInt64 {
+			errs = append(errs, errors.New("cache.l3.max_response_bytes 必须非负且小于 MaxInt64（0 使用默认上限）"))
+		}
 		switch l3.ExecutionCore {
 		case "", "legacy", "modular", "staged":
 		default:
@@ -2074,6 +2062,7 @@ func (c *Config) Validate() error {
 			{"cache.l3.stage1.repeat_miss_capacity", l3.Stage1.RepeatMissCapacity},
 			{"cache.l3.max_concurrent_queries", l3.MaxConcurrentQueries},
 			{"cache.l3.vector_store.search_concurrency", l3.VectorStore.SearchConcurrency},
+			{"cache.l3.vector_store.hnsw_ef", l3.VectorStore.HNSWEF},
 			{"cache.l3.acquire_timeout_ms", l3.AcquireTimeoutMS},
 			{"cache.l3.fp_sample_capacity", l3.FPSampleCapacity},
 			{"cache.l3.breaker.failure_threshold", l3.Breaker.FailureThreshold},
@@ -2085,6 +2074,9 @@ func (c *Config) Validate() error {
 		}
 		if l3.VectorStore.SearchConcurrency > 0 && l3.VectorStore.Driver != "qdrant" {
 			errs = append(errs, errors.New("cache.l3.vector_store.search_concurrency 仅支持 qdrant"))
+		}
+		if l3.VectorStore.HNSWEF > 0 && l3.VectorStore.Driver != "qdrant" {
+			errs = append(errs, errors.New("cache.l3.vector_store.hnsw_ef 仅支持 qdrant"))
 		}
 		// 新增准入键之间的**跨字段**校验。三条都只在「显式配置了该键」时生效
 		// （0 = 未配置，由 M8 的 Default*() 接管），因此不会让既有配置失效。
@@ -2794,6 +2786,12 @@ func (c *Config) Validate() error {
 	}
 	if c.Prefix.MaxInstancesPerPrefix < 0 {
 		errs = append(errs, errors.New("prefix.max_instances_per_prefix 不能为负数"))
+	}
+	if c.Prefix.MaxEntries < 0 {
+		errs = append(errs, errors.New("prefix.max_entries 不能为负数"))
+	}
+	if c.Prefix.MaxSharedPublishes < 0 {
+		errs = append(errs, errors.New("prefix.max_shared_publishes 不能为负数"))
 	}
 	if c.Metrics.StatsIntervalMS < 0 {
 		errs = append(errs, errors.New("metrics.stats_interval_ms 不能为负数"))

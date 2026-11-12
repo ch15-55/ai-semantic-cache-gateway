@@ -165,7 +165,7 @@ func TestLiveFlightContextCancellationAndIncompleteNeverCaches(t *testing.T) {
 		t.Fatal("flight context was not canceled on failure")
 	}
 	leader.Subscription.Close()
-	lookup, err := o.Lookup(baseKeyInput(), CheckInput{})
+	lookup, err := o.Lookup(baseKeyInput(), CheckInput{Temperature: &zeroTemp})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func TestCompleteUncacheableFinishesLiveSubscribersWithoutStoring(t *testing.T) 
 		}
 		sub.Close()
 	}
-	lookup, err := o.Lookup(in, CheckInput{})
+	lookup, err := o.Lookup(in, CheckInput{Temperature: &zeroTemp})
 	if err != nil || lookup.Hit {
 		t.Fatalf("uncacheable complete stream lookup=%+v err=%v", lookup, err)
 	}

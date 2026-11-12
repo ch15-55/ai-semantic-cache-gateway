@@ -170,6 +170,22 @@ func (s *redisStore) Name() string { return "L2" }
 // redisKey 给业务键加上命名空间前缀。
 func (s *redisStore) redisKey(key string) string { return s.prefix + key }
 
+var redisGlobEscaper = strings.NewReplacer(`\`, `\\`, `*`, `\*`, `?`, `\?`, `[`, `\[`, `]`, `\]`)
+
+func (s *redisStore) namespacePattern() string { return redisGlobEscaper.Replace(s.prefix) + "*" }
+
+// KeyPrefix is a literal namespace, never a Redis glob supplied by a caller.
+// Keep the prefix guard even after escaping so a scan cannot delete neighbors.
+func (s *redisStore) namespaceKeys(keys []string) []string {
+	owned := keys[:0]
+	for _, key := range keys {
+		if strings.HasPrefix(key, s.prefix) {
+			owned = append(owned, key)
+		}
+	}
+	return owned
+}
+
 // storedEntry 是落盘的条目形态。
 //
 // 直接存 Entry 的 JSON 会带上 Go 的 time.Time 结构（冗长），
@@ -323,14 +339,14 @@ func (s *redisStore) cachedEntries() int {
 	// SCAN 的 COUNT 只是提示，单次通常返回略多于 COUNT 的键；
 	// 上限 100 轮是为了防止超大 keyspace 把 Stats() 拖成慢操作。
 	for i := 0; i < 100; i++ {
-		keys, next, err := s.client.Scan(ctx, cursor, s.prefix+"*", 500).Result()
+		keys, next, err := s.client.Scan(ctx, cursor, s.namespacePattern(), 500).Result()
 		if err != nil {
 			s.errs.Add(1)
 			// 查不到就沿用上次的值，避免指标在 Redis 抖动时跳到 0。
 			s.entriesExpiry = time.Now().Add(5 * time.Second)
 			return s.entriesCache
 		}
-		count += len(keys)
+		count += len(s.namespaceKeys(keys))
 		cursor = next
 		if cursor == 0 {
 			break
@@ -370,17 +386,19 @@ func (s *redisStore) PurgeAll() int {
 
 		var cursor uint64
 		for i := 0; i < 1000; i++ {
-			keys, next, err := s.client.Scan(ctx, cursor, s.prefix+"*", 500).Result()
+			keys, next, err := s.client.Scan(ctx, cursor, s.namespacePattern(), 500).Result()
 			if err != nil {
 				s.errs.Add(1)
 				return totalDeleted
 			}
+			keys = s.namespaceKeys(keys)
 			if len(keys) > 0 {
-				if err := s.client.Del(ctx, keys...).Err(); err != nil {
+				deleted, err := s.client.Del(ctx, keys...).Result()
+				if err != nil {
 					s.errs.Add(1)
 					return totalDeleted
 				}
-				deletedThisPass += len(keys)
+				deletedThisPass += int(deleted)
 			}
 			cursor = next
 			if cursor == 0 {

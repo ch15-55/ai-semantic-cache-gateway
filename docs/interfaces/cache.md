@@ -1,5 +1,15 @@
 # 接口文档 · M8 多级缓存
 
+2026-11-11 安全与并发审查：`ExtractParams` 对已知生成参数的错误 JSON 类型、非整数整数参数及溢出返回错误，不能忽略该字段后与省略参数共用缓存键；可选数值 `null` 规范为省略，避免误当显式 0。调用方必须阻止该错误请求继续查缓存。`NormalizeMessages` 字节契约不变。内存 L1/L2 的 `Get` 在层锁内复制条目元数据作为快照，`Value` 字节仍只读共享；调用方不得修改缓存正文。L2 的 FIFO 元数据与存活条目一一对应，删除、过期和清空同步回收索引，重新插入进入新的 FIFO 位置；更新和读取既有条目仍不改变其插入顺序。
+
+升级已有持久化缓存时，应滚动 `cache_revision` 或清理对应命名空间，避免旧版将数值 `null` 误记为显式 0 的条目在 TTL 内继续被显式 0 请求复用。本次代码修复不会主动清除外部 Redis 数据。
+
+规范化过程先于可缓存性检查，因此移除 `normalizeContent` 的跨请求明文 memo，避免已被敏感策略拒绝的正文仍在全局 map 中驻留至进程退出；仍执行原有 `normalizeContentSlow`，输出字节保持。重复长 system 文本需重新规范化，CPU 开销不再由该明文 memo 抵消；本次不宣称已测得这一取舍的性能变化。Redis 自定义 `KeyPrefix` 为字面前缀：SCAN 转义 glob 元字符，统计及删除另行检查实际键的 `HasPrefix`，不扩展到邻居命名空间。
+
+L3 `SemanticServiceOptions`（embedding/reranker）和 `SemanticVectorStoreOptions` 新增 `MaxResponseBytes int64`，装配方由 M0 的 `cache.l3.max_response_bytes` 传入。0 使用公开默认 `DefaultSemanticResponseMaxBytes`（64MiB），负数和 `MaxInt64` 拒绝。JSON 解码、整包读取和成功响应排空共同受同一字节上限控制；实际超限或多个 JSON 值均返回依赖错误，走既有 failure-open，不把有效 JSON 前缀当完整成功。Content-Length 仅用于提前拒绝，缺少或不准确时仍限制实际读取；旧调用方省略字段也获得有限默认值。
+
+embedding、reranker、Qdrant 共享 HTTP 客户端均禁止自动重定向，3xx 按非成功依赖响应回源，避免把提示词、证据、缓存正文或密钥发送到未配置地址。HTTP 请求错误不输出可能携带凭据或查询串的跳转目标（包括非法 `Location`）；错误链仍保留取消、超时等 `errors.Is` 身份。
+
 2026-11-01：新增默认 false 的 `cache.l3.suppress_ambiguous_writeback`（`SemanticOptions.SuppressAmbiguousWriteback`）。`StoreSemantic` 可选接收本请求实际最终 `SemanticLookupResult`；开启后仅 enforce 模式、最终 `low_margin` MISS 且非 Hit/Shadow/Failed/TimedOut/Promoted、私有缓存实例与完整输入 SHA-256 绑定均匹配时，不再入队新的语义 profile。保留成功回源的答案漂移检查，backend 响应与独立 L1/L2 写入不变。此项改变后续学习，未证明质量中性或性能达标；不改变候选、评分、margin、TTL 或其他 MISS 的写回。
 
 调用方须把同一请求最终 `LookupSemantic` 返回值原样传入对应的流式或非流式 `StoreSemantic`，不能重建、从日志推断或复用另一请求的结果。绑定由 M8 私有字段签发，覆盖 `TenantID`、`Model`、`ModelRevision`、完整 `NormalizedMessages`、全部 `GenerationParams` 和 `Extra` 的确定性 JSON SHA-256；可选 `Diagnostic` 和解析缓存不参与。无参数、多个参数、未绑定结果、其他缓存实例、输入修改、指纹编码失败或其他最终结果均保留旧入队行为。绑定是不可变请求值，不使用全局 map、按 key 的黑名单或可变 `SemanticInput` 状态；直接构造 `SemanticInput` 的调用者也可通过公开 lookup 获得绑定。
@@ -34,6 +44,58 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+2026-11-12 完整任务组合覆盖扩展：数学记录式单位声明/换算、矩形邻边与边界基数、库存目标差额、配色比例，以及时间轴事件/日期/持续关系和完整允许集合的名词化表达，均通过带角色的 typed clause 消费。原 Question、数值、单位、所求、输出合同及 canonical facts/signature 不改；已完整证明的同义任务沿原确定性检索/重排/阈值/margin路径，不依赖 Mock 的三态意见。未解释的剩余条件、第二对象、冲突角色或不完整政策仍不能成为完整证明。
+
+新增局部硬矛盾状态仅在某个规则已完整解析且所有数值/单位 token 都有归属之后生效：例如错误单位恒等式、已认定的几何结构基数或时钟输出维度矛盾。即使后面仍有未知句，这种已证矛盾也标为 `proven_contradiction` 的 AST 硬拒绝，不退回模型放行；试探前缀失败与旧普通 `conflict`/多解释策略不变。候选来源、知识库内容、GT、评分阈值、不同答案间隔和七围栏保持原契约。新覆盖不表示已达到某个命中率，实际收益以冻结原池 HTTP/SSE 和 GT 复验为准。
+
+2026-11-12 v7 typed AST：显式完整格式任务先尝试有界的 token / clause 组合语法。数值与计量单位只能通过带角色的 typed reader 消费，语义谓词、已知事实、规则与所求分别拥有完整 span；词根只在声明的语法位置解释，不允许全局词袋或任意残词。普通正文空白与换行仅作证明中的 token 边界，原 Question、模型输入和输出 renderer 字面不改。代词须指向已声明且唯一的本域实体；明确第二对象、不同所求、冲突角色或未解释条件不可被引用消去。同目标可幂等重复。
+
+v7 穷举顶层规则及局部语法分支；多个完整 AST 若类型、角色事实或所求不同，直接拒绝。完整但无法证明的规则、非规范操作、未校验属性及超出有界 token/state/choice 限额也拒绝，不能借旧解析器洗成命中。只有新语法完全不支持且没有已证冲突时，才允许旧完整语法自行重新证明。AST 到既有 Facts schema 的适配必须先验证每个临时属性的规范值（单圈、闭边界、完整 IFF、仅超额逐单位加费等）；旧 schema 无法表达的操作不准省略。完整输出契约仍由同一个独立 binder 校验，不能补正文世界事实或放宽格式、单位、回显与所有分支。
+
+v7 保留 NoContext、七围栏、reader 重派生、原 ID/Question/FP32 向量以及全部 key-overlap、质量阈值、margin 和预算。它是有限组合语法，不承诺任意中文泛化或零错误保证；v4/v5/v6 失败题均只作暴露诊断与回归。结构证明覆盖不等于实际 L3 HIT，新的泛化验收须在本次源码与参数冻结后由独立作者另写未读问法。
+
+2026-11-12 v6：显式格式的完整数值任务可在原语法未证明时，尝试有界的词级角色/谓词组件解析。组件声明 given/rule/request 所有权，匹配保留原 compact input 的字节位置；已解释 span 不可被后续规则再次借用。只允许标点及空白作为最终剩余文本，不把熟悉中文词任意当作填充丢弃。数值、计量单位、状态、比较方向及角色先精确规范再做重复事实的一致性检查；同一语义所求可重复提问，不同所求仍拒绝。检测词表只选择待验证的任务类型，不能据此跳过完整证明。
+
+v6 仍独立绑定原完整输出 renderer，不从字面回显或分支补世界事实。矩形正文显式输出单位须先通过既有 rectangle binder 证明与 renderer 完全一致，才从重复的 canonical fact 字段去重，约束仍保留在完整 renderer 身份中；其他类型不可借该去重。库存的当前总量不能冒充补货目标，目标须明确希望/要求/目标或补货后的数量关系；完整名单加必要方向不等于完整许可集合，必要范围不等于充分准入。未完成的条件头只能与完整后件一起解释，不能作为独立中性词消失。比例中未量取的角色若被解释，须恰好是独立已证明的所求角色，不能同时是已知量，不能隐藏额外颜色。
+
+原 Question/ID/向量/银行数据、`NormalizeMessages`、NoContext 证明、七围栏及全部 key-overlap/评分/候选数/双阈值/margin 均不变。旧 payload 仍以各自原 Question 重派生，无须重导。该能力是有限领域语法，不保证任意自然语言泛化；未解释的代词基准、世界条件、额外输出要求、必要/充分歧义继续回源。v5 独立失败题自此仅为暴露回归，结构签名覆盖不是实际模型 HIT，也不是新保留集验收。
+
+2026-11-12 v5 完整任务与输出契约：在已证明原 Evidence/Session 均为空的前提下，正文按有界的角色、关系和请求子句分别解析，必须覆盖完整剩余文本；输出格式独立解析并绑定同侧正文事实。只有两侧各自完整证明后，才能以同一 typed task-view 规范词面数值、单位、否定、量词、误生的 `question_fact=?` 和最终目标。`task_relation` 同时保留全部角色事实与完整 renderer（字面文本、结果占位、单位、回显值和所有分支），不以答案相同、ID、标签或其他候选补全输入。必要条件、充分条件与充要条件严格区分，格式分支不能补正文缺失的充分性。未知条件、多个任务、额外解释/推导、未知格式、冲突的回显/阈值和未支持的换算保守拒绝，具体配置事实不删除。
+
+v5 范围仍为有限语法：长度换算、矩形面积/周长/对角线平方、红蓝体积比例、库存目标补齐、线性超额资费、闭区间/完整允许集合判断、明确充要账户与额度规则、相对日 24 小时制时间。矩形 renderer 仅支持与两条输入边相同单位的对应维度；资费 renderer 仅支持 kg/CNY；时间 renderer 为整数分钟和明确起点第 0 天。不存在显式输出契约时保留原语法路径。旧 payload 从原 Question 独立重派生，原 Question/ID/向量、七围栏、key-overlap、评分、候选数、阈值与 margin 不变，不需重导向量。该语法覆盖不构成一般自然语言理解或数学安全保证；已暴露 v4 数据仅作诊断/回归，新的独立问法必须在本次源码冻结后另行生成。
+
+`SemanticOptions.DisableVectorSnapshotWarm bool` 对应 `cache.l3.disable_vector_snapshot_warm`，默认 false。显式 true 仅跳过可选的整库向量快照预热；不抑制 metadata/stage1 刷新、真实检索、profile 本地更新或任何质量门。`SemanticStats` 新增固定 JSON 字段 `vectorwarm_enabled`、`vectorwarm_ready`、`vectorwarm_entries`、`vectorwarm_attempts`、`vectorwarm_success`、`vectorwarm_errors`、`vectorwarm_result`。ready 仅表示本 Reset 代完整快照发布（空库可 true），local add 不置 ready；entries 为当前驻留数，不证明完整或有效条数。失败保留原快照和 ready；optional warm 失败不进入前台 failures/timeouts/breaker。Reset 清状态/计数并隔离旧代完成。
+
+`vectorwarm_result` 固定值为 `not_started/disabled/loading/ready/timeout/canceled/too_large/incomplete/invalid/error/superseded`；L3 未构造时 Stats 为零值且 result 为空。禁用不计 attempt；无 loader/容量不能启动时可保持 not_started，旧代/作废任务不承诺 attempts 等于 success+errors。等待 stage1 ready 不能证明 full vector warm 完成；若启用，首个 warm 已终结可由 attempts>0 且 result 非 loading 判断，但不代表成功。改变开关不使不存在的预测快照成为完整快照，不宣称质量或延迟收益已验证。
+
+2026-11-12 v4：低层原始槽位解析与 `NormalizeMessages` 不变。在各侧原始完整问题独立证明单一封闭任务、且明确证明原画像无 Evidence/Session 后，高层 task-view 才可规范角色数值、任务内量词作用域及误生的 `question_fact=?`；具体配置事实不删除。query、writer、旧 payload reader、stage1、hybrid 与最终 target 共用该投影，旧 relation 字符串未变化也重算，按 copy-on-write 不修改共享旧槽位。不能先删限制词再证明完整性，额外输出格式、推导要求、多条件/多任务、未知语法保守拒绝。
+
+v4 任务范围：库存“当前只有N件”仅陈述确切库存数；完整比例 `1:k` 的隐含 1 按角色补入数量，真实数值和单位独立保留；明确穷尽的允许集合成员判断不当作向量集合配置属性，开放“包括/例如/至少S”不等同闭集；矩形只在面积/周长/对角线平方三个对称任务里规范数值—单位配对的排序多重集，准确处理语言性“两边”的2，不删除真实边长2。未标邻边的两个物理不等长度可证明邻接，等长（包括跨单位物理等长）仍歧义，明确邻边/长宽时可同长。线性计价绑定免费额度或基础费、超额单价、usage 与各自单位、CNY总费用目标，`超出部分`仅为完整费率定义域，不合并部分支付、取整、税率或其他额外规则。
+
+账户“只有…才…”、“操作要求…”、“必须同时满足…”在完整状态/额度语法中统一为 `necessary` scope；“只要…就…”/“即可”不能归入，未知或充分作用域保守为 `?`。必要条件匹配不蕴含满足条件就必然许可，缓存答案本身仍需独立正确性验证。原生扩写仅在完整结构被识别时获得同一证明。数值输入形式限定64字节后才进入精确有理数运算，超界不舍入、记歧义；这不是新增运行时调参。
+
+v4 Qdrant payload 增加可选 JSON boolean `closed_context_free`：true 只表示 writer 已证明原 `evidence`、`session` 均为明确空字符串，不证明任务/答案/身份正确。reader 仍检查实际已加载字段；非空、类型冲突或未知上下文不能借用已存的投影槽位，恢复原视图并将该闭合关系标为 `?`。旧 payload 无 marker 时，只有实际两字段均存在、类型为字符串且空，才能获得证明；不能由默认空 struct 猜测。闭合任务真实查询读取 session 以验证；stage1 元数据载入可瞬时读取旧 session 后丢正文，仅持有证明位。向量预测快照仍不请求/保留历史正文，只携带该标记；旧库缺标记时可选预测保守不投影，真实查询及 stage1 仍可从原字段确认，原生向量/答案无须重导。原银行不自动迁移，测试 clone 若派生 marker 必须审计原字段存在性、类型和空值，并证明除 marker 外数据不变。
+
+目标 memo 的请求内身份同时包含 Question、Evidence、实际 Session 与上下文证明位，不跨不同历史状态复用。题文、模型输入、ID、七围栏、答案、分数和默认阈值保持原契约；否定/金额/单位/名词目标及其他适用性门仍独立执行。
+
+有限长方形任务绑定长/宽各自的明确正数值和长度单位、明确所求 `area` / `perimeter` / `diagonal_squared`，以及具体输出单位和维度；面积与对角线平方虽同为平方单位，仍是不同任务。只覆盖完整单问有限语法，未知几何所求、错误单位维度、缺边、非正边长、额外条件或多任务记 `?` 并保守回源。无数值的公式/性质等普通概念问答不触发。不同计量单位不按物理结果换算合并，原数字/单位等硬门不放宽；这一约束不是通用几何解释器。纯派生关系升级可由 reader 从旧原生问题重算，无须重导向量。
+
+有限时间任务另绑定“已知开始或完成事件、相对第几天、有效24小时制时分、明确分钟/小时时长、所求事件”，同一组时间数值的正推完成与倒推开始不能共用关系；多步、时区/夏令时、无效时分或不完整语句保守回源。这是相对日时间算术约束，不是一般日历/时区解析。
+
+2026-11-11 新增附加 `task_relation` 硬约束：明确完整的有限中文任务语法可绑定长度换算的数值/源单位/目标单位、体积比例的角色/系数/已知量归属/所求角色、账户准入的要求状态/事实状态/额度比较与各数值、集合的允许或禁止策略/成员/请求值，以及库存的目标补齐或到货累计及数值角色。不是一般自然语言数学解析器；不在这些任务范围内时沿旧逻辑，已识别任务但语法不完整、多步、多规则或归属不明时记 `?` 并保守回源，任一侧 `?` 都不能因相同而通过。原数量、单位、否定、目标、七围栏、阈值与 margin 继续独立生效，关系相同不保证其他门放行，也不按计算结果或 gold 标签合并关系。
+
+原生 profile 的两条构建路径生成该字段；读取候选及第一阶段载入时按条目原问题重算，不能借旧槽位绕过。因此纯 `task_relation` 语法升级可重启 reader，从旧原生库重新派生，无须重写向量；持久 payload 可能仍为旧版本，应分别记录 writer/reader 身份。若基础 quantity 等槽位变化（如闭区间冗余2修复），仍须原生重导受影响记录或新库。旧证据保留。有限长度单位为毫米/厘米/米/千米及精确拼写 `mm/cm/m/km`，体积单位为毫升/升及 `ml/mL/l/L`，不把 `ML`、`M` 等其他大小写当相同单位。有限比例为单个两角色体积关系；未知单位、多角色、多步或额外条件拒绝，不承诺覆盖所有货币/质量/运算关系。触发还要求明确数值任务证据，普通概念定义、库存策略或账户规则问答沿原逻辑。库存只覆盖明确的目标差额与新增累计，不泛化所有加减。
+
+2026-11-11 闭区间召回修正：仅在相邻完整短语 `闭区间是/为 [明确数值下界, 明确数值上界]，两端都/均包含。` 中，不把冗余“两端”的“两”额外当作事实数量 2。真实端点 2、设备两端、端口个数、非闭区间、非相邻或未完整结束的短语仍按原数量规则提取；闭开区间与是否包含边界不据此等价。该规则不是一般算术/单位方向解析器，不改共享消息规范化、阈值和其他槽位规则。旧 profile 已持久化多余 quantity=2 的记录须由原生 writer 重导或在新 collection 重建；保留旧证据，不能只换 reader 认为槽位已更新。
+
+`Options.ReadOnly bool` 对应 `cache.read_only`，默认 false，在构造时固定。true 时 `Lookup` 仍允许正常策略下的读取并设置 `Decision.BypassOnly=true`；`Store`、`StoreSemantic` 及所有 L1 正文提升均跳过，L3 命中也不能经调用方晋升 L1/L2。`RunSemantic` 继续读取已有 Qdrant 记录、更新元数据/向量快照与 payload 索引；不入队新 profile。原始键、七围栏和命中门不变，不通过 ForceBypass 实现。保留本地 singleflight 的临时结果交付，`JoinHandle.Complete`/`GetOrCompute` 不持久存答案；只读实例不启用依赖 L2 写回的 Redis 跨副本选主与轮询等待。显式 Reset、过期清理、模型失效仍沿原管理授权执行，此选项不是数据库写权限控制。静态知识库应由独立可写导入实例完成原生入库并停止，再用同一 collection 启动只读评估实例，不能把这种模式当作在线学习。
+
+`SemanticVectorStoreOptions.HNSWEF int` 对应 `cache.l3.vector_store.hnsw_ef`：0 省略 Qdrant 查询 `params`，保留原生默认和原请求字节；正数经 `params.hnsw_ef` 传入全部普通/收窄原生查询，并进入检索共享身份；负数或非 Qdrant 的正数配置拒绝。它仅调节近似检索搜索广度，不改变候选数、过滤器、判分或安全阈值。collection 的 HNSW 建库参数不由该字段配置。
+
+2026-11-11 答案身份修正：`semanticMargin` 仍在原有完整重排候选批次内比较最佳项与首个不同答案的融合分差。原始 `Entry.Value` 相同先走原快路；只有严格识别的完整 `chat.completion` JSON 可忽略顶层 `id`、`created`、`usage` 后比较，其余字段（含 `model`、`system_fingerprint`、全部 choice/message/tool/refusal/finish/结构化内容）保留。顶层未知字段、重复 JSON 键、非法或非约定形态回退原字节；数字不经过 float64。实际回放正文、profile ID、候选批次、槽位/目标/七围栏和双分数阈值、margin 阈值不变。M11 传入原始完整 JSON；SSE 由 M11 重建成完整 JSON 再交 M8，详见 M11 缓存值契约。验证须包含真实 SSE 重建夹具，以及内容、数值、工具、拒绝、finish 和未知格式的反例；仅能消除可证的传输元数据差异，不能把相近含义当成相同答案。
+
+2026-11-11：`SemanticServiceOptions.MaxResponseBytes`（embedding/reranker）和 `SemanticVectorStoreOptions.MaxResponseBytes` 为单个依赖响应字节上限；0 为 `DefaultSemanticResponseMaxBytes = 64 << 20`，负数与 `MaxInt64` 非法。各依赖拒绝自动跳转，错误文本脱敏且保留错误链。内存 `Get` 返回元数据快照，正文只读共享；`ExtractParams` 错误类型返回错误，调用方须绕过缓存。细节及持久化缓存升级要求见文首审查记录。
 
 2026-11-04：确定MISS预筛以既有semantic top-k重排批次为范围；只有每个批次候选都至少违反本地语义绝对门或主张目标门时，才省略重排。全低分仍报告`low_score`；存在高分候选但全部高分候选目标不兼容时报告`target_mismatch`，`Score/Margin`为0，不冒充已测重排终态。任何潜在可命中候选存在时，完整批次（含低分或目标不兼容竞争者）仍参加原重排、融合和margin。向量预测采用同一必要条件仅跳过可选投机，真实检索、全部命中门、阈值和容量不变。Observer开启时，仅复用`rerank.mode`增加`mixed_veto`（原完整候选集已分别违反不同必要门）及`shortlist_veto`（完整集有潜在可行项，但原top-k批次无可行项）；原全低分/全目标不符预筛的mode保持空串。这两值证明真实检索后的本地早退和最终前台重排helper未调用，不证明此前未启动可选投机/RPC；投机仍按原生命周期取消，真实工作及清理未知时保持null，Caller/Work/GateWait/SharedWait/RPC不补0。Observer关闭不做分支归因、不返回快照。
 
@@ -118,6 +180,30 @@ Qdrant 在途合并的共享工作预算耗尽属于本地预算超时：所有�
 候选评分在单次调用内复用相同文本的词元集合，不跨请求保留历史或分数；分词、Jaccard、权重、候选排序和全部硬门保持。共享 embedding/重排工作由较短 `QueryBudget` 耗尽时，所有等待者保持本地预算超时身份；更短的依赖独立超时仍参与依赖熔断。
 
 ### 构造
+
+2026-11-12 默认关闭的答案复核影子接入：`SemanticOptions.ReuseShadow SemanticReuseShadowOptions` 由 M12 从 M0 的 `cache.l3.reuse_shadow` 有效配置映射。公开类型字段如下：
+
+```go
+type SemanticReuseShadowOptions struct {
+    Enabled bool
+    Mode string // empty/shadow (default), or explicit enforce
+    Endpoint, Model, APIKey string
+    Timeout time.Duration
+    MaxResponseBytes int64
+    MaxCandidates, MaxConcurrent int
+    MaxCalls int64
+}
+```
+
+2026-11-12 后续显式放行接入：`ReuseShadow.Mode` 空串按 `shadow`，只允许 `shadow/enforce`。`enforce` 必须同时启用缓存、L3、复核器且 L3 自身为 enforce；默认关闭和既有影子语义保留。未知任务的新 enforce 路径执行完整只读检索、重排、原始字段明确冲突/围栏/上下文/输出合同与答案完整性、绝对门与保守竞争答案 margin，模型 Equivalent 后还复查取消、TTL 和编排器当前版本才可返回真实 L3 HIT。Different/Unknown/调用异常/预算或并发不足均 MISS。此路径不得提前发布旧 Stage1 definite_miss 通知；原本地索引结论仍真实记录于trace，不能伪造一个候选结论。无法代表新完整决策的旧 Progress 通知在此请求省略，调用者须等完整查询/context；普通路径和 shadow 通知语义不变。
+
+`Timeout` 是整个同步复核任务（检索、重排、复核）的总时限，仍遵守原调用 context；enforce 还受原 `QueryBudget/SyncBudget` 共同限制。不剥离取消，不创建后台队列。M0 的零值有效默认依次为关闭、shadow、空连接信息、1000ms、65536字节、2候选、2并发、1000次进程内复核调用预算。M8 对直接启用但不完整/越界参数拒绝构造，不静默猜测地址。只评估未能完整证明的无历史/无独立证据单问，已证明不兼容候选保持拒绝；仍复核七维围栏、有效期、原始上下文与输出要求。**mode=shadow** 时 `Equivalent` 仅计数，永不赋予真实 `Hit/Entry/Score/Margin`，不改变原拒绝或写回；显式 enforce 只在本节列明全部额外门通过后签发真实结果。并发满立即跳过，复核调用预算耗尽不再请求；调用预算按进入复核的保留名额计数，取消可使保留名额未实际出站。所有新出站禁用环境代理、重定向与重试。
+
+新 enforce 入口仅限有效、已知显式输出合同、`task_relation=?` 且 AST 零候选且 `HardReject=false` 的正文语法未覆盖；AST 冲突/多解释/资源限制、完整 AST 但 renderer binder 拒绝、其他未知/缺失关键槽位、无同围栏记录均沿旧 MISS，不交给模型洗白。原关键词零重合是检索启发式，不能当作任务明确不同；在上述有限入口中允许继续真实向量检索。其余原单侧关键缺失、未知层级、否定、数值、日期、版本、单位、所求/量词冲突保留。唯一格式解析细化是：双方相同且有效的 renderer 已独立绑定输出要求时，量词比较从各自原始正文提取，避免把“请只答”的输出格式 `only` 误当正文主张范围；不丢弃任何正文量词。重排最多原配置与复核候选上限，未重排的竞争答案按语义概率上界进入 margin，不按模型意见删对手。最终固定已重排 Top-1，扫描所有不同答案取最大竞争上界，不能将未重排项切成 winner。Reset 使用前后代号禁止跨代或重置中的结果放行，Quiesce/调用者取消同样禁止；编排器提供私有当前版本终态复检。成功只增加一次主 `hits` 并记回放摘要，不把旧本地拒绝计为主终结拒绝或 false-negative-source；原 plan 真值保存在 trace。已有依赖失败沿原 failure/timeout/熔断口径，复核器本身异常单独诊断且仍 MISS。
+
+`SemanticStats.ReuseShadow *SemanticReuseShadowStats` 是可选脱敏计数快照，未启用为 nil；包括完整证明/明确冲突/未能证明、候选/复核三态、并发/预算/取消跳过与影子延时，不包含问题、答案、密钥或URL。`RequestSemanticQuiesce` 同时停止新影子、取消在途任务并关闭复核器空闲连接。原 staged 执行核可在原 Stage1 拒绝后取消调用，因此影子可能被取消而无结果，不能称为 staged 全覆盖；离线独立实验可显式选 legacy，禁止为获取影子结果绕过调用者取消。
+
+影子子对象的 JSON 字段为 `enabled/closed/active/evaluated`、`compatible/incompatible/unproved`（逐候选的三态关系；完整可证的原请求直接沿旧路径，未额外计为影子评估）、`candidates/calls_reserved/equivalent/different/unknown`、`busy_skipped/budget_skipped/canceled/context_rejected/no_candidates/unsupported_answer/errors`、`latency_samples/latency_p95_ms`。`unknown` 包含模型 Unknown 与检索/传输/取消失败，`canceled` 可与错误计数重叠；不能将这些非互斥计数相加充当请求分母，`calls_reserved` 也不是实际出站数。延时样本容量沿用既有 `Tuning.FPSampleCapacity`。初期仅支持完整、唯一 choice/index 0、`finish_reason=stop` 的 `chat.completion` 纯文本 assistant 答案；不支持的 SSE、工具/拒答、多模态、截断或未知封套只记 `unsupported_answer`，不裁片送模型。影子重新从原 Question 重建槽位，不依赖序列化槽位掩盖已知数值、单位、否定、所求或量词冲突。网络只读既有库，不改 ID、Question、答案、向量、阈值或旧判定结果。Equivalent 计数不表示通过原 margin 等全部真实放行条件，也不证明语义准确率；真实模型评估本轮为 NOT_RUN。
 
 | 接口 | 语义 |
 | --- | --- |
@@ -284,7 +370,7 @@ type Decision struct {
 | 字段 | 默认值 | 含义 |
 | --- | --- | --- |
 | `Enabled` | `true` | 门控总开关 |
-| `AllowNonZeroTemperature` | `false` | `temperature > 0` 的请求不缓存（结果不确定） |
+| `AllowNonZeroTemperature` | `false` | `temperature > 0` 或省略/null 的请求不缓存；显式开启后，省略值保留兼容准入 |
 | `TemperatureThreshold` | 0 | 阈值 |
 | `DenyTools` | `true` | 带工具调用的请求不缓存 |
 | `DenyResponseFormat` | `false` | — |
@@ -294,6 +380,8 @@ type Decision struct {
 | `MaxCacheableTokens` | 0 | 0 表示不限制 |
 
 `Decision.Reason` 是刻意设计的字段：**「缓存为什么没命中」是排查性能问题时的第一个问题**。它必须写进访问日志，否则缓存看起来「开了但没效果」时无从下手。
+
+2026-11-11 兼容变化：默认策略下显式 `temperature: 0` 继续通过温度门；省略及 `null` 把生成行为交给后端默认值，不能假定确定性，因此复用既有 temperature 拒绝原因并 BYPASS。网关不向原请求补 0。仅显式 `AllowNonZeroTemperature=true` 保留省略值准入；有显式正值时仍受 `TemperatureThreshold` 限制。
 
 **`BypassOnly` 的语义**（容易被忽略但很重要）：表示「只读不写」——允许使用**已有**缓存，但不写入新条目。用于时效性内容：命中旧缓存总比完全不缓存好，但不能把旧答案固化下来。
 
@@ -406,6 +494,8 @@ L3 查询
 **第一阶段的索引来源与边界**：索引只保存键、关键词、槽位与 metadata，**不保存向量、不保存答案**。本进程写入的条目在 `Put` 成功后同步进索引；跨副本与历史条目由启动时及每 `index_refresh_ms` 一次向量库**元数据**载入补齐（只取 payload，`with_vector:false`）。载入失败**不**把索引标为就绪——宁可让第一阶段持续升级，也不能用一份不完整的索引去判「确定无候选」。
 
 **空交集的拒绝原因聚合**：首条槽位规则的交集已经证明为空、此前只有明确极性交集时，可按同七维围栏与极性的条目总数/首槽位存在数精确计算 `slot_conflict` 与 `missing_slot` 的多数原因；平局优先级不变。统计随条目新增、替换、移除、完整刷新和 Reset 同步更新，不保存问题结果，不新增 TTL 或容量。其余交集仍按既有规则逐条归因；本项不改变槽位硬门、候选、索引完整性与新鲜度判断。
+
+**稀疏数量交集**：查询存在 `quantity` 且既有完整取值倒排小于同围栏桶时，先从该小集合验证围栏及全部既有硬槽位倒排；仅完整交集非空才用它作原固定顺序交集的起点。此时原各前缀均不为空，最终候选集合严格相同。无数量、倒排不稀疏或完整交集为空仍走原路径，保留拒因顺序。仍执行关键词重叠、fanout 与 `semanticSlotMismatch`；沿用原预算起点，超时不使用部分结果。不增加索引、解析器、参数或命中许可。
 
 **完整批次并行重排**：第一阶段仍只持有元数据，唯一候选在总依赖容量大于1时与 embedding 并行；预测元数据目标不匹配时只跳过可选投机，仍执行真实检索。失败路径取消在途投机HTTP请求。总依赖容量为1时改为串行真实检索/重排；瞬时空闲容量不决定是否投机，任务仍通过共享依赖准入；投机任务仅因 busy 准入被拒绝时放弃预测，仍用当前检索得到的真实完整批次执行重排，不把可选预测的 busy 直接当作整个查询拒绝。多候选预测使用独立、有界的第二阶段向量与元数据快照，不保存答案；启动与刷新通过后台向量载入，本进程成功 Put 同步更新，容量与有效期沿用现有参数，Reset 拒绝旧代载入。真实 embedding 完成后，只有全部候选 ID 均有同围栏、未过期有效向量且查询无历史会话时，才以本地向量估算检索顺序并调用既有 hybrid/shortlist 预测完整重排批次，与真实向量检索并行。预测不替代 CandidateIDs、Qdrant 原生分数、实际检索、hybrid 或 shortlist。只有真实完整批次数量、逐位置 ID/Question/Evidence/七维围栏全部一致才按原位置使用预测分数；任何不同均取消预测，按真实完整批次重排。不拆批、不合并重复文档分数、不删除竞争答案；答案、有效期、绝对门、目标校验和间隔继续使用当前检索结果。诊断 speculative_reuse 表示采用匹配路径；elapsed_ms 为完成任务实际耗时，尚未完成即取消时记录已观察的在途墙钟耗时。预测可能增加废弃计算，必须以实测收益验证。
 
@@ -899,6 +989,34 @@ L3 调试 stage 字段 speculation_started 记录在第二阶段发起的预测�
 `stack_close.gateway_log_gzip` 记录 original/encoded 两组 bytes/SHA、独立 decoded bytes/SHA/CRC、原 writer 与父 actor 身份、写句柄关闭/文件稳定/明文删除证明、aggregate cap 与 CPU/wall。成功 `gateway_access_logs` 指向 `.log.gz`；source audit 必须按完整解码的原字节读取并核 SHA，不能过滤未知行、诊断、向量或失败。它不是性能优化或放宽来源规则。
 
 ## 变更记录
+
+2026-11-12：扩展数学记录式角色及时间/完整允许集合的组合语法；完整解析沿旧证明/质量路径，原canonical签名不变。局部 typed 矛盾经完整归属后硬拒，防止未知尾句把错误单位/结构关系洗回模型；新增参数化与强制 Equivalent 反例。旧循环 Mock、库、GT、阈值及 margin 不变。
+
+2026-11-12：新增默认关闭、只读、同步、无排队的 `ReuseShadow`，区分完整可证/明确不兼容/未能证明。重用原检索与重排协议，仅对通过硬隔离的未知任务调用独立复核器；意见绝不改变真实缓存结果。增加显式总时限/候选/并发/调用名额边界、取消和Quiesce回收、纯标量可选统计；默认输出保持旧形状。原槽位门、阈值、ID、向量、写回及生产放行保持不变。仅httptest验证组件与连线，真实判定模型效果 NOT_RUN。
+
+2026-11-12 v6：增加词级 given/rule/request span 所有权、规范后事实冲突检查与同目标幂等；完整输出和所有缓存安全/质量门保持。独立复核发现并收紧未明示库存目标、裸名单必要方向、仅范围准入方向及无后件条件头的歧义。银行、旧证据和冻结数据标签不修改，v6 新问法须在最终源码冻结后另行独立生成。
+
+2026-11-12 v5：新增完整正文角色 proof 与绑定输出契约的高层视图，统一 writer/reader/stage1/hybrid/最终目标的词面误拒处理；保留未知/上下文/必要充分/额外条件与所有质量门。增加默认关闭的整库向量预热禁用选项与固定状态快照，原始请求、银行与向量不变。v4 全集自此为暴露回归，不能作为 v5 独立验收。
+
+2026-11-12 v4：按冻结 v3 的外部 overlay 槽位差分修复完整任务内部的数量/作用域误拒及配置属性误分类；必要与充分分离，未知关系/上下文拒绝。补上下文证明运输、metadata正文不保留、memo历史隔离及stored projection不能绕前提回归；旧库可实际字段证明后派生，无须重新生成向量。v3 只作诊断/回归，后续未读问法必须在 v4 freeze 后独立生成，不能将 v3 重测称为独立验收。
+
+2026-11-12：修复校准中长方形面积被错误复用于同边长、同平方单位的对角线平方任务的问题；有限完整语法绑定边长角色/单位、具体所求和输出单位维度，未知/多步/额外几何条件保守拒绝。增加独立措辞正例、同数不同任务/单位/角色与旧 payload 派生回归；不改 stage1 性能流程、既有安全门或阈值，最终独立保留集仍待验证。
+
+2026-11-11：第一阶段复用既有稀疏 quantity 倒排提前验证完整硬交集，非空时避免宽极性前缀复制；空集沿用原拒因路径。新增全扫描候选 oracle、原路径等价及超预算不返回部分结果回归；不改门、默认值或接口，真实性能由相同校准请求前后复测验证。
+
+2026-11-11：在相对日/24小时制/明确时长的有限完整语法内增加时间事件角色，阻断 preview 中完成时刻倒推开始误复用开始时刻正推完成的问题；保留原数值、否定、阈值与 margin。独立措辞正例、同数反向、跨日时长及不合法/额外时区条件回归覆盖；未读取 heldout，不额外放宽面积/周长竞争或账户 only 作用域门。
+
+2026-11-11：修复 preview 同数字反例在原 .92 门下仍可复用反方向单位、错已知/所求比例角色、错要求/事实账户状态及错允许/禁止集合答案的问题；新增有限、完整语法的角色绑定硬约束及歧义显式拒绝。另区分明确库存补齐与到货累计。未读取独立 heldout 来调规则，不改共享消息字节或放宽原安全门；正确性仍须独立 heldout 验证，不能用这些回归宣称一般数学安全。
+
+2026-11-11：修复真实预览中数学闭区间“两端都包含”被当成附加数字 2、与无该冗余措辞的真改写发生 slot_conflict 的问题。只跳过封闭相邻短语中该位置的语言性数词；保留真实数量和闭开/边界差异，新增同数字不同答案竞争反例。存量受影响 profile 槽位须原生重导，不扩大为一般数学关系放宽。
+
+2026-11-11：新增固定实例级 `Options.ReadOnly`，阻止精确/语义正文持久写入和命中晋升，保留正常查询、统计、元数据维护及本地临时合并交付；默认行为不变。用于预置知识库与留出集隔离，不提供运行时切换或绕过策略的种子写入能力。
+
+2026-11-11：可选 `SemanticVectorStoreOptions.HNSWEF` 装配 Qdrant 原生查询参数；0 保持原请求，非法值拒绝，非零实际参数进入在途检索身份，避免不同 EF 的实验错误共享一次查询。
+
+2026-11-11：答案间隔只对明确完整 chat.completion 的顶层 id/created/usage 忽略差异；完整回答及所有嵌套语义字段、系统指纹保持。非约定/未知/重复键回退原比较，不改变原文回放及 profile/检索/安全门。此修改针对已离线复现的元数据误竞争，实际召回和延迟收益仍须独立测量，不能追认为旧 low_margin 的全部原因。
+
+2026-11-11：修复已知生成参数解析错误被丢弃的缓存键碰撞、null 误当 0、L1/L2 返回元数据竞态、L2 FIFO 历史索引泄漏及旧过期读取误删新值；移除跨请求正文规范化明文 memo，保持 `NormalizeMessages` 输出不变。Redis namespace 按字面前缀转义与复核。L3 新增有限响应上限、拒绝重定向并脱敏 HTTP 错误，保留取消/超时错误身份与 failure-open。按本轮安全决策，默认省略/null temperature 改为 BYPASS，显式允许非零温度时保留兼容；原请求不改写。新增回归，真实 Redis 集成因本地无实例未运行；重复长文本重新规范化的 CPU 代价未量化。
 
 2026-11-04：B24 增加默认 nil 的 `SemanticInput.Progress` 与请求内 `SemanticLookupProgress.Stage1()` 通知，在现有本地规划后、任何第二阶段网络前至多非阻塞发布一次真实三态、固定原因和候选数量。供 M11 协调派发，不新增规划、等待预算或 HIT 许可；规划前终结不虚构事件，调用方同时监听完整查询及取消。原七维围栏、槽位/目标/分数/间隔与检索、学习、计数保持原语义。
 

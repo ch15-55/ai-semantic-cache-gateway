@@ -33,9 +33,9 @@ Linux 默认配置/数据/程序分别为 `/etc/routecache-acceptance`、`/var/l
 
 变更记录：2026-11-02，新增独立桌面验收打包契约；本候选尚未实际构建或安装，见 `docs/desktop-acceptance/validation-status.json`。
 
-### 最终工程候选入口（2026-11-06，未正式验收）
+### 最终工程构建入口（2026-11-12，正式性能未验收）
 
-`deploy/final/build.py` 为 DG22＋P 完整源集构建入口，要求 Go1.27.1，固定CGO=0、实际宿主Windows/Linux amd64、GOAMD64=v1、空GOFLAGS/GOEXPERIMENT和GOWORK=off，禁止继承外部交叉目标制造错误产物；收据绑定生产源码、配置、目标、参数和二进制SHA。候选版本标识含pending，不能视为正式发布。
+`deploy/final/build.py` 构建候选 `l3-semantic-reuse-20261112`，收据 candidate/version 与网关版本标识均绑定该新身份，仅接受正式 Go1.27.x（patch ≥4），拒绝 prerelease、devel、未知版本格式及其他 minor，固定CGO=0、实际宿主Windows/Linux amd64、GOAMD64=v1、空GOFLAGS/GOEXPERIMENT和GOWORK=off，禁止继承外部交叉目标制造错误产物；收据绑定生产源码、配置、目标、参数和二进制SHA。`historical_performance_transfer=false`，正式性能及部署验收仍为 pending；受控 Mock 结果不转移 B24/DG22＋P 历史成绩。
 
 `config/config.final.acceptance.yaml`保留历史受测业务参数，仅使用脱敏演示身份、固定回环端口和独立collection名；L1/L2/L3开启，L2为memory，前缀亲和及upstream overlap沿用历史关闭值。`local_stack.py`默认只生成计划，显式`--run`才启真实CPU embedding/reranker、Qdrant、双Mock和网关；`--direct`只启双Mock。外部资产目录和构建目录由参数提供，资产可获取来源及全部exe/GGUF/DLL SHA见`deploy/final/assets.json`，不静默下载或替代。
 
@@ -162,7 +162,7 @@ pwsh -File deploy/start.ps1 -GatewayPort 18080
 
 两个脚本都会在使用前检查路径来源：显式设置的 `MAAS_GATEWAY_PROJECT_ROOT`、`MAAS_GATEWAY_ARTIFACTS_ROOT` 和 `MAAS_GATEWAY_GO_BIN` 必须本来就是绝对路径；配置文件参数可为绝对路径，也可为仓库相对路径，后者一律相对项目根解析并禁止越界。Windows 启动器通过 `ProcessStartInfo.ArgumentList` 传参，项目根目录、配置文件路径包含空格时不会被拆分。
 
-**Go 版本提示**：两个脚本都提示 **Go 1.27+**，与 `go.mod` 的 `go 1.27` 一致（此前提示 1.24+，已更正）。
+**Go 版本要求**：`go.mod` 的最低版本为 **Go 1.27.4**；`deploy/final/build.py` 仅接受 Windows/Linux amd64 的正式 Go1.27.x（patch ≥4）。本地启动脚本的 1.27+ 提示不替代这一构建校验。
 
 两者的参数口径一致（用于保持「同一实验在两个平台可比」）：
 
@@ -243,6 +243,7 @@ docker compose -f deploy/docker-compose.review.yml up -d --build --wait
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-12 | 最终构建入口对齐 `go.mod` 的 Go1.27.4 最低版本，允许后续正式 1.27.x patch；拒绝旧版、预发布、devel、未知格式及非 Windows/Linux amd64。新 version/candidate 为 `l3-semantic-reuse-20261112`，不继承 DG22＋P 身份或历史成绩；正式性能 pending。保留构建环境隔离和收据语义，入口单测覆盖拒绝时不编译、后续 patch 与新身份收据。 |
 | 2026-10-30 | **评审入口的鉴权说明按实现收窄，并给新增鉴权偏差重新编号（只改文档，未改 M11 鉴权实现）**：① `docs/INTERFACES.md` 的新增鉴权偏差由 D12 改为 **D13**——原 D12 是 TPOT 解码窗口双扣排队，其编号与全部历史引用**原样保留**，历史编号未重排；`CHANGELOG.md`、`deploy/README.md`、`docs/interfaces/tests.md`、`tests/review-smoke.ps1` 的引用同步更新。② `deploy/docker-compose.review.yml` 与 `config/config.review.yaml` 的注释改为按**已验证的实现行为**描述：`/debug/cache` 等**只读视图**走**业务密钥** `sk-review-demo`；写操作（`?action=reset`）与 `/debug/pprof/*` 走**管理密钥** `sk-review-admin-only`；`/admin/*` 走管理密钥——**不把结论扩大为"所有 `/debug/*` 用业务密钥"**。③ `docs/interfaces/api.md` 路由表是本偏差的比对基准，**未改**。⚠️ 本条**只登记文档修正**：评审编排的镜像构建、容器启动、健康检查与容器内真实 Redis 路径**在该轮未实测**（当时的判断是"本机仅有 Docker CLI、无 Docker Engine/Desktop"——**该判断后被证伪，见下条**）；A 静态解析通过，B 本地二进制冒烟为上一轮结果。 |
 | 2026-10-30 | **新增评审编排 `deploy/docker-compose.review.yml`（评审默认入口，Mock 功能演示，L3 关闭）**：项目名 `routecache-review`，容器名不固定（与 `routecache-gateway` 项目隔离，可同时存在），镜像 `routecache-review-gateway:latest`（与严格编排分开 tag），**复用同一个 `deploy/Dockerfile` 与同一批二进制，不复制源码**；默认服务只有 `redis` / `mock-a` / `mock-b` / `gateway`，Prometheus 与 Grafana 移到 `monitoring` 可选 profile；宿主端口 `18090`（监控 `19090` / `13000`），与严格编排错开；网关 `depends_on` 三个依赖全部 `condition: service_healthy`；**刻意不设 `restart: unless-stopped`**，让启动失败停在 `failed` 并把原因留在日志里。新增 6 个 `ROUTECACHE_REVIEW_*` 环境变量（业务/管理演示密钥、两个 Mock 地址、L2 驱动与 Redis 地址），**不注入任何 `ROUTECACHE_L3_*`**。配套新增 M0 样例 `config/config.review.yaml`（L3 关闭）。**未改动严格编排 `docker-compose.yml` 的任何必填校验**：它仍然要求 7 个 `ROUTECACHE_L3_*` 变量，未被静默降级。 |
 | 2026-10-30 | 修正三处与实现不符的说明：① 两套本地启动脚本的 Go 版本提示由 1.24+ 改为 **1.27+**，与 `go.mod` 一致；② README 里「`start.ps1` 会自动配置两个同参数 Mock」的说法删除，改为按入口分别登记真实参数（本地脚本是**一快一慢** 120/8 与 260/14，两份编排是**逐字相同**的 120/8），**未改动任何 Mock 参数或既有实验基线**；③ 文档中「默认 Compose 命令」改为指向评审入口，并如实说明严格编排在缺 L3 变量时会在插值阶段失败。 |

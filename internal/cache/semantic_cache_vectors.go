@@ -19,10 +19,90 @@ type semanticVectorLoader interface {
 }
 
 type semanticCacheVectors struct {
-	mu         sync.Mutex
-	generation uint64
-	entries    map[string]*list.Element
-	order      *list.List
+	mu           sync.Mutex
+	generation   uint64
+	entries      map[string]*list.Element
+	order        *list.List
+	warmReady    bool
+	warmAttempts int64
+	warmSuccess  int64
+	warmErrors   int64
+	warmResult   string
+}
+
+// These counters describe only optional full-snapshot warming. Entries is the
+// current resident metadata count, including local profile additions; ready
+// proves publication of a complete warm snapshot in this reset generation.
+type semanticVectorWarmStats struct {
+	Ready    bool
+	Entries  int
+	Attempts int64
+	Success  int64
+	Errors   int64
+	Result   string
+}
+
+var (
+	errSemanticVectorSnapshotIncomplete = errors.New("semantic vector snapshot is incomplete")
+	errSemanticVectorSnapshotInvalid    = errors.New("semantic vector snapshot contains an invalid point")
+)
+
+func (c *semanticCacheVectors) warmStats(disabled bool) semanticVectorWarmStats {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	result := c.warmResult
+	if result == "" {
+		result = "not_started"
+	}
+	ready := c.warmReady
+	if disabled {
+		ready, result = false, "disabled"
+	}
+	return semanticVectorWarmStats{Ready: ready, Entries: len(c.entries), Attempts: c.warmAttempts,
+		Success: c.warmSuccess, Errors: c.warmErrors, Result: result}
+}
+
+func (c *semanticCacheVectors) beginWarm() (uint64, int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.warmAttempts++
+	c.warmResult = "loading"
+	return c.generation, c.warmAttempts
+}
+
+func (c *semanticCacheVectors) finishWarm(generation uint64, attempt int64, published bool, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if generation != c.generation {
+		return
+	}
+	if err != nil {
+		c.warmErrors++
+	} else if published {
+		c.warmSuccess++
+	}
+	// A completed older attempt must not replace the latest attempt's status.
+	if attempt != c.warmAttempts {
+		return
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		c.warmResult = "timeout"
+	case errors.Is(err, context.Canceled):
+		c.warmResult = "canceled"
+	case errors.Is(err, errSemanticResponseTooLarge):
+		c.warmResult = "too_large"
+	case errors.Is(err, errSemanticVectorSnapshotIncomplete):
+		c.warmResult = "incomplete"
+	case errors.Is(err, errSemanticVectorSnapshotInvalid):
+		c.warmResult = "invalid"
+	case err != nil:
+		c.warmResult = "error"
+	case published:
+		c.warmResult = "ready"
+	default:
+		c.warmResult = "superseded"
+	}
 }
 
 func (c *semanticCacheVectors) epoch() uint64 {
@@ -36,7 +116,7 @@ func semanticVectorCapacity(opts SemanticOptions) int {
 }
 
 func semanticVectorMetadata(entry semanticEntry) semanticEntry {
-	return semanticEntry{ID: entry.ID, TenantScope: entry.TenantScope, ModelScope: entry.ModelScope, RevisionScope: entry.RevisionScope, KnowledgeScope: entry.KnowledgeScope, ConstraintScope: entry.ConstraintScope, ExtraScope: entry.ExtraScope, PromptScope: entry.PromptScope, Question: entry.Question, Evidence: entry.Evidence, Slots: cloneStringMap(entry.Slots), Vector: append([]float64(nil), entry.Vector...), StoredAt: entry.StoredAt, ExpiresAt: entry.ExpiresAt}
+	return semanticEntry{ID: entry.ID, TenantScope: entry.TenantScope, ModelScope: entry.ModelScope, RevisionScope: entry.RevisionScope, KnowledgeScope: entry.KnowledgeScope, ConstraintScope: entry.ConstraintScope, ExtraScope: entry.ExtraScope, PromptScope: entry.PromptScope, Question: entry.Question, Evidence: entry.Evidence, taskContextFree: entry.taskContextFree && entry.Session == "" && entry.Evidence == "", Slots: cloneStringMap(entry.Slots), Vector: append([]float64(nil), entry.Vector...), StoredAt: entry.StoredAt, ExpiresAt: entry.ExpiresAt}
 }
 
 func (c *semanticCacheVectors) add(entry semanticEntry, opts SemanticOptions, generation uint64) {
@@ -67,9 +147,9 @@ func (c *semanticCacheVectors) add(entry semanticEntry, opts SemanticOptions, ge
 	}
 }
 
-func (c *semanticCacheVectors) load(ctx context.Context, entries []semanticEntry, opts SemanticOptions, generation uint64) {
+func (c *semanticCacheVectors) load(ctx context.Context, entries []semanticEntry, opts SemanticOptions, generation uint64) bool {
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 	next := &semanticCacheVectors{}
 	for _, entry := range entries {
@@ -79,7 +159,10 @@ func (c *semanticCacheVectors) load(ctx context.Context, entries []semanticEntry
 	defer c.mu.Unlock()
 	if ctx.Err() == nil && generation == c.generation {
 		c.entries, c.order = next.entries, next.order
+		c.warmReady = true
+		return true
 	}
+	return false
 }
 
 func (c *semanticCacheVectors) clear() {
@@ -87,6 +170,9 @@ func (c *semanticCacheVectors) clear() {
 	defer c.mu.Unlock()
 	c.generation++
 	c.entries, c.order = nil, nil
+	c.warmReady = false
+	c.warmAttempts, c.warmSuccess, c.warmErrors = 0, 0, 0
+	c.warmResult = ""
 }
 
 func (c *semanticCacheVectors) predict(ctx context.Context, query semanticEntry, vector []float64, ids []string, opts SemanticOptions) []semanticEntry {
@@ -159,17 +245,26 @@ func (c *semanticCacheVectors) predict(ctx context.Context, query semanticEntry,
 }
 
 func (s *semanticCache) warmCacheVectors(parent context.Context) {
+	if s.opts.DisableVectorSnapshotWarm {
+		return
+	}
 	loader, ok := s.store.(semanticVectorLoader)
 	if !ok || semanticVectorCapacity(s.opts) <= 0 {
 		return
 	}
-	generation := s.cacheVectors.epoch()
+	generation, attempt := s.cacheVectors.beginWarm()
 	ctx, cancel := context.WithTimeout(parent, s.opts.QueryBudget)
 	defer cancel()
 	entries, err := loader.LoadVectors(ctx, semanticVectorCapacity(s.opts))
+	published := false
 	if err == nil {
-		s.cacheVectors.load(ctx, entries, s.opts, generation)
+		published = s.cacheVectors.load(ctx, entries, s.opts, generation)
+		if !published {
+			err = ctx.Err()
+		}
 	}
+	// Optional warm failures never alter lookup failures, timeouts or breakers.
+	s.cacheVectors.finishWarm(generation, attempt, published, err)
 }
 
 func (s *semanticMemoryStore) LoadVectors(ctx context.Context, limit int) ([]semanticEntry, error) {
@@ -194,7 +289,7 @@ func (s *qdrantSemanticStore) LoadVectors(ctx context.Context, limit int) ([]sem
 	if limit <= 0 {
 		return nil, errors.New("semantic vector snapshot requires a bounded limit")
 	}
-	body := map[string]any{"filter": map[string]any{"must": []map[string]any{{"key": "entry_kind", "match": map[string]string{"value": "routecache_semantic"}}}}, "limit": limit, "with_vector": true, "with_payload": map[string]any{"include": []string{"tenant_scope", "model_scope", "revision_scope", "knowledge_scope", "constraint_scope", "extra_scope", "prompt_scope", "question", "evidence", "slots", "stored_at", "expires_at", "profile_identity_version"}}}
+	body := map[string]any{"filter": map[string]any{"must": []map[string]any{{"key": "entry_kind", "match": map[string]string{"value": "routecache_semantic"}}}}, "limit": limit, "with_vector": true, "with_payload": map[string]any{"include": []string{"tenant_scope", "model_scope", "revision_scope", "knowledge_scope", "constraint_scope", "extra_scope", "prompt_scope", "question", "evidence", "slots", "stored_at", "expires_at", "profile_identity_version", "closed_context_free"}}}
 	var out struct {
 		Result struct {
 			Points []struct {
@@ -209,13 +304,13 @@ func (s *qdrantSemanticStore) LoadVectors(ctx context.Context, limit int) ([]sem
 		return nil, err
 	}
 	if offset := bytes.TrimSpace(out.Result.NextPageOffset); len(offset) > 0 && !bytes.Equal(offset, []byte("null")) {
-		return nil, errors.New("semantic vector snapshot is incomplete")
+		return nil, errSemanticVectorSnapshotIncomplete
 	}
 	entries := make([]semanticEntry, 0, len(out.Result.Points))
 	for _, point := range out.Result.Points {
 		entry, ok := qdrantEntry(point.Payload)
 		if !ok || point.ID == "" || !validSemanticEmbeddingVector(point.Vector) {
-			return nil, errors.New("semantic vector snapshot contains an invalid point")
+			return nil, errSemanticVectorSnapshotInvalid
 		}
 		entry.ID, entry.Vector = point.ID, point.Vector
 		entries = append(entries, semanticVectorMetadata(entry))

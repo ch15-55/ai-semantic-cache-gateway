@@ -228,6 +228,8 @@ func run() error {
 			dir := prefix.NewDirectory(prefix.Options{
 				TTL:                   ttl,
 				MaxInstancesPerPrefix: maxInst,
+				MaxEntries:            cfg.Prefix.MaxEntries,
+				MaxSharedPublishes:    cfg.Prefix.MaxSharedPublishes,
 				Shared:                prefixShared,
 			})
 			handler.EnablePrefixAffinity(dir)
@@ -326,6 +328,7 @@ func run() error {
 	// 装配多级缓存。
 	if cfg.Cache.Enabled {
 		cacheOpts := cache.DefaultOptions()
+		cacheOpts.ReadOnly = cfg.Cache.ReadOnly
 		// L3 准入参数的装配结果，仅用于启动日志；L3 未启用时保持"没装配"这一事实。
 		l3AdmissionSummary := "off(l3_disabled)"
 		if cfg.Cache.L1.MaxEntries > 0 {
@@ -380,6 +383,7 @@ func run() error {
 			cacheOpts.Policy = p
 		}
 		if l3 := cfg.Cache.L3; l3 != nil && l3.Enabled {
+			embedding, reranker, vectorStore := semanticDependencyOptions(l3)
 			// L3 的 13 个准入键（`stage1` 7 个 + `max_concurrent_queries` /
 			// `acquire_timeout_ms` / `min_stage2_budget_ms` / `fp_sample_capacity`
 			// + `breaker` 2 个）此前**一个字段都没有出现在这个字面量里**，
@@ -409,15 +413,17 @@ func run() error {
 					Question: l3.Score.Question, Evidence: l3.Score.Evidence, Session: l3.Score.Session, Slots: l3.Score.Slots,
 					Threshold: l3.Score.Threshold, Margin: l3.Score.Margin,
 				},
-				Embedding:   cache.SemanticServiceOptions{Endpoint: l3.Embedding.Endpoint, Model: l3.Embedding.Model, APIKey: l3.Embedding.APIKey, Timeout: time.Duration(l3.Embedding.TimeoutMS) * time.Millisecond},
-				Reranker:    cache.SemanticServiceOptions{Endpoint: l3.Reranker.Endpoint, Model: l3.Reranker.Model, APIKey: l3.Reranker.APIKey, Timeout: time.Duration(l3.Reranker.TimeoutMS) * time.Millisecond},
-				VectorStore: cache.SemanticVectorStoreOptions{Driver: l3.VectorStore.Driver, Address: l3.VectorStore.Address, Collection: l3.VectorStore.Collection, APIKey: l3.VectorStore.APIKey, SearchConcurrency: l3.VectorStore.SearchConcurrency},
+				Embedding:   embedding,
+				Reranker:    reranker,
+				VectorStore: vectorStore,
 				Stage1:      l3Stage1Opts,
 				Tuning:      l3TuningOpts,
 
 				SuppressAmbiguousWriteback:   l3.SuppressAmbiguousWriteback,
 				GracefulProfileSearchRefresh: l3.GracefulProfileSearchRefresh,
 				GracefulIndexSearchRefresh:   l3.GracefulIndexSearchRefresh,
+				DisableVectorSnapshotWarm:    l3.DisableVectorSnapshotWarm,
+				ReuseShadow:                  semanticReuseShadowOptions(l3),
 			}
 		}
 

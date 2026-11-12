@@ -33,6 +33,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"math/rand"
 	"net/http"
@@ -50,6 +51,9 @@ var version = "0.3.0"
 
 // Engine 是 Mock 推理引擎的状态与配置。
 type Engine struct {
+	configMu                 sync.RWMutex
+	maxRequestBodyBytes      int64
+	requestReadTimeout       time.Duration
 	seed                     int64
 	nodeID                   string
 	diagnosticTimings        bool
@@ -173,17 +177,20 @@ func newEngineWithRNGSeed(nodeID string, seed int64) (*Engine, error) {
 		seed = time.Now().UnixNano()
 	}
 	return &Engine{
-		seed:               seed,
-		nodeID:             nodeID,
-		started:            time.Now(),
-		rnd:                rand.New(rand.NewSource(seed)),
-		rngSeed:            seed,
-		tokensMin:          20,
-		tokensMax:          80,
-		tpotBatchProfile:   "legacy",
-		tpotBatchThreshold: 6,
-		tpotBatchSlope:     0.08,
-		tpotMaxMultiple:    4.0,
+		maxRequestBodyBytes: defaultMaxRequestBodyBytes,
+		requestReadTimeout:  defaultRequestReadTimeout,
+		errorStatus:         http.StatusInternalServerError,
+		seed:                seed,
+		nodeID:              nodeID,
+		started:             time.Now(),
+		rnd:                 rand.New(rand.NewSource(seed)),
+		rngSeed:             seed,
+		tokensMin:           20,
+		tokensMax:           80,
+		tpotBatchProfile:    "legacy",
+		tpotBatchThreshold:  6,
+		tpotBatchSlope:      0.08,
+		tpotMaxMultiple:     4.0,
 	}, nil
 }
 
@@ -459,17 +466,18 @@ func (e *Engine) prefixOf(msgs []chatMessage) (string, bool) {
 //	inflight ≤ threshold → TPOT = base TPOT
 //	inflight > threshold → TPOT grows linearly, up to the configured multiplier
 func (e *Engine) tpotForCurrentLoad() time.Duration {
-	if e.tpot <= 0 {
+	cfg := e.runtimeConfig()
+	if cfg.tpot <= 0 {
 		return 0
 	}
 	if e.tpotBatchThreshold <= 0 || e.tpotBatchSlope <= 0 {
 		// 未配置批处理效应：退化为恒定 TPOT（与旧版本行为一致）。
-		return e.tpot
+		return cfg.tpot
 	}
 
 	inflight := e.inflight.Load()
 	if inflight <= int64(e.tpotBatchThreshold) {
-		return e.tpot
+		return cfg.tpot
 	}
 
 	extra := float64(inflight - int64(e.tpotBatchThreshold))
@@ -477,7 +485,7 @@ func (e *Engine) tpotForCurrentLoad() time.Duration {
 	if e.tpotMaxMultiple > 0 && multiple > e.tpotMaxMultiple {
 		multiple = e.tpotMaxMultiple
 	}
-	return time.Duration(float64(e.tpot) * multiple)
+	return time.Duration(float64(cfg.tpot) * multiple)
 }
 
 // estimatePromptTokens 用近似方式估算输入 Token 数。
@@ -534,11 +542,28 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, e.maxRequestBodyBytes)
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(e.requestReadTimeout))
 	var req chatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSONError(w, http.StatusBadRequest, "请求体解析失败: "+err.Error())
+	decoder := json.NewDecoder(r.Body)
+	err := decoder.Decode(&req)
+	if err == nil {
+		var extra any
+		if tailErr := decoder.Decode(&extra); tailErr != io.EOF {
+			if tailErr == nil {
+				err = fmt.Errorf("expected a single JSON value")
+			} else {
+				err = tailErr
+			}
+		}
+	}
+	if err != nil {
+		writeRequestDecodeError(w, err)
 		return
 	}
+	_ = controller.SetReadDeadline(time.Time{})
+	cfg := e.runtimeConfig()
 	if req.Model == "" {
 		writeJSONError(w, http.StatusBadRequest, "缺少 model 字段")
 		return
@@ -563,7 +588,7 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	stage := requestStageLog{
 		RequestID: requestID, BackendID: e.nodeID,
 		Stream: req.Stream, Status: "in_progress", FirstContentElapsedMS: -1,
-		QueueThreshold: e.queueThreshold, QueueSlopeMS: float64(e.queueSlope.Microseconds()) / 1000,
+		QueueThreshold: cfg.queueThreshold, QueueSlopeMS: float64(e.queueSlope.Microseconds()) / 1000,
 		MaxQueueDelayMS: float64(e.maxQueueDelay.Microseconds()) / 1000,
 		BatchProfile:    e.tpotBatchProfile, BatchThreshold: e.tpotBatchThreshold,
 		BatchSlope: e.tpotBatchSlope, BatchMaxMultiple: e.tpotMaxMultiple,
@@ -581,10 +606,10 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	// 500 表示"请求被处理了但出错了"，而 502/503/504 表示"后端此刻不可用"。
 	// 网关的跨节点重试**只对后者生效**（前者重放可能产生副作用），
 	// 因此验证重试必须能注入 503，验证熔断/错误率才用 500。
-	if e.errorRate > 0 && e.requestFloat(req.Messages, "error") < e.errorRate {
+	if cfg.errorRate > 0 && e.requestFloat(req.Messages, "error") < cfg.errorRate {
 		stage.Status = "injected_error"
 		e.failed.Add(1)
-		writeJSONError(w, e.errorStatus, "mock 随机故障（error-rate 注入）")
+		writeJSONError(w, cfg.errorStatus, "mock 随机故障（error-rate 注入）")
 		return
 	}
 	if e.overloadErr > 0 && e.requestFloat(req.Messages, "overload") < e.overloadErr {
@@ -628,8 +653,8 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	queueDelay := time.Duration(0)
-	if e.queueThreshold > 0 && inflight > int64(e.queueThreshold) {
-		extra := inflight - int64(e.queueThreshold)
+	if cfg.queueThreshold > 0 && inflight > int64(cfg.queueThreshold) {
+		extra := inflight - int64(cfg.queueThreshold)
 		queueDelay = time.Duration(extra) * e.queueSlope
 		// 加一点抖动，避免所有请求的延迟完全同步。
 		queueDelay += time.Duration(e.requestInt(req.Messages, "queue", 0, int(e.queueSlope)))
@@ -641,7 +666,7 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 
 	promptTokens := estimatePromptTokens(req.Messages)
 	// 输入越长，prefill 越久：按每 100 token 增加一次基础时延的比例估算。
-	prefillDelay := e.baseLatency + time.Duration(promptTokens/100)*e.baseLatency/4
+	prefillDelay := cfg.baseLatency + time.Duration(promptTokens/100)*cfg.baseLatency/4
 
 	// 前缀缓存（KV 复用）：若本实例已经算过这段前缀，只需 prefill 新增部分。
 	//
@@ -695,7 +720,7 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	e.fullResponse(w, &req, promptTokens, completionTokens, &stage)
 	stage.Status = "completed"
 	stage.DecodeStartElapsedMS = stage.PrefillEndElapsedMS
-	stage.DecodeWallMS = float64((time.Duration(completionTokens) * e.tpot).Microseconds()) / 1000
+	stage.DecodeWallMS = float64((time.Duration(completionTokens) * e.runtimeConfig().tpot).Microseconds()) / 1000
 	stage.DecodeSleepSumMS = stage.DecodeWallMS
 	stage.GenerationDoneElapsedMS = elapsedMS(requestStarted)
 }
@@ -703,8 +728,9 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 // fullResponse 返回非流式响应。
 func (e *Engine) fullResponse(w http.ResponseWriter, req *chatRequest, promptTokens, completionTokens int, stage *requestStageLog) {
 	// 生成阶段耗时。
+	cfg := e.runtimeConfig()
 	decodeStarted := time.Now()
-	time.Sleep(time.Duration(completionTokens) * e.tpot)
+	time.Sleep(time.Duration(completionTokens) * cfg.tpot)
 	decodeWallMS := float64(time.Since(decodeStarted).Microseconds()) / 1000
 
 	finish := "stop"
@@ -1072,6 +1098,7 @@ func (e *Engine) kvCacheUsage() float64 {
 func (e *Engine) handleAdmin(w http.ResponseWriter, r *http.Request) {
 	action := strings.TrimPrefix(r.URL.Path, "/admin/")
 	q := r.URL.Query()
+	cfg := e.runtimeConfig()
 
 	switch action {
 	case "status":
@@ -1089,25 +1116,27 @@ func (e *Engine) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			// 排队数与 decode 批次待产出 Token：与 /metrics 上的
 			// vllm:num_requests_waiting / vllm:num_decoding_tokens 同源，
 			// 便于把"网关采到的值"与"后端真实状态"直接对照。
-			"waiting":            e.queued.Load(),
-			"decoding_tokens":    e.pendingDecodeTokens.Load(),
-			"kv_cache_usage":     e.kvCacheUsage(),
-			"completed":          e.completed.Load(),
-			"failed":             e.failed.Load(),
-			"rejected":           e.rejected.Load(),
-			"base_latency_ms":    e.baseLatency.Milliseconds(),
-			"tpot_ms":            e.tpot.Milliseconds(),
-			"tpot_duration_ns":   e.tpot.Nanoseconds(),
-			"error_rate":         e.errorRate,
-			"overload_rate":      e.overloadErr,
-			"unavailable_rate":   e.unavailableRate,
-			"queue_threshold":    e.queueThreshold,
-			"queue_slope_ms":     e.queueSlope.Milliseconds(),
-			"max_queue_delay_ms": e.maxQueueDelay.Milliseconds(),
-			"max_inflight":       e.maxInflight,
-			"kv_pool_tokens":     e.kvPoolTokens,
-			"kv_tokens_per_req":  e.kvTokensPerRequest,
-			"tokens_range":       []int{e.tokensMin, e.tokensMax},
+			"waiting":                 e.queued.Load(),
+			"decoding_tokens":         e.pendingDecodeTokens.Load(),
+			"kv_cache_usage":          e.kvCacheUsage(),
+			"completed":               e.completed.Load(),
+			"failed":                  e.failed.Load(),
+			"rejected":                e.rejected.Load(),
+			"base_latency_ms":         cfg.baseLatency.Milliseconds(),
+			"tpot_ms":                 cfg.tpot.Milliseconds(),
+			"tpot_duration_ns":        cfg.tpot.Nanoseconds(),
+			"error_rate":              cfg.errorRate,
+			"overload_rate":           e.overloadErr,
+			"unavailable_rate":        e.unavailableRate,
+			"queue_threshold":         cfg.queueThreshold,
+			"max_request_body_bytes":  e.maxRequestBodyBytes,
+			"request_read_timeout_ms": e.requestReadTimeout.Milliseconds(),
+			"queue_slope_ms":          e.queueSlope.Milliseconds(),
+			"max_queue_delay_ms":      e.maxQueueDelay.Milliseconds(),
+			"max_inflight":            e.maxInflight,
+			"kv_pool_tokens":          e.kvPoolTokens,
+			"kv_tokens_per_req":       e.kvTokensPerRequest,
+			"tokens_range":            []int{e.tokensMin, e.tokensMax},
 			// 当前曲线参数和计算出的 TPOT 用于复现实验假设。
 			"tpot_batch_threshold": e.tpotBatchThreshold,
 			"tpot_batch_slope":     e.tpotBatchSlope,
@@ -1162,31 +1191,11 @@ func (e *Engine) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			"note":    "统计与并发计数已复位",
 		})
 	case "config":
-		if v := q.Get("errorRate"); v != "" {
-			if f, err := strconv.ParseFloat(v, 64); err == nil {
-				e.errorRate = f
-			}
-		}
-		// 注入的状态码：503 用于验证跨节点重试，500 用于验证熔断与错误率。
-		if v := q.Get("errorStatus"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil && n >= 400 && n <= 599 {
-				e.errorStatus = n
-			}
-		}
-		if v := q.Get("baseLatencyMs"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil {
-				e.baseLatency = time.Duration(n) * time.Millisecond
-			}
-		}
-		if v := q.Get("tpotMs"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil {
-				e.tpot = time.Duration(n) * time.Millisecond
-			}
-		}
-		if v := q.Get("queueThreshold"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil {
-				e.queueThreshold = n
-			}
+		var err error
+		cfg, err = e.updateRuntimeConfig(q)
+		if err != nil {
+			writeJSONError(w, http.StatusBadRequest, err.Error())
+			return
 		}
 		w.Header().Set("Content-Type", "application/json")
 		// 返回**全部与曲线形状相关的参数**，而不只是可在线修改的那几个。
@@ -1208,14 +1217,16 @@ func (e *Engine) handleAdmin(w http.ResponseWriter, r *http.Request) {
 			"deterministic_request_seed":    e.deterministicRequestSeed,
 			"deterministic_request_profile": e.requestRandomProfile(),
 			"model_name":                    e.metricsModelName(),
-			"base_latency_ms":               e.baseLatency.Milliseconds(),
-			"tpot_ms":                       e.tpot.Milliseconds(),
-			"tpot_duration_ns":              e.tpot.Nanoseconds(),
-			"error_rate":                    e.errorRate,
+			"base_latency_ms":               cfg.baseLatency.Milliseconds(),
+			"tpot_ms":                       cfg.tpot.Milliseconds(),
+			"tpot_duration_ns":              cfg.tpot.Nanoseconds(),
+			"error_rate":                    cfg.errorRate,
 			"overload_rate":                 e.overloadErr,
 			"unavailable_rate":              e.unavailableRate,
-			"error_status":                  e.errorStatus,
-			"queue_threshold":               e.queueThreshold,
+			"error_status":                  cfg.errorStatus,
+			"queue_threshold":               cfg.queueThreshold,
+			"max_request_body_bytes":        e.maxRequestBodyBytes,
+			"request_read_timeout_ms":       e.requestReadTimeout.Milliseconds(),
 			"queue_slope_ms":                e.queueSlope.Milliseconds(),
 			"max_queue_delay_ms":            e.maxQueueDelay.Milliseconds(),
 			"max_inflight":                  e.maxInflight,
@@ -1251,6 +1262,8 @@ func main() {
 		deterministicRequestSeed = flag.Bool("deterministic-request-seed", false, "task-only request-keyed Mock work and injected errors; omitted retains historical shared RNG")
 		showVersion              = flag.Bool("version", false, "print program version and exit")
 		addr                     = flag.String("addr", "127.0.0.1:9001", "监听地址")
+		maxRequestBodyBytes      = flag.Int64("max-request-body-bytes", defaultMaxRequestBodyBytes, "maximum chat request body bytes; must be positive")
+		requestReadTimeout       = flag.Duration("request-read-timeout", defaultRequestReadTimeout, "maximum request body read time; must be positive and does not limit generation")
 		nodeID                   = flag.String("node-id", "mock-1", "节点标识，会写入日志与指标标签")
 		// model-name 决定 vllm:* 指标上 model_name 标签的值。
 		//
@@ -1318,6 +1331,10 @@ func main() {
 		log.Fatal(err)
 	}
 	e.modelName = *modelName
+	if *maxRequestBodyBytes <= 0 || *requestReadTimeout <= 0 {
+		log.Fatal("max-request-body-bytes and request-read-timeout must be positive")
+	}
+	e.maxRequestBodyBytes, e.requestReadTimeout = *maxRequestBodyBytes, *requestReadTimeout
 	e.deterministicRequestSeed = *deterministicRequestSeed
 	if explicitBatchArgs["seed"] {
 		e.seed = *seed
@@ -1328,8 +1345,12 @@ func main() {
 	e.stageTimingHeader = *stageTimingHeader
 	e.kvPoolTokens = *kvPoolTokens
 	e.kvTokensPerRequest = *kvTokensPerRequest
-	e.baseLatency = time.Duration(*baseLatencyMs) * time.Millisecond
-	e.tpot = time.Duration(*tpotMs) * time.Millisecond
+	if e.baseLatency, err = durationMilliseconds(strconv.Itoa(*baseLatencyMs)); err != nil {
+		log.Fatal("invalid base-latency-ms: ", err)
+	}
+	if e.tpot, err = durationMilliseconds(strconv.Itoa(*tpotMs)); err != nil {
+		log.Fatal("invalid tpot-ms: ", err)
+	}
 	if *tpotDuration < 0 {
 		log.Fatal("tpot-duration must be nonnegative")
 	}
@@ -1346,6 +1367,9 @@ func main() {
 	}
 	e.unavailableRate = *unavailableRate
 	e.queueThreshold = *queueThreshold
+	if err := e.validateRuntimeConfig(e.runtimeConfig()); err != nil {
+		log.Fatal(err)
+	}
 	e.queueSlope = time.Duration(*queueSlopeMs) * time.Millisecond
 	e.maxQueueDelay = time.Duration(*maxQueueDelayMs) * time.Millisecond
 	e.maxInflight = *maxInflight
@@ -1373,6 +1397,7 @@ func main() {
 		Handler: mux,
 		// 不设 WriteTimeout：流式响应需要长时间保持连接。
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       e.requestReadTimeout,
 	}
 	if *unencryptedHTTP2 {
 		srv.Protocols = new(http.Protocols)

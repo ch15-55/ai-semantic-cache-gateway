@@ -143,10 +143,11 @@ func atoi(span []byte) (int, bool) {
 	}
 	var n int
 	for _, c := range span {
-		n = n*10 + int(c-'0')
-		if n < 0 {
+		digit := int(c - '0')
+		if n > (int(^uint(0)>>1)-digit)/10 {
 			return 0, false
 		}
+		n = n*10 + digit
 	}
 	if neg {
 		n = -n

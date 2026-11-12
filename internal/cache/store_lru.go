@@ -150,7 +150,8 @@ func (s *lruStore) Get(key string) (*Entry, bool) {
 	s.order.MoveToFront(el)
 	item.entry.Hits++
 	s.hits++
-	return item.entry, true
+	cp := *item.entry
+	return &cp, true
 }
 
 // Set 写入条目。

@@ -182,7 +182,7 @@ func TestJoinWaiterNotHarmedByLeaderSuccess(t *testing.T) {
 	}
 
 	// 结果应当已写入缓存。
-	res, err := o.Lookup(baseKeyInput(), CheckInput{})
+	res, err := o.Lookup(baseKeyInput(), CheckInput{Temperature: &zeroTemp})
 	if err != nil {
 		t.Fatalf("查询失败: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestSingleflightWaitsForLeaderRemainderThenStoredHitIsFast(t *testing.T) {
 	t.Logf("merge waiter arriving after 1.6s waited %s for leader remainder", waitDuration)
 
 	storedStarted := time.Now()
-	stored, err := o.Lookup(baseKeyInput(), CheckInput{})
+	stored, err := o.Lookup(baseKeyInput(), CheckInput{Temperature: &zeroTemp})
 	if err != nil || !stored.Hit {
 		t.Fatalf("post-completion lookup hit=%v err=%v", stored.Hit, err)
 	}

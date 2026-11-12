@@ -138,7 +138,7 @@ func TestRedisVersionInvalidationAcrossReplicas(t *testing.T) {
 			Model:              "model-a",
 			ModelRevision:      "r1",
 			NormalizedMessages: []byte(`[{"role":"user","content":"hello"}]`),
-		}, CheckInput{})
+		}, CheckInput{Temperature: &zeroTemp})
 		if err == nil && !lookup.Hit && !lookup.Cacheable && b.Stats().L1.Entries == 0 {
 			return
 		}

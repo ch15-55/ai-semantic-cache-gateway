@@ -24,29 +24,29 @@ func TestAdmissionRejectsLessFrequentCandidate(t *testing.T) {
 
 	hot := baseKeyInput()
 	hot.Extra = map[string]string{"case": "hot"}
-	first, _ := o.Lookup(hot, CheckInput{})
+	first, _ := o.Lookup(hot, CheckInput{Temperature: &zeroTemp})
 	if err := o.Store(first.Key, []byte("hot"), "text/plain", false); err != nil {
 		t.Fatalf("写入热点失败: %v", err)
 	}
 	// 第二次访问经 L2 提升到 L1，第三次访问使它比候选项更热。
-	if got, _ := o.Lookup(hot, CheckInput{}); got.Layer != "L2" {
+	if got, _ := o.Lookup(hot, CheckInput{Temperature: &zeroTemp}); got.Layer != "L2" {
 		t.Fatalf("热点第二次访问应来自 L2，实际 %s", got.Layer)
 	}
-	if got, _ := o.Lookup(hot, CheckInput{}); got.Layer != "L1" {
+	if got, _ := o.Lookup(hot, CheckInput{Temperature: &zeroTemp}); got.Layer != "L1" {
 		t.Fatalf("热点第三次访问应来自 L1，实际 %s", got.Layer)
 	}
 
 	cold := baseKeyInput()
 	cold.Extra = map[string]string{"case": "cold"}
-	first, _ = o.Lookup(cold, CheckInput{})
+	first, _ = o.Lookup(cold, CheckInput{Temperature: &zeroTemp})
 	if err := o.Store(first.Key, []byte("cold"), "text/plain", false); err != nil {
 		t.Fatalf("写入低频候选失败: %v", err)
 	}
-	if got, _ := o.Lookup(cold, CheckInput{}); got.Layer != "L2" {
+	if got, _ := o.Lookup(cold, CheckInput{Temperature: &zeroTemp}); got.Layer != "L2" {
 		t.Fatalf("低频候选应停留在 L2，实际 %s", got.Layer)
 	}
 
-	if got, _ := o.Lookup(hot, CheckInput{}); got.Layer != "L1" {
+	if got, _ := o.Lookup(hot, CheckInput{Temperature: &zeroTemp}); got.Layer != "L1" {
 		t.Errorf("频率更高的 L1 热点不应被低频候选挤掉，实际 %s", got.Layer)
 	}
 	if st := o.Stats(); st.L1Rejected == 0 {
@@ -63,11 +63,11 @@ func TestAdmissionCanBeDisabledForBaseline(t *testing.T) {
 	}
 
 	in := baseKeyInput()
-	lookup, _ := o.Lookup(in, CheckInput{})
+	lookup, _ := o.Lookup(in, CheckInput{Temperature: &zeroTemp})
 	if err := o.Store(lookup.Key, []byte("v"), "text/plain", false); err != nil {
 		t.Fatalf("写入失败: %v", err)
 	}
-	if got, _ := o.Lookup(in, CheckInput{}); !got.Hit || got.Layer != "L1" {
+	if got, _ := o.Lookup(in, CheckInput{Temperature: &zeroTemp}); !got.Hit || got.Layer != "L1" {
 		t.Errorf("关闭准入时应恢复直写 L1 基线，实际 hit=%v layer=%s", got.Hit, got.Layer)
 	}
 }

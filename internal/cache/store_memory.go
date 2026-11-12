@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"container/list"
 	"fmt"
 	"sync"
 	"time"
@@ -22,10 +23,11 @@ type memoryStore struct {
 	ttl      time.Duration
 	capacity int
 
-	// evictIndex 是按写入时间维护的淘汰顺序。
+	// order 是按首次写入时间维护的淘汰顺序。
 	// 与 L1 的 LRU 不同，L2 用 FIFO + 容量上限：跨副本共享的缓存
 	// 很难维护一致的访问顺序，用 FIFO 更简单且行为可预测。
-	evictIndex []string
+	order     *list.List
+	positions map[string]*list.Element
 
 	hits      int64
 	misses    int64
@@ -43,10 +45,11 @@ func NewMemoryStore(capacity int, ttl time.Duration) Store {
 		ttl = 30 * time.Minute
 	}
 	return &memoryStore{
-		items:      make(map[string]*Entry, capacity),
-		ttl:        ttl,
-		capacity:   capacity,
-		evictIndex: make([]string, 0, capacity),
+		items:     make(map[string]*Entry, capacity),
+		ttl:       ttl,
+		capacity:  capacity,
+		order:     list.New(),
+		positions: make(map[string]*list.Element, capacity),
 	}
 }
 
@@ -55,31 +58,26 @@ func (s *memoryStore) Name() string { return "L2" }
 
 // Get 读取条目。
 func (s *memoryStore) Get(key string) (*Entry, bool) {
-	s.mu.RLock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	e, ok := s.items[key]
-	s.mu.RUnlock()
 
 	if !ok {
-		s.mu.Lock()
 		s.misses++
-		s.mu.Unlock()
 		return nil, false
 	}
 
 	if e.Expired(time.Now()) {
-		s.mu.Lock()
-		delete(s.items, key)
+		s.removeLocked(key)
 		s.expired++
 		s.misses++
-		s.mu.Unlock()
 		return nil, false
 	}
 
-	s.mu.Lock()
 	e.Hits++
 	s.hits++
-	s.mu.Unlock()
-	return e, true
+	cp := *e
+	return &cp, true
 }
 
 // Set 写入条目。
@@ -92,18 +90,15 @@ func (s *memoryStore) Set(key string, entry *Entry) error {
 	}
 
 	if _, exists := s.items[key]; !exists {
-		s.evictIndex = append(s.evictIndex, key)
+		s.positions[key] = s.order.PushBack(key)
 	}
 	s.items[key] = entry
 
 	// 按 FIFO 淘汰，直到回到容量以内。
-	for len(s.items) > s.capacity && len(s.evictIndex) > 0 {
-		oldest := s.evictIndex[0]
-		s.evictIndex = s.evictIndex[1:]
-		if _, ok := s.items[oldest]; ok {
-			delete(s.items, oldest)
-			s.evictions++
-		}
+	for len(s.items) > s.capacity {
+		oldest := s.order.Front().Value.(string)
+		s.removeLocked(oldest)
+		s.evictions++
 	}
 	return nil
 }
@@ -112,8 +107,18 @@ func (s *memoryStore) Set(key string, entry *Entry) error {
 func (s *memoryStore) Delete(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.items, key)
+	s.removeLocked(key)
 	return nil
+}
+
+// removeLocked removes both the value and its FIFO position. Stale positions
+// must not survive deletion/expiry and evict a later insertion of the same key.
+func (s *memoryStore) removeLocked(key string) {
+	delete(s.items, key)
+	if position := s.positions[key]; position != nil {
+		s.order.Remove(position)
+		delete(s.positions, key)
+	}
 }
 
 // Stats 返回统计。
@@ -136,21 +141,14 @@ func (s *memoryStore) PurgeExpired() int {
 
 	now := time.Now()
 	removed := 0
-	kept := s.evictIndex[:0]
-	for _, k := range s.evictIndex {
-		e, ok := s.items[k]
-		if !ok {
-			continue
-		}
+	for k, e := range s.items {
 		if e.Expired(now) {
-			delete(s.items, k)
+			s.removeLocked(k)
 			s.expired++
 			removed++
 			continue
 		}
-		kept = append(kept, k)
 	}
-	s.evictIndex = kept
 	return removed
 }
 
@@ -288,7 +286,8 @@ func (s *memoryStore) PurgeAll() int {
 	defer s.mu.Unlock()
 	n := len(s.items)
 	s.items = make(map[string]*Entry, s.capacity)
-	s.evictIndex = s.evictIndex[:0]
+	s.order.Init()
+	s.positions = make(map[string]*list.Element, s.capacity)
 	s.hits, s.misses, s.evictions, s.expired = 0, 0, 0, 0
 	return n
 }

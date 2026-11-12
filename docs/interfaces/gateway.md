@@ -13,12 +13,25 @@
 | 路径 | 允许读写 |
 | --- | --- |
 | `cmd/gateway/main.go` | ✅ 本模块 |
+| `cmd/gateway/semantic_reuse_shadow.go`、`semantic_reuse_shadow_test.go` | ✅ 本模块：影子复核配置映射及装配验证 |
 | `internal/*` | ❌ 只调用，不修改（只读 `config.Config` 的取值） |
 | `config/*.yaml` | ❌ 只读（由 M0 加载） |
 | `deploy/` | ❌ 部署侧配置在这里，但不由本模块维护 |
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+2026-11-12 答案复核装配：仅在 cache/L3 已启用时，将 `l3.EffectiveReuseShadow()` 的有效配置逐字段映射到 `SemanticOptions.ReuseShadow`，包括 `Mode`。`timeout_ms` 转为 `time.Duration` 毫秒，其余字段原样传递；不借用 embedding/reranker 凭据，不填默认服务地址，不在组合根调用判定模型。M0 负责配置校验/默认，M8 负责总预算、取消、并发、总调用数和关闭。默认关闭、默认 mode=shadow；shadow 的 Equivalent 仅用于统计，显式 enforce 按 M8 契约通过全部独立检查后才允许真实 HIT。M12 不修改现有 execution_core 或任何部署配置。
+
+2026-11-11 静态知识库装配：`Config.Cache.ReadOnly` 原样映射至 M8 `Options.ReadOnly`，不在 M12 改变查询或写入策略。
+
+2026-11-11 检索调优装配：`cache.l3.vector_store.hnsw_ef` 原样传入 M8 `SemanticVectorStoreOptions.HNSWEF`，0 的省略语义及检索共享身份由 M8 负责，不在 M12 修改搜索结果。
+
+2026-11-12 大库预热装配：`cache.l3.disable_vector_snapshot_warm` 原样传至 M8 `SemanticOptions.DisableVectorSnapshotWarm`，默认 false。该开关仅针对可选整库预测快照，不改变元数据刷新或前台检索。
+
+2026-11-11 资源上限装配：`Config.Prefix.MaxEntries` / `MaxSharedPublishes` 原样传入 M9 `Options`，默认值及软提示丢弃语义由 M9 负责，M12 不另建无界发布工作者。
+
+2026-11-11 安全审查：M12 将 `cache.l3.max_response_bytes` 同时传给 embedding、reranker 的 `SemanticServiceOptions.MaxResponseBytes` 与向量存储的 `SemanticVectorStoreOptions.MaxResponseBytes`，0 原样交 M8 采用 64MiB 默认上限。它只限制依赖响应字节，不改变既有查询/响应头/生成超时，也不允许使用被截断的结果。
 
 2026-11-05：M12以`Config.EffectiveDecodeGuard()`构造M7 `Config.DecodeGuard`，字段原样传递并复制长度边界slice；不在装配层重训、改选或补零。routing.decode_guard缺省关闭，S1-DG22的配置/观测/预留交接由M0/M7/M11契约共同定义；前4初始化请求与第5次首正式决策的anchor约定必须与运行器核对。
 
@@ -232,6 +245,16 @@ go func() { <-ctx.Done(); close(stopJanitor) }()
 越界时应怎么办：需要一个新的启动开关或新的可选组件 → 这是 M12 单模块改动（外加 M0 加配置字段、新组件自己的模块）。**但如果新组件需要访问其他模块的内部状态，那就是依赖方向被破坏了**，停下来按铁律 5 报告。
 
 ## 变更记录
+
+2026-11-12：原样映射复核 `Mode`，缺省 shadow 保持旧行为，显式 enforce 的放行与终态由 M8 负责；装配测试覆盖 enforce 和默认 shadow。
+
+2026-11-12：新增默认关闭的 `reuse_shadow` 配置映射、超时单位转换及定向装配测试；不改变运行模式和缓存放行。
+
+2026-11-11：装配默认 false 的 `cache.read_only`，支持冻结知识库查询与可写导入进程分离。
+
+2026-11-11：装配可选 Qdrant HNSW 搜索宽度，缺省继续使用原生默认。
+
+2026-11-11：原样装配 M0 L3 三依赖响应字节预算及 M9 前缀总数/共享发布并发上限；缺省由所属模块接管，不改变其他依赖身份与超时。
 
 2026-11-05：将M0 `EffectiveDecodeGuard()`原样装配至M7；仅复制配置，不增加选点或训练逻辑。
 

@@ -157,6 +157,21 @@ const DefaultHealthPath = "/health"
 
 const defaultResponseHeaderTimeout = 60 * time.Second
 
+const maxNonStreamingResponseBytes = 32 << 20
+
+// ErrResponseTooLarge prevents a truncated upstream body from being accepted or cached.
+var ErrResponseTooLarge = errors.New("upstream response exceeds the non-streaming size limit")
+
+// ErrUpstreamRedirect prevents an upstream from forwarding prompts to another URL.
+var ErrUpstreamRedirect = errors.New("upstream redirects are not allowed")
+
+// Transport errors may contain an untrusted Location URL, including its query.
+// Keep the cause for cancellation/timeout classification without logging it.
+type upstreamTransportError struct{ cause error }
+
+func (e upstreamTransportError) Error() string { return "upstream transport failed" }
+func (e upstreamTransportError) Unwrap() error { return e.cause }
+
 // NewHTTPAdapter 创建 HTTP 适配器。
 //
 // 关键取舍：这里刻意不设置 http.Client.Timeout。
@@ -232,7 +247,9 @@ func NewHTTPAdapterWithPool(headerTimeout time.Duration, maxIdleConns, maxIdleCo
 		MaxConnsPerHost: maxConnsPerHost,
 	}
 	return &HTTPAdapter{
-		client:         &http.Client{Transport: transport},
+		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return ErrUpstreamRedirect
+		}},
 		path:           DefaultChatPath,
 		healthPath:     DefaultHealthPath,
 		cleanupTimeout: headerTimeout,
@@ -328,7 +345,10 @@ func (a *HTTPAdapter) Do(ctx context.Context, endpointID, baseURL string, body [
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("请求上游失败: %w", err)
+		if errors.Is(err, ErrUpstreamRedirect) {
+			return nil, ErrUpstreamRedirect
+		}
+		return nil, upstreamTransportError{cause: err}
 	}
 
 	out := &Response{
@@ -351,10 +371,12 @@ func (a *HTTPAdapter) Do(ctx context.Context, endpointID, baseURL string, body [
 
 	defer func() { _ = resp.Body.Close() }()
 	// 限制读入量，防止异常上游返回超大响应体拖垮网关。
-	const maxBody = 32 << 20 // 32 MiB
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxNonStreamingResponseBytes+1))
 	if err != nil {
 		return nil, fmt.Errorf("读取上游响应失败: %w", err)
+	}
+	if len(data) > maxNonStreamingResponseBytes {
+		return nil, ErrResponseTooLarge
 	}
 	out.Body = data
 	return out, nil
@@ -369,7 +391,10 @@ func (a *HTTPAdapter) Health(ctx context.Context, endpointID, baseURL string) er
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return err
+		if errors.Is(err, ErrUpstreamRedirect) {
+			return ErrUpstreamRedirect
+		}
+		return upstreamTransportError{cause: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))

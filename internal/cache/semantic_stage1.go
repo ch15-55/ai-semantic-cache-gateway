@@ -110,12 +110,13 @@ type stage1Plan struct {
 }
 
 type indexedEntry struct {
-	id       string
-	fence    string
-	slots    map[string]string
-	keys     map[string]struct{}
-	question string
-	evidence string
+	id              string
+	fence           string
+	slots           map[string]string
+	keys            map[string]struct{}
+	question        string
+	evidence        string
+	taskContextFree bool
 }
 
 type stage1FirstSlotGroup struct {
@@ -270,12 +271,13 @@ func (x *semanticIndex) add(e semanticEntry) {
 		return
 	}
 	entry := indexedEntry{
-		id:       e.ID,
-		fence:    semanticFenceKey(e),
-		slots:    cloneStringMap(e.Slots),
-		keys:     stage1IndexKeys(e.Question + "\n" + e.Evidence),
-		question: e.Question,
-		evidence: e.Evidence,
+		id:              e.ID,
+		fence:           semanticFenceKey(e),
+		slots:           cloneStringMap(semanticEntryQuestionFactSlots(e)),
+		keys:            stage1IndexKeys(e.Question + "\n" + e.Evidence),
+		question:        e.Question,
+		evidence:        e.Evidence,
+		taskContextFree: e.taskContextFree && e.Session == "" && e.Evidence == "",
 	}
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -439,7 +441,13 @@ func (x *semanticIndex) plan(q semanticEntry) stage1Plan {
 	// 就等于「所有条目都会被硬门拒掉」——这是一个可以在本地、在毫秒内、
 	// 不碰网络地得到证明的结论。数字、日期、金额、单位、版本、实体、否定与
 	// 缓存层级这几类硬拒绝全部走这条路径。
-	restricted := bucket
+	restricted, exhausted := x.quantityRestriction(q, bucket, start)
+	if exhausted {
+		return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}
+	}
+	if len(restricted) == 0 {
+		restricted = bucket
+	}
 	for _, kind := range stage1RestrictKindOrder {
 		value, ok := q.Slots[kind]
 		if !ok {
@@ -532,13 +540,59 @@ func (x *semanticIndex) plan(q semanticEntry) stage1Plan {
 	plan := stage1Plan{Verdict: stage1Candidates, CandidateIDs: keep}
 	if len(keep) == 1 {
 		entry := x.entries[keep[0]]
-		plan.RerankDocument = &semanticEntry{ID: entry.id, Question: entry.question, Evidence: entry.evidence, TenantScope: q.TenantScope, ModelScope: q.ModelScope, RevisionScope: q.RevisionScope, KnowledgeScope: q.KnowledgeScope, ConstraintScope: q.ConstraintScope, ExtraScope: q.ExtraScope, PromptScope: q.PromptScope}
+		plan.RerankDocument = &semanticEntry{ID: entry.id, Question: entry.question, Evidence: entry.evidence, taskContextFree: entry.taskContextFree, TenantScope: q.TenantScope, ModelScope: q.ModelScope, RevisionScope: q.RevisionScope, KnowledgeScope: q.KnowledgeScope, ConstraintScope: q.ConstraintScope, ExtraScope: q.ExtraScope, PromptScope: q.PromptScope}
 	}
 	if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
 		return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}
 	}
 	plan.Elapsed = time.Since(start)
 	return plan
+}
+
+// A selective quantity posting avoids copying a broad polarity/slot prefix.
+// Use it only after proving the complete hard intersection is nonempty: then
+// every original prefix is nonempty and the fixed-order rejection attribution
+// is unchanged. Empty/absent/nonselective seeds retain the original path.
+// The caller holds RLock and still applies every original gate afterwards.
+func (x *semanticIndex) quantityRestriction(q semanticEntry, bucket map[string]struct{}, start time.Time) (map[string]struct{}, bool) {
+	value, ok := q.Slots[string(slotQuantity)]
+	if !ok {
+		return nil, false
+	}
+	quantity := x.bySlot[stage1SlotFingerprint(string(slotQuantity), value)]
+	if len(quantity) == 0 || len(quantity) >= len(bucket) {
+		return nil, false
+	}
+	postings := make([]map[string]struct{}, 0, len(stage1RestrictKindOrder))
+	for _, kind := range stage1RestrictKindOrder {
+		if value, ok := q.Slots[kind]; ok {
+			ids := x.bySlot[stage1SlotFingerprint(kind, value)]
+			if len(ids) == 0 {
+				return nil, false
+			}
+			postings = append(postings, ids)
+		}
+	}
+	var restricted map[string]struct{}
+	for id := range quantity {
+		_, matches := bucket[id]
+		for _, ids := range postings {
+			if !matches {
+				break
+			}
+			_, matches = ids[id]
+		}
+		if matches {
+			if restricted == nil {
+				restricted = make(map[string]struct{}, len(quantity))
+			}
+			restricted[id] = struct{}{}
+		}
+		if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
+			return nil, true
+		}
+	}
+	return restricted, false
 }
 
 func (x *semanticIndex) emptySlotReason(set map[string]struct{}, q semanticEntry, kind string, start time.Time) int {
