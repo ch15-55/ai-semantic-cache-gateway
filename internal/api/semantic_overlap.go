@@ -98,7 +98,7 @@ func (o *semanticOverlap) close() {
 func (s *Server) overlapJoin(ctx context.Context, lookup cache.LookupResult, fields map[string]any,
 	w http.ResponseWriter, requestID string, start time.Time) (*cache.JoinHandle, bool) {
 	entered := time.Now()
-	joined, err := s.cache.Join(ctx, lookup.Key, true)
+	joined, err := s.cache.Join(ctx, lookup.Key, true, lookup.Input)
 	if err != nil {
 		return nil, false
 	}

@@ -530,6 +530,14 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		fields[scalarObservationField] = &scalarObservation{origin: start}
 		fields["handler_enter_unix_ns"] = start.UnixNano()
 	}
+	if s.reg.CapacityObserverEnabled() {
+		observation := scalarObservationOf(fields)
+		if observation == nil {
+			observation = &scalarObservation{origin: start}
+			fields[scalarObservationField] = observation
+		}
+		observation.capacityEnabled = true
+	}
 
 	if r.Method != http.MethodPost {
 		fields["status"] = http.StatusMethodNotAllowed
@@ -791,6 +799,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				semanticStarted := time.Now()
+				semanticIn.DeliveryContext = r.Context()
 				// Budget only this semantic lookup. Body reads and the exact-cache
 				// path must not expire it before any semantic work has started.
 				// The original request context still owns fallback and generation.
@@ -814,13 +823,16 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 						return s.cache.LookupSemantic(l3ctx, semanticIn, lookup)
 					}
 					if modular {
-						core := newRequestExecution(ctx, lookupSemantic, l3cancel)
+						core := newRequestExecutionWithLookupPriority(ctx, lookupSemantic, l3cancel, staged && cfg.Cache.L3.OverlapUpstream)
 						core.trace = l3Trace
 						overlap = core
 						fields[requestExecutionField] = core
 						fields["request_execution_core"] = "modular"
 						if staged {
 							fields["request_execution_core"] = "staged"
+							if cfg.Cache.L3.OverlapUpstream {
+								fields["request_execution_staged_overlap"] = true
+							}
 							stagedDispatch = func() (string, bool) {
 								return core.awaitStagedDispatch(r.Context(), semanticIn.Progress.Stage1())
 							}
@@ -930,10 +942,10 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 							MaxSubscriberQueueBytes: liveSettings.MaxSubscriberQueueBytes,
 							MaxTotalQueueBytes:      liveSettings.MaxTotalQueueBytes,
 							MaxActiveFlights:        liveSettings.MaxActiveFlights,
-						})
+						}, lookup.Input)
 						liveMode = joined.Subscription != nil
 					} else {
-						joined, jerr = s.cache.Join(ctx, cacheKey, true)
+						joined, jerr = s.cache.Join(ctx, cacheKey, true, lookup.Input)
 					}
 					if jerr == nil {
 						switch joined.Status {
@@ -1337,6 +1349,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		// 顺序不可颠倒：必须先 OnRequestStart 再 Commit。
 		// 反过来会留下一个空窗——预留已释放而真实计数还没加上，
 		// 同批次的并发决策看到"这个实例很空"后会一起涌进来。
+		ordinaryEvent(r.Context(), ordinaryLifecycleEvent{Kind: "lease_transfer_enter", Instance: inst, Work: work, Guard: guard, Lease: lease})
 		if lease != nil && decision != nil && decision.DecodeGuard != nil {
 			if !lease.CommitRegistered(registerWork) {
 				fields["status"] = http.StatusInternalServerError
@@ -1351,6 +1364,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 				lease.Commit()
 			}
 		}
+		ordinaryEvent(r.Context(), ordinaryLifecycleEvent{Kind: "dispatch_registered", Instance: inst, Work: work, Guard: guard, Lease: lease})
 
 		sendCtx := ctx
 		if liveMode && joinHandle != nil {
@@ -1362,7 +1376,11 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		phases := phaseTimelineOf(fields)
 		attemptDispatchAt := time.Time{}
 		var connWait *backend.ConnWait
-		sendCtx, recordAttempt := scalarObservationOf(fields).prepareAttempt(sendCtx)
+		var capacityChoice *registry.CapacityAdmission
+		if decision != nil {
+			capacityChoice = decision.Capacity
+		}
+		sendCtx, recordAttempt := scalarObservationOf(fields).prepareAttempt(sendCtx, capacityChoice)
 		if s.missTail != nil || s.phaseStats != nil {
 			connWait = &backend.ConnWait{}
 			sendCtx = backend.WithConnWait(sendCtx, connWait)
@@ -1445,6 +1463,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		if finishPendingSemantic != nil && finishPendingSemantic() {
 			return
 		}
+
 		if !adapterCalled {
 			// A canceled pre-adapter decision is neither an upstream failure
 			// nor an attempt eligible for a cross-node retry.
@@ -1456,7 +1475,12 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			status = resp.StatusCode
 		}
 		if sendErr == nil && !retryableStatus(status) {
-			break
+			// Only explicit staged overlap waited after these headers. Keep
+			// other cores (including live-fanout producer ownership) unchanged.
+			core, stagedOverlap := overlap.(*requestExecution)
+			if !stagedOverlap || !core.lookupPriority || r.Context().Err() == nil {
+				break
+			}
 		}
 
 		// 客户端已经离开时不重试。
@@ -1683,7 +1707,19 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	// 只缓存成功的响应。把错误响应写进缓存会让一次偶发故障被固化，
 	// 在 TTL 到期前持续返回同一个错误——这类问题极难排查。
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		if joinHandle != nil {
+		cacheAnswerAllowed := true
+		if cacheState == cacheStatusMiss {
+			answerDecision := s.cache.ValidateCacheAnswer(semanticIn, resp.Body, resp.Header.Get("Content-Type"))
+			cacheAnswerAllowed = answerDecision.Allowed
+			if !cacheAnswerAllowed {
+				fields["cache_answer_rejected"] = answerDecision.Reason
+			}
+		}
+		if !cacheAnswerAllowed {
+			if joinHandle != nil {
+				joinHandle.Fail(errors.New("缓存响应缺少独立依据"))
+			}
+		} else if joinHandle != nil {
 			// leader：写缓存并唤醒等待者。
 			fields["cache_leader_complete_unix_ns"] = time.Now().UnixNano()
 			joinHandle.Complete(resp.Body, resp.Header.Get("Content-Type"), bypassOnly)
@@ -1691,7 +1727,7 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		} else if cacheState == cacheStatusMiss {
 			s.storeCacheEntry(cacheKey, resp.Body, resp.Header.Get("Content-Type"), bypassOnly, fields)
 		}
-		if cacheState == cacheStatusMiss && !bypassOnly {
+		if cacheState == cacheStatusMiss && !bypassOnly && cacheAnswerAllowed {
 			s.cache.StoreSemantic(semanticIn, resp.Body, resp.Header.Get("Content-Type"), semanticLookup)
 		}
 		// 推理成功：登记前缀亲和，让后续同前缀请求优先回到这个实例。
@@ -2386,9 +2422,54 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 		w.Header().Set("X-Singleflight-Delivery-Mode", "live_fanout")
 		w = newLiveFanoutResponseWriter(clientWriter.Header(), streamCache.joinHandle, s.cfg.Load().Cache.SingleflightSettings().MaxJournalBytes)
 	}
+	var ordinary *ordinarySSEPump
+	var reader *bufio.Reader
+	if !streamCache.liveMode {
+		reader = backend.NewSSEReader(resp.Stream)
+		ordinary = newOrdinarySSEPump(r.Context(), resp, reader)
+		defer ordinary.close(true)
+	}
+	traceAccount := func(kind string) {
+		if ordinary != nil {
+			ordinaryEvent(r.Context(), ordinaryLifecycleEvent{
+				Kind: kind, Pump: ordinary, Reader: reader, Response: resp,
+				Instance: inst, Work: work, Guard: streamCache.guard,
+			})
+		}
+	}
+	// releaseSchedulerSlot 归还实例在途槽。成功路径在上游正文读完后就调用，
+	// 缓存写入和指标整理不再占着并发上限；finish 再调用是空操作。
+	slotReleased := false
+	releaseSchedulerSlot := func(ttft float64, failed bool) {
+		if slotReleased {
+			return
+		}
+		if ordinary != nil {
+			ordinary.close(true)
+		}
+		slotReleased = true
+		traceAccount("guard_mark_enter")
+		streamCache.guard.doneMark()
+		traceAccount("guard_mark_returned")
+		traceAccount("inflight_end_enter")
+		s.finishRequest(inst, ttft, failed)
+		traceAccount("inflight_end_returned")
+		traceAccount("work_finish_enter")
+		if streamCache.releaseWork != nil {
+			streamCache.releaseWork()
+		} else {
+			s.releaseWork(work, endpointID, decision)
+		}
+		traceAccount("work_finish_returned")
+	}
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		s.finishRequest(inst, 0, true)
+		if ordinary != nil {
+			releaseSchedulerSlot(0, true)
+		} else {
+			s.finishRequest(inst, 0, true)
+		}
 		fields["status"] = http.StatusInternalServerError
 		fields["error"] = "ResponseWriter 不支持 Flush"
 		s.writeErr(w, requestID, ErrGatewayInternal("当前服务器不支持流式响应"))
@@ -2412,8 +2493,10 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 		}()
 	}
 
-	reader := backend.NewSSEReader(resp.Stream)
-	defer backend.ReleaseSSEReader(reader)
+	if ordinary == nil {
+		reader = backend.NewSSEReader(resp.Stream)
+		defer backend.ReleaseSSEReader(reader)
+	}
 	// chunks 是**输出块**数（进度口径，不是 Token 数）。类型定为 int64：
 	// 它同时喂 `work.Generated()`（int64）、`OnRequestDecodeUnit`（int64）
 	// 与 `reportDecodeObservation`（int64），三者同为 int64 才不会到处转换。
@@ -2492,23 +2575,6 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 	// needCache 决定是否把收集到的内容写入缓存。
 	needCache := streamCache.state == cacheStatusMiss
 
-	// releaseSchedulerSlot 归还实例在途槽。成功路径在上游正文读完后就调用，
-	// 缓存写入和指标整理不再占着并发上限；finish 再调用是空操作。
-	slotReleased := false
-	releaseSchedulerSlot := func(ttft float64, failed bool) {
-		if slotReleased {
-			return
-		}
-		slotReleased = true
-		streamCache.guard.doneMark()
-		s.finishRequest(inst, ttft, failed)
-		if streamCache.releaseWork != nil {
-			streamCache.releaseWork()
-		} else {
-			s.releaseWork(work, endpointID, decision)
-		}
-	}
-
 	// finish 统一收尾，保证每条返回路径都更新实例信号。
 	// 漏掉任何一条都会让 EWMA 与在途计数永久漂移，属于最难排查的一类 bug。
 	finish := func(ttft float64, failed bool) {
@@ -2567,7 +2633,13 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 		if !needCache || s.cache == nil {
 			return
 		}
-		payload := collector.ExtractChatCompletion()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 || !streamCache.liveMode && r.Context().Err() != nil {
+			if streamCache.joinHandle != nil {
+				streamCache.joinHandle.Fail(errors.New("上游错误或请求取消，不写缓存"))
+			}
+			return
+		}
+		payload := collector.ExtractChatCompletion(s.cache.AnswerGuardEnabled())
 		if payload == nil {
 			if streamCache.joinHandle != nil {
 				// Upstream SSE has already ended with a valid [DONE], so live
@@ -2579,6 +2651,14 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 				} else {
 					streamCache.joinHandle.Fail(errors.New("流式响应无法还原为完整内容"))
 				}
+			}
+			return
+		}
+		answerDecision := s.cache.ValidateCacheAnswer(streamCache.semanticIn, payload, "application/json; charset=utf-8")
+		if !answerDecision.Allowed {
+			fields["cache_answer_rejected"] = answerDecision.Reason
+			if streamCache.joinHandle != nil {
+				streamCache.joinHandle.Fail(errors.New("缓存响应缺少独立依据"))
 			}
 			return
 		}
@@ -2955,7 +3035,15 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 	}
 
 	for {
-		line, err := reader.ReadBytes('\n')
+		var part ordinarySSEPart
+		var line []byte
+		var err error
+		if ordinary != nil {
+			part = ordinary.next()
+			line, err = part.line, part.err
+		} else {
+			line, err = reader.ReadBytes('\n')
+		}
 		if len(line) > 0 {
 			observeAt := observeVisibleLine(line)
 			if firstSSEFrameMS < 0 {
@@ -2993,10 +3081,14 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 			// line is recognized below and ends this handler, so complete its SSE
 			// event here before returning. Keep the live-fanout path unchanged: it
 			// already forwards complete frames through its subscriber journal.
-			if backend.IsSSEDone(line) {
-				resp.MarkStreamComplete()
+			if isSSEDoneLine(line) {
+				if ordinary != nil {
+					ordinary.markComplete()
+				} else {
+					resp.MarkStreamComplete()
+				}
 			}
-			if backend.IsSSEDone(line) && !streamCache.liveMode {
+			if isSSEDoneLine(line) && !streamCache.liveMode {
 				separator := terminalSSEBlankLine(line)
 				if at := observeVisibleLine(separator); !at.IsZero() {
 					observeAt = at
@@ -3026,7 +3118,19 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 			// 只合并"紧跟的空行"：缓冲里若是下一行数据（例如上游少发了一个空行），
 			// 一律留给下一轮走**原本的处理路径**——那里有 `[DONE]` 判定、
 			// 块计数与首 Token 判定，吞掉它们会改变对外语义。
-			if (isData || (streamCache.liveMode && backend.IsSSEDone(line))) && reader.Buffered() > 0 {
+			if ordinary != nil {
+				if sep := part.separator; len(sep) > 0 {
+					if at := observeVisibleLine(sep); !at.IsZero() {
+						observeAt = at
+					}
+					collector.Write(sep)
+					if _, werr := w.Write(sep); werr != nil {
+						observePending()
+						handleClientGone()
+						return
+					}
+				}
+			} else if (isData || (streamCache.liveMode && isSSEDoneLine(line))) && reader.Buffered() > 0 {
 				// ⚠️ `Peek` 的 n **必须**限制在已缓冲的字节数以内：`bufio.Peek(n)`
 				// 在缓冲里少于 n 个字节时会调用 `fill()`，也就是**阻塞式读一次
 				// 上游**。用 `Peek(2)` 会在这里制造一个"等下一个 chunk 到达"的
@@ -3056,9 +3160,13 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 					}
 				}
 			}
-			if streamCache.liveMode || bodyFlushMS < 0 || backend.IsSSEDone(line) || !bufferedSSELineReady(reader) {
+			bufferedReady := part.bufferedReady
+			if ordinary == nil {
+				bufferedReady = bufferedSSELineReady(reader)
+			}
+			if streamCache.liveMode || bodyFlushMS < 0 || isSSEDoneLine(line) || !bufferedReady {
 				flusher.Flush()
-				if !streamCache.liveMode && observation != nil && backend.IsSSEDone(line) {
+				if !streamCache.liveMode && observation != nil && isSSEDoneLine(line) {
 					observation.responseTerminal(time.Now(), "sse_done_flush_return")
 				}
 				if bodyFlushMS < 0 && firstTokenMS >= 0 {
@@ -3071,7 +3179,7 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 			// First visible output is flushed before observation. Later bytes
 			// already in the read buffer share writes without waiting on input.
 			observePending()
-			if backend.IsSSEDone(line) {
+			if isSSEDoneLine(line) {
 				if streamCache.liveMode {
 					if sink, ok := w.(*liveFanoutResponseWriter); ok {
 						if frameErr := sink.Finish(); frameErr != nil {
@@ -3090,7 +3198,11 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 				// the connection, then do cache and metrics work.
 				// 不能把这一段挪到处理函数返回之后：返回会取消请求 context，
 				// 上游连接会被拆掉而不是放回池里。
-				resp.CloseWithReader(reader)
+				if ordinary != nil {
+					ordinary.close(false)
+				} else {
+					resp.CloseWithReader(reader)
+				}
 				releaseSchedulerSlot(firstTokenMS, upstreamFailed)
 				fields["backend_generation_complete"] = !upstreamFailed
 				fields["status"] = http.StatusOK
@@ -4774,6 +4886,7 @@ func (s *Server) recordDecisionEvidence(fields map[string]any, dec *routing.Deci
 	if dec == nil || selected == "" || dec.DecidedAt.IsZero() {
 		return
 	}
+	scalarObservationOf(fields).capacityChoice(dec.Capacity)
 	if dec.DecodeGuard != nil {
 		fields["decode_guard_decision"] = dec.DecodeGuard
 	}
@@ -4859,6 +4972,9 @@ func (s *Server) recordDecisionEvidence(fields map[string]any, dec *routing.Deci
 			"prediction_guard_mode":                       c.PredictionGuardMode,
 			"prediction_guard_reason":                     c.PredictionGuardReason,
 		})
+		if c.Capacity != nil {
+			scores[len(scores)-1]["capacity_observation"] = *c.Capacity
+		}
 		for _, in := range c.DecisionInputs {
 			ageMS := any(nil)
 			var sampleAt any

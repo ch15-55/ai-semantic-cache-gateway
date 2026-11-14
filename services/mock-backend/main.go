@@ -295,6 +295,13 @@ type chatMessage struct {
 	Content any    `json:"content"`
 }
 
+// streamDelta omits empty role/content fields on SSE delta chunks so OpenAI SSE
+// validators (such as gateway cacheStreamEnvelope) do not reject `"role":""`.
+type streamDelta struct {
+	Role    string `json:"role,omitempty"`
+	Content any    `json:"content,omitempty"`
+}
+
 type chatRequest struct {
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
@@ -312,7 +319,7 @@ type usage struct {
 type choice struct {
 	Index        int          `json:"index"`
 	Message      *chatMessage `json:"message,omitempty"`
-	Delta        *chatMessage `json:"delta,omitempty"`
+	Delta        *streamDelta `json:"delta,omitempty"`
 	FinishReason *string      `json:"finish_reason"`
 }
 
@@ -814,7 +821,7 @@ func (e *Engine) streamResponse(w http.ResponseWriter, r *http.Request, req *cha
 	}
 
 	// 首个 chunk：只带 role，与 OpenAI 行为一致。
-	if !send(choice{Index: 0, Delta: &chatMessage{Role: "assistant"}}) {
+	if !send(choice{Index: 0, Delta: &streamDelta{Role: "assistant"}}) {
 		return
 	}
 
@@ -843,7 +850,7 @@ func (e *Engine) streamResponse(w http.ResponseWriter, r *http.Request, req *cha
 		if stage.FirstContentElapsedMS < 0 {
 			stage.FirstContentElapsedMS = elapsedMS(requestStarted)
 		}
-		return send(choice{Index: 0, Delta: &chatMessage{Content: content}})
+		return send(choice{Index: 0, Delta: &streamDelta{Content: content}})
 	})
 	stage.DecodeWallMS = elapsedMS(requestStarted) - stage.DecodeStartElapsedMS
 	if !generated {
@@ -856,7 +863,7 @@ func (e *Engine) streamResponse(w http.ResponseWriter, r *http.Request, req *cha
 	}
 
 	finish := "stop"
-	_ = send(choice{Index: 0, Delta: &chatMessage{}, FinishReason: &finish})
+	_ = send(choice{Index: 0, Delta: &streamDelta{}, FinishReason: &finish})
 
 	// usage 与结束标记。
 	finalResponse := chatResponse{

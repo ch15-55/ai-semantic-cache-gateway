@@ -22,6 +22,32 @@
 
 ## 对外接口
 
+### 被动容量观察闭环（2026-11-14，待窗口验证）
+
+该开关仅在注册中心构造时采纳，热加载不在线切换；改变后需重启。OFF 保持原 R0 业务语义，并非声称结构增大及空操作检查带来零开销。
+
+`RoutingConfig.CapacityObserver RoutingCapacityObserverConfig` 的 YAML 为
+`routing.capacity_observer.enabled`，布尔值缺省 false。它独立启用被动容量证据，
+不启用缓存、阶段统计或任何评分/准入策略。没有新增可调阈值、等待或容量预算。
+记录上界复用 M11 既有 `maxRetries+1`，每代只有固定大小计数器和最后一份采集快照。
+
+
+### L3 生命周期配置冻结（2026-11-13）
+
+`eviction.publication_wait bool` 是默认关闭的独立等待策略；只有 eviction 或 query_memo 启用时可开。M8 保留原读写互斥与最终围栏，在写入发布期间用已有 QueryBudget 有界等待，等待者数不超过生效 max_concurrent_queries，不增加后台 goroutine；达到等待容量或取消时仍回源。不开启保持原立即回源策略。需要用同构建开关配对验证命中、CPU 与尾延迟，不能由“等待成功”推定性能改进。
+
+`cache.l3.answer_guard` 为独立、默认关闭的响应依据实验段，字段 `enabled bool`、`max_answer_bytes int64`。启用要求 enforce L3、正字节上限且不超过已声明的 max_response_bytes、singleflight 使用 complete_replay；不支持验证前已向订阅者发送完整内容的 live_fanout。关闭仍拒绝负字节上限。M8 提供有界的完整响应/输出合同及受支持闭合任务结果检查，不能由本字段推定通用模型事实准确性；不更改 score/margin。示例 4096 字节仅为待测起点，格式不被支持时保守不缓存，前台仍返回原回源响应。
+
+本轮增加 `cache.l3.vector_store.scroll_page_size`，非负整数，0 由 M8 收敛为 256，正值仅支持 Qdrant。它限制后台向量/管理元数据 scroll 的单页点数，不改变前台候选数、hnsw_ef 或真实查询预算。总条目数仍受相应快照容量限制。
+
+新增 `cache.l3.eviction` 与 `cache.l3.query_memo`，默认 `enabled=false`，M0 仅描述和校验，M8 消费，M12 装配。实施和测量状态见本轮实验台账。示例值为搜索起点。
+
+`eviction` 字段为 `enabled`、`owner`、`exclusive_collection`、`capacity`、`high_watermark`、`low_watermark`、`delete_ratio`、`strategy`、`weight_age`、`weight_frequency`、`weight_never`、`new_grace_ms`、`hit_grace_ms`、`age_scale_ms`、`frequency_half_life_ms`、`frequency_scale`、`interval_ms`、`batch_size`、`work_budget_ms`。时间均为毫秒，容量按答案条目管理，`delete_ratio` 分母为周期起始的合格候选数。启用要求 enforce L3、非只读缓存、明确 owner 与独占 collection，`0<low<high<=1`、`0<delete_ratio<=1`，三项非负有限权重之和为 1。显式零权重有效，不补默认权重。strategy 为空/weighted 表示归一化加权，idle_ratio 为上一版空闲/热度对照。容量、批大小、保护期、尺度和预算启用时必须为正，batch_size 不超过 capacity，work_budget_ms 不超过 interval_ms。work_budget_ms 限制单维护周期发起新批次的窗口；已准入的一批沿原 QueryBudget/HTTP 超时结束，周期 owned context 上限为 work_budget_ms+query_budget_ms，quiesce 后不再准入下一批，进程停止总预算仍为原 8 秒。时间换算不得溢出；两项预算相加也必须可表示。
+
+`query_memo` 字段为 `enabled/capacity/max_bytes/hit_ttl_ms/miss_ttl_ms`。启用要求 enforce L3、正容量/字节上限/TTL，以及 eviction 段声明的独占 collection 和 owner，即使 eviction 自身关闭也需填写该所有权声明。未知的跨实例外部写入无法靠本地版本立即失效，本轮仅支持明确独占的数据集，不能宣称具备多副本协调。owner 是管理标签，不是认证凭据或分布式锁。
+
+所有非零负数、非有限浮点、越界时间和未知 strategy 均加载即拒绝，关闭功能仍校验已填写字段的格式；启用关联约束仅启用时检查。不存在隐藏的最优值或自动阈值迁移。
+
 2026-11-12 显式复核放行模式冻结：新增 `cache.l3.reuse_shadow.mode`（`SemanticReuseShadowConfig.Mode string`）。原键名为兼容保留；空串或 `shadow` 经 `EffectiveReuseShadow()` 生效为 `shadow`，只观察、不返回缓存。只有显式 `enforce` 才启用 M8 的实际复核放行路径，并必须同时满足 `cache.enabled=true`、`cache.l3.enabled=true`、`cache.l3.reuse_shadow.enabled=true` 与 `cache.l3.mode=enforce`；其它字符串或非法组合加载失败。所有既有预算、连接参数及其上限不变，旧配置未写 mode 时真实命中/拒绝行为不变。enforce 的安全门、输出绑定、隔离与真实 HIT 语义由 M8 契约规定；M0 不进行模型判定或网络调用。Mock 判定仅用于路径测试，不建立真实语义准确率。
 
 2026-11-12 复核影子路径配置冻结：`cache.l3.reuse_shadow` 对应 `SemanticCacheConfig.ReuseShadow SemanticReuseShadowConfig`，仅 M8 消费，M12 原样装配。`(*SemanticCacheConfig).EffectiveReuseShadow() SemanticReuseShadowConfig` 返回副本并补齐下表零值默认，原配置字段保持不变，nil 接收者也返回默认关闭值。M0 不发网络请求。
@@ -694,6 +720,11 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 越界时应怎么办：如果发现需要一个 M0 没有的配置项，走铁律 4——在本文档「变更记录」登记需求，由 M0 增字段；不要在业务模块里硬编码，也不要新建一个旁路配置文件。
 
 ## 变更记录
+
+2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
+
+
+2026-11-13：新增默认关闭的 answer_guard 配置冻结；限制响应字节、要求 enforce/complete_replay，内容证明范围由 M8 契约声明，不代替通用事实校验。
 
 2026-11-12：新增 `reuse_shadow.mode`，空串与 shadow 只观察，显式 enforce 要求 cache/L3/reuse_shadow 全开启且 L3.mode=enforce；旧配置不改变实际放行，保留原预算与连接校验。
 

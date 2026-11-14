@@ -118,6 +118,38 @@ cache:
     rerank_candidates: 5
     # 仅跳过可选整库向量预测预热，不关闭元数据刷新或原生检索；默认 false。
     disable_vector_snapshot_warm: false
+    # Optional lifecycle experiment. Values below are search seeds, not measured optima.
+    eviction:
+      enabled: false
+      publication_wait: false
+      owner: ""
+      exclusive_collection: false
+      capacity: 50000
+      high_watermark: 0.80
+      low_watermark: 0.60
+      delete_ratio: 0.30
+      strategy: weighted
+      weight_age: 0.50
+      weight_frequency: 0.25
+      weight_never: 0.25
+      new_grace_ms: 60000
+      hit_grace_ms: 30000
+      age_scale_ms: 300000
+      frequency_half_life_ms: 600000
+      frequency_scale: 1
+      interval_ms: 1000
+      batch_size: 128
+      work_budget_ms: 100
+    # Independent response proof experiment; does not certify general model facts.
+    answer_guard:
+      enabled: false
+      max_answer_bytes: 4096
+    query_memo:
+      enabled: false
+      capacity: 1024
+      max_bytes: 16777216
+      hit_ttl_ms: 500
+      miss_ttl_ms: 100
     query_budget_ms: 45
     # 每个 embedding/rerank/vector HTTP 响应上限；0 使用 64MiB，超限拒绝部分结果。
     max_response_bytes: 67108864
@@ -140,7 +172,7 @@ cache:
     score: {question: 0.35, evidence: 0.35, session: 0.15, slots: 0.15, threshold: 0.92, margin: 0.08}
     embedding: {endpoint: '${ROUTECACHE_L3_EMBEDDING_ENDPOINT}', model: '${ROUTECACHE_L3_EMBEDDING_MODEL}', api_key: '${ROUTECACHE_L3_EMBEDDING_API_KEY:-}', timeout_ms: 15}
     # hnsw_ef: 0 保留 Qdrant 原生搜索宽度；正数应经召回/延迟对照选取。
-    vector_store: {driver: "qdrant", address: '${ROUTECACHE_L3_QDRANT_ADDRESS}', collection: '${ROUTECACHE_L3_QDRANT_COLLECTION}', api_key: '${ROUTECACHE_L3_QDRANT_API_KEY:-}', hnsw_ef: 0}
+    vector_store: {driver: "qdrant", address: '${ROUTECACHE_L3_QDRANT_ADDRESS}', collection: '${ROUTECACHE_L3_QDRANT_COLLECTION}', api_key: '${ROUTECACHE_L3_QDRANT_API_KEY:-}', hnsw_ef: 0, scroll_page_size: 256}
     reranker: {endpoint: '${ROUTECACHE_L3_RERANKER_ENDPOINT}', model: '${ROUTECACHE_L3_RERANKER_MODEL}', api_key: '${ROUTECACHE_L3_RERANKER_API_KEY:-}', timeout_ms: 25}
     # 第一阶段（纯本地候选规划）。enabled 为指针语义：缺失 = 采用 M8 默认（开启），
     # 显式 false = 关闭第一阶段，退化成单阶段消融基线。其余键 0 = 由 M8 默认值接管。

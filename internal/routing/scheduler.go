@@ -557,6 +557,7 @@ func (r Rejected) StageOrDefault() RejectStage {
 // ScoreBreakdown 是一次打分的完整明细，用于决策日志与消融实验。
 type ScoreBreakdown struct {
 	InstanceID string
+	Capacity   *registry.CapacityObservation `json:"capacity_observation,omitempty"`
 	// BackendIdentityGeneration is assigned by M4 and changes when a backend
 	// endpoint, backend model/revision, or registration incarnation changes.
 	// M7 uses it to keep completed-request residuals isolated across reloads.
@@ -958,7 +959,8 @@ type DecisionInputEvidence struct {
 
 // Decision 是一次调度决策的完整记录。
 type Decision struct {
-	DecodeGuard *DecodeGuardDecision `json:"decode_guard,omitempty"`
+	Capacity    *registry.CapacityAdmission `json:"-"`
+	DecodeGuard *DecodeGuardDecision        `json:"decode_guard,omitempty"`
 	Model       string
 	Chosen      string
 	Cost        float64
@@ -1927,6 +1929,7 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 		if cfg.Admission.Enabled && cfg.Admission.Fallback != AdmissionFallbackOff && len(gateOnly) > 0 {
 			if view, work, ok := s.admissionFallback(gateOnly, stats, cfg); ok {
 				req := reserveRequest{
+					Capacity:       view.PrepareCapacityAdmission(),
 					InstanceID:     view.ID,
 					MaxConc:        s.maxConcPerInstance(),
 					RequiredTokens: int64(workTokens),
@@ -1967,6 +1970,7 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 						s.fairShareCommit(view.ID, class)
 					}
 					decision.DecidedAt = time.Now()
+					decision.Capacity = req.Capacity
 					return s.finishPick(view, decision, req.RequiredTokens, class)
 				}
 				decision.Rejected = append(decision.Rejected, Rejected{
@@ -2435,6 +2439,14 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 			PrefixKey:      ovrCtx.PrefixKey,
 			AdmissionOn:    cfg.Admission.Enabled,
 		}
+		if s.reg != nil && s.reg.CapacityObserverEnabled() {
+			for _, v := range candidates {
+				if v.ID == c.InstanceID {
+					req.Capacity = v.PrepareCapacityAdmission()
+					break
+				}
+			}
+		}
 		// 按实例取预算：Overrides 是按实例声明的，用首选的预算去判别的实例
 		if i == -1 && c.InstanceID == firstTokenProbeID {
 			req.MaxConc = 1
@@ -2452,6 +2464,7 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 		}
 		out := s.tryReserve(req)
 		if out.OK {
+			decision.Capacity = req.Capacity
 			decision.Chosen = c.InstanceID
 			decision.Cost = c.Cost
 			decision.Strategy = strategy
@@ -2562,6 +2575,7 @@ func tokenBudgetFor(cfg Config, class OutputClass) int64 {
 // 而它不会报错、只会静默地按错的预算放行。
 type reserveRequest struct {
 	InstanceID string
+	Capacity   *registry.CapacityAdmission
 	// MaxConc 是单实例请求并发上限（0 = 不限制）。
 	MaxConc int64
 	// RequiredTokens 是本次要预留的 Token 工作量。
@@ -2856,6 +2870,7 @@ func (s *Scheduler) tryReserveLocked(req reserveRequest, requiredTokens int64) *
 	}
 
 	r.count++
+	req.Capacity.Admit()
 	r.tokens += requiredTokens
 	r.updatedAt = time.Now()
 
@@ -3956,6 +3971,7 @@ func (s *Scheduler) scoreWith(v registry.InstanceView, requiredTokens int, stats
 
 	b := ScoreBreakdown{
 		InstanceID:                v.ID,
+		Capacity:                  v.Capacity,
 		BackendIdentityGeneration: v.IdentityGeneration,
 		RawInflight:               v.Signals.Concurrency,
 		EffectiveInflight:         inflight,

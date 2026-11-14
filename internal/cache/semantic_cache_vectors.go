@@ -6,11 +6,30 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"sort"
 	"sync"
 	"time"
 )
+
+// DefaultSemanticVectorScrollPageSize bounds each background vector response.
+const DefaultSemanticVectorScrollPageSize = 256
+
+type semanticVectorWarmStopKey struct{}
+
+func semanticVectorWarmStopped(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	stop, _ := ctx.Value(semanticVectorWarmStopKey{}).(<-chan struct{})
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
 
 // semanticVectorLoader is optional second-stage metadata, separate from the
 // vector-free Stage1 index. It must never return an answer or session history.
@@ -148,21 +167,50 @@ func (c *semanticCacheVectors) add(entry semanticEntry, opts SemanticOptions, ge
 }
 
 func (c *semanticCacheVectors) load(ctx context.Context, entries []semanticEntry, opts SemanticOptions, generation uint64) bool {
-	if ctx.Err() != nil {
+	if semanticVectorWarmStopped(ctx) {
 		return false
 	}
 	next := &semanticCacheVectors{}
 	for _, entry := range entries {
+		if semanticVectorWarmStopped(ctx) {
+			return false
+		}
 		next.add(entry, opts, 0)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if ctx.Err() == nil && generation == c.generation {
+	if !semanticVectorWarmStopped(ctx) && generation == c.generation {
 		c.entries, c.order = next.entries, next.order
 		c.warmReady = true
 		return true
 	}
 	return false
+}
+
+// covers checks the just-loaded metadata before repeating an expensive full
+// vector transfer. Local profiles already keep their resident vectors current.
+func (c *semanticCacheVectors) covers(ctx context.Context, entries []semanticEntry, stop <-chan struct{}) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.warmReady || len(entries) != len(c.entries) {
+		return false
+	}
+	for _, entry := range entries {
+		if semanticIndexBuildStopped(ctx, stop) {
+			return false
+		}
+		element := c.entries[entry.ID]
+		if element == nil {
+			return false
+		}
+		stored := element.Value.(semanticEntry)
+		if !sameSemanticFence(entry, stored) || entry.Question != stored.Question || entry.Evidence != stored.Evidence ||
+			entry.StoredAt.Unix() != stored.StoredAt.Unix() || entry.ExpiresAt.Unix() != stored.ExpiresAt.Unix() ||
+			entry.taskContextFree != stored.taskContextFree || !maps.Equal(entry.Slots, stored.Slots) {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *semanticCacheVectors) clear() {
@@ -173,6 +221,18 @@ func (c *semanticCacheVectors) clear() {
 	c.warmReady = false
 	c.warmAttempts, c.warmSuccess, c.warmErrors = 0, 0, 0
 	c.warmResult = ""
+}
+
+func (c *semanticCacheVectors) forget(ids []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, id := range ids {
+		if element := c.entries[id]; element != nil {
+			delete(c.entries, id)
+			c.order.Remove(element)
+		}
+	}
+	c.generation++
 }
 
 func (c *semanticCacheVectors) predict(ctx context.Context, query semanticEntry, vector []float64, ids []string, opts SemanticOptions) []semanticEntry {
@@ -253,14 +313,21 @@ func (s *semanticCache) warmCacheVectors(parent context.Context) {
 		return
 	}
 	generation, attempt := s.cacheVectors.beginWarm()
-	ctx, cancel := context.WithTimeout(parent, s.opts.QueryBudget)
+	ctx, cancel := context.WithTimeout(parent, max(s.opts.QueryBudget, s.opts.Stage1.IndexRefresh))
 	defer cancel()
+	ctx = context.WithValue(ctx, semanticVectorWarmStopKey{}, s.semanticQuiesceSignal())
 	entries, err := loader.LoadVectors(ctx, semanticVectorCapacity(s.opts))
+	if err == nil && semanticVectorWarmStopped(ctx) {
+		err = context.Canceled
+	}
 	published := false
 	if err == nil {
 		published = s.cacheVectors.load(ctx, entries, s.opts, generation)
 		if !published {
 			err = ctx.Err()
+			if err == nil && semanticVectorWarmStopped(ctx) {
+				err = context.Canceled
+			}
 		}
 	}
 	// Optional warm failures never alter lookup failures, timeouts or breakers.
@@ -289,31 +356,68 @@ func (s *qdrantSemanticStore) LoadVectors(ctx context.Context, limit int) ([]sem
 	if limit <= 0 {
 		return nil, errors.New("semantic vector snapshot requires a bounded limit")
 	}
-	body := map[string]any{"filter": map[string]any{"must": []map[string]any{{"key": "entry_kind", "match": map[string]string{"value": "routecache_semantic"}}}}, "limit": limit, "with_vector": true, "with_payload": map[string]any{"include": []string{"tenant_scope", "model_scope", "revision_scope", "knowledge_scope", "constraint_scope", "extra_scope", "prompt_scope", "question", "evidence", "slots", "stored_at", "expires_at", "profile_identity_version", "closed_context_free"}}}
-	var out struct {
-		Result struct {
-			Points []struct {
-				ID      string         `json:"id"`
-				Payload map[string]any `json:"payload"`
-				Vector  []float64      `json:"vector"`
-			} `json:"points"`
-			NextPageOffset json.RawMessage `json:"next_page_offset"`
-		} `json:"result"`
+	pageSize := s.opts.ScrollPageSize
+	if pageSize == 0 {
+		pageSize = DefaultSemanticVectorScrollPageSize
 	}
-	if err := s.do(ctx, http.MethodPost, "/points/scroll", body, &out); err != nil {
-		return nil, err
+	if pageSize < 0 {
+		return nil, errors.New("invalid vector scroll page size")
 	}
-	if offset := bytes.TrimSpace(out.Result.NextPageOffset); len(offset) > 0 && !bytes.Equal(offset, []byte("null")) {
-		return nil, errSemanticVectorSnapshotIncomplete
-	}
-	entries := make([]semanticEntry, 0, len(out.Result.Points))
-	for _, point := range out.Result.Points {
-		entry, ok := qdrantEntry(point.Payload)
-		if !ok || point.ID == "" || !validSemanticEmbeddingVector(point.Vector) {
-			return nil, errSemanticVectorSnapshotInvalid
+	entries := make([]semanticEntry, 0, min(pageSize, limit))
+	seenIDs := make(map[string]bool)
+	seenOffsets := make(map[string]bool)
+	var offset json.RawMessage
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
 		}
-		entry.ID, entry.Vector = point.ID, point.Vector
-		entries = append(entries, semanticVectorMetadata(entry))
+		if semanticVectorWarmStopped(ctx) {
+			return nil, context.Canceled
+		}
+		body := map[string]any{"filter": map[string]any{"must": []map[string]any{{"key": "entry_kind", "match": map[string]string{"value": "routecache_semantic"}}}},
+			"limit": min(pageSize, limit), "with_vector": true, "with_payload": map[string]any{"include": []string{"tenant_scope", "model_scope", "revision_scope", "knowledge_scope", "constraint_scope", "extra_scope", "prompt_scope", "question", "evidence", "slots", "stored_at", "expires_at", "profile_identity_version", "closed_context_free"}}}
+		if len(offset) > 0 {
+			body["offset"] = offset
+		}
+		var out struct {
+			Result struct {
+				Points []struct {
+					ID      string         `json:"id"`
+					Payload map[string]any `json:"payload"`
+					Vector  []float64      `json:"vector"`
+				} `json:"points"`
+				Next json.RawMessage `json:"next_page_offset"`
+			} `json:"result"`
+		}
+		if err := s.do(ctx, http.MethodPost, "/points/scroll", body, &out); err != nil {
+			return nil, err
+		}
+		for _, point := range out.Result.Points {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if semanticVectorWarmStopped(ctx) {
+				return nil, context.Canceled
+			}
+			entry, ok := qdrantEntry(point.Payload)
+			if !ok || point.ID == "" || seenIDs[point.ID] || !validSemanticEmbeddingVector(point.Vector) {
+				return nil, errSemanticVectorSnapshotInvalid
+			}
+			if len(entries) >= limit {
+				return nil, errSemanticVectorSnapshotIncomplete
+			}
+			seenIDs[point.ID] = true
+			entry.ID, entry.Vector = point.ID, point.Vector
+			entries = append(entries, semanticVectorMetadata(entry))
+		}
+		next := bytes.TrimSpace(out.Result.Next)
+		if len(next) == 0 || bytes.Equal(next, []byte("null")) {
+			return entries, nil
+		}
+		if len(entries) >= limit || seenOffsets[string(next)] {
+			return nil, errSemanticVectorSnapshotIncomplete
+		}
+		seenOffsets[string(next)] = true
+		offset = append(offset[:0], next...)
 	}
-	return entries, nil
 }

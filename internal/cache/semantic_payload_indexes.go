@@ -16,6 +16,11 @@ var semanticPayloadIndexFields = [...]string{
 // local snapshot first also preserves stage1 availability if indexing fails.
 func (s *semanticCache) refreshIndexes(parent context.Context) {
 	s.warmIndex(parent)
+	select {
+	case <-s.semanticQuiesceSignal():
+		return
+	default:
+	}
 	store, ok := s.store.(*qdrantSemanticStore)
 	if !ok || parent.Err() != nil {
 		return

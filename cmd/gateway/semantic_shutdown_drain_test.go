@@ -75,18 +75,21 @@ func TestSemanticShutdownWorkerKeepsValuesUntilOwnedCancellation(t *testing.T) {
 	}
 }
 
-func TestSemanticShutdownDrainWaitsForCurrentWorkAndKeepsPending(t *testing.T) {
+func TestSemanticShutdownDrainWaitsForCurrentWorkAndDrainsPending(t *testing.T) {
 	started := make(chan context.Context, 1)
 	finish := make(chan struct{})
 	requested := make(chan struct{})
 	var requestedOnce sync.Once
 	var active atomic.Int64
+	var pending atomic.Int64
+	pending.Store(3)
 	var httpDrained, wrongOrder atomic.Bool
 	worker := startSemanticShutdownWorker(context.Background(), func(ctx context.Context) {
 		active.Store(1)
 		started <- ctx
 		select {
 		case <-finish:
+			pending.Store(0)
 		case <-ctx.Done():
 		}
 		active.Store(0)
@@ -94,7 +97,7 @@ func TestSemanticShutdownDrainWaitsForCurrentWorkAndKeepsPending(t *testing.T) {
 		if !httpDrained.Load() {
 			wrongOrder.Store(true)
 		}
-		snapshot := cache.SemanticQuiesceSnapshot{QueuedTasks: 3, ActiveWork: int(active.Load())}
+		snapshot := cache.SemanticQuiesceSnapshot{QueuedTasks: int(pending.Load()), ActiveWork: int(active.Load())}
 		requestedOnce.Do(func() { close(requested) })
 		return snapshot
 	})
@@ -123,7 +126,7 @@ func TestSemanticShutdownDrainWaitsForCurrentWorkAndKeepsPending(t *testing.T) {
 	select {
 	case <-requested:
 	case <-time.After(time.Second):
-		t.Fatal("quiesce request missing")
+		t.Fatal("drain request missing")
 	}
 	select {
 	case <-result:
@@ -131,7 +134,7 @@ func TestSemanticShutdownDrainWaitsForCurrentWorkAndKeepsPending(t *testing.T) {
 	default:
 	}
 	if workCtx.Err() != nil {
-		t.Fatal("normal quiesce canceled current work")
+		t.Fatal("normal drain canceled current work")
 	}
 	close(finish)
 	select {
@@ -139,11 +142,38 @@ func TestSemanticShutdownDrainWaitsForCurrentWorkAndKeepsPending(t *testing.T) {
 		if got.err != nil || wrongOrder.Load() || !got.receipt.HTTPDrained || !got.receipt.WorkerJoined || got.receipt.ForcedCancel {
 			t.Fatalf("invalid drain result: %+v, %v", got.receipt, got.err)
 		}
-		if got.receipt.QueuedAtRequest != 3 || got.receipt.ActiveAtRequest != 1 || got.receipt.PendingAfterJoin != 3 || got.receipt.ActiveAfterJoin != 0 {
-			t.Fatalf("pending must be retained, not reported persisted: %+v", got.receipt)
+		if got.receipt.QueuedAtRequest != 3 || got.receipt.ActiveAtRequest != 1 || got.receipt.PendingAfterJoin != 0 || got.receipt.ActiveAfterJoin != 0 {
+			t.Fatalf("drain must complete backlog before returning success: %+v", got.receipt)
 		}
 	case <-time.After(time.Second):
 		t.Fatal("drain did not return after actual work completion")
+	}
+}
+
+func TestSemanticShutdownDrainRejectsPendingAfterJoin(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	var canceled int
+	worker := &semanticShutdownWorker{cancel: func() { canceled++ }, done: done, quiesce: func() cache.SemanticQuiesceSnapshot {
+		return cache.SemanticQuiesceSnapshot{QueuedTasks: 3, ActiveWork: 0}
+	}}
+	r, err := drainSemanticShutdown(time.Second, nil, func(context.Context) error { return nil }, worker)
+	if err == nil || canceled != 1 || !r.ForcedCancel || r.PendingAfterJoin != 3 || r.ActiveAfterJoin != 0 {
+		t.Fatalf("undrained pending backlog after join must fail: %+v, %v", r, err)
+	}
+}
+
+func TestSemanticShutdownDrainRejectsDependencyFailureAfterJoin(t *testing.T) {
+	done := make(chan struct{})
+	close(done)
+	var calls int
+	worker := &semanticShutdownWorker{cancel: func() {}, done: done, quiesce: func() cache.SemanticQuiesceSnapshot {
+		calls++
+		return cache.SemanticQuiesceSnapshot{ProfileFailures: int64(calls - 1)}
+	}}
+	r, err := drainSemanticShutdown(time.Second, nil, func(context.Context) error { return nil }, worker)
+	if err == nil || !r.WorkerJoined || !r.ForcedCancel || r.ProfileFailuresDuringDrain != 1 {
+		t.Fatalf("failed writeback was reported as successful drain: %+v, %v", r, err)
 	}
 }
 

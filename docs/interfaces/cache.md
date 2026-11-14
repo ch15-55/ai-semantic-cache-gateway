@@ -1,5 +1,9 @@
 # 接口文档 · M8 多级缓存
 
+后台 metadata Load 的 Reset 代号从 RPC 发起前一直绑定到 CPU 构建和完整发布；旧代完成不改变 Reset 后 readiness、freshness 或新代条目。
+
+2026-11-13 后台画像与索引生命周期修正：非空画像 backlog 共用首次等待的既有 `max(QueryBudget, IndexRefresh)` 窗口，不对每个已积压任务重新等待；仍为单 worker、同一依赖并发上限，并保留一个额外前台名额。队列满仍非阻塞丢弃，只有真实 Put 成功才增加 stores。metadata Load 保留原独立 I/O 预算；本地全量索引构建使用原 owned RunSemantic 父 ctx 逐条检查取消，不借用 Load 的 15s 子截止，也不剥离 shutdown 所有权；quiesce 后完成已准入 RPC，但中止未发布的本地快照构建，不启动可选向量预热或后续 schema 维护。取消/Reset 后保留原完整快照，不发布半成品。已发布的派生槽位/关键词仅在 ID、原问题/证据/完整会话摘要、上下文证明、七围栏与原 slots 全部相同时复用；任一推导依赖变化重新验证，发布数据不变更。分数、画像 ID、TTL、真实查询和最终命中围栏不变。
+
 2026-11-11 安全与并发审查：`ExtractParams` 对已知生成参数的错误 JSON 类型、非整数整数参数及溢出返回错误，不能忽略该字段后与省略参数共用缓存键；可选数值 `null` 规范为省略，避免误当显式 0。调用方必须阻止该错误请求继续查缓存。`NormalizeMessages` 字节契约不变。内存 L1/L2 的 `Get` 在层锁内复制条目元数据作为快照，`Value` 字节仍只读共享；调用方不得修改缓存正文。L2 的 FIFO 元数据与存活条目一一对应，删除、过期和清空同步回收索引，重新插入进入新的 FIFO 位置；更新和读取既有条目仍不改变其插入顺序。
 
 升级已有持久化缓存时，应滚动 `cache_revision` 或清理对应命名空间，避免旧版将数值 `null` 误记为显式 0 的条目在 TTL 内继续被显式 0 请求复用。本次代码修复不会主动清除外部 Redis 数据。
@@ -44,6 +48,60 @@ embedding、reranker、Qdrant 共享 HTTP 客户端均禁止自动重定向，3x
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### 请求级不透明候选诊断 v13（默认关闭，2026-11-14）
+
+复用 `SemanticInput.Diagnostic` / `SemanticTrace`，不新增配置或网络请求。M11 既有 loopback 与测试命名空间门、默认环境开关关闭保持不变；未提供 Diagnostic 时不创建导出对象。`l3_diagnostic.stages` 新事件含 `diagnostic_version=2`，普通与 reuse_enforce 分支独立记录。
+
+导出保存七项实际 query scope 不透明值、候选 ID 摘要、server response ordinal、payload 解码/expiry/七围栏逐项检查、local candidate/reuse admission observer、rerank/score/margin、answer guard Allowed、verifier及最终 fence 的实际可见位置。字符串默认摘要，只有代码枚举、既有64位摘要及数字/布尔测量保留；正文、答案、tenant/model/revision/context/constraints明文不导出。完整生成参数、Extra.max_ctx、system/developer prompt 和 Session/Evidence/NoContext 不是同一概念。
+
+固定 wire 上限128事件/128候选；截断显式记录。eligible_returned_pointset_sha256 仅覆盖本次返回并通过客户端过滤的已捕获候选；whole_scope_universe_complete 恒为false，截断时 pointset_complete 为false。不得冒充整库 eligible 集合或未返回候选的排名。旧 FenceRejected 仍可能包含 payload decode failure；原计数/策略不变。
+
+诊断原始 ID 字段按字段语义强制摘要，即使原值已是64位十六进制。top1_id/top2_id/profile_id 为兼容诊断字段，非空值一律是原ID的摘要；空值、null及缺失分别保持。id/actual_point_id 仍为null并配 *_sha256；stage1_has_id 的逐项原ID同样摘要。已声明 *_sha256/scope 摘要不重复处理。reuse_gate.path 来自本次实际 evaluateReuse 模式，normal 主链的 shadow 辅助事件标为 reuse_shadow，不得标为 reuse_enforce；主 lookup_branch/最终返回不变。
+
+M11 接口增量仅为默认关闭诊断内容版本，不新增HTTP路由/响应头或调用能力；完整字段评审见交付目录 INTERFACE-DELTA.json。本源未修改M11实现。关闭诊断的性能等价、实际反控、编译、race与新公开门均须另测，旧891 Gate不能替代。
+
+
+### H 到 L 的跨周期清理状态（2026-11-13）
+
+显式启用 eviction 后，未清理状态仅在未过期受管组数达到 H 时进入清理状态；之后每个有界维护周期继续向 L 清理，即使当前占用已低于 H。每周期 D 仍以该周期首次冻结的可淘汰组数计算，候选在批前继续复核 revision、命中保护、pin、TTL/owner；没有可淘汰项时保留清理状态等待下一周期，不绕过新项/命中保护。已到 `ceil(L*capacity)` 时停止并退出状态；之后小幅增长到 H 以下不重新清理。维护发起窗口、RPC/停止预算、单 worker 不变。
+
+`SemanticLifecycleStats.cleaning` 表示最近一次维护规划的清理状态，`low_watermark_stops` 计数活动状态因到达 L 而结束；两者在 Reset 清零。删除批有实时 L 下界，状态观测最晚在下一次规划更新。进程重启仍执行完整恢复和保护期，按恢复占用重新判断 H；本状态不是跨实例租约或分布式维护证明。仿真使用同一跨周期状态，旧版没有该状态的搜索结果仅作历史诊断，不沿用其最优排名。
+
+答案守卫还识别句尾明确“只/仅输出、返回、给出整数”的格式要求，拒绝混入说明、回显、非整数；讨论或引用该要求不等于发出该要求。通过整数格式本身仅计 schema_only，不证明任意整数计算结果正确。对于已完整证明的矩形任务，若原题明确指定了输出物理单位，整数答复按该单位进行既有有理数与维度核对；不要求答复重复单位，不推断原题未指定的输出单位。关闭守卫时普通检索语法与学习路径保持原样。
+
+2026-11-13 整数准入补正：仅在响应守卫私有证明中剥离已独立验证的句尾整数格式指令，完整保留其前的物理事实、单位、目标和所有其他约束；明确单位的合法整数需数值证明后才记 math_verified。错误数值、冲突格式/单位、缺失单位依据及有上下文依赖仍拒绝。共享检索语法、候选、评分、margin、上下文和缓存身份不改。独立开发反例与原错误链均须回归；此修正不声明通用事实准确率或留出泛化通过。
+
+2026-11-13 整数语义复用衔接：仅在构造时已启用 AnswerGuard 的实例中，完整、无历史/证据依赖的矩形面积/周长/对角线平方任务，若明确指定物理输出单位与句尾整数合同，可由私有只读语法独立派生完整任务投影。关系保留两边数值—单位配对、任务、输出单位与整数形态，不按计算结果相同合并不同任务。任何未消费条件、额外事实键、先前格式约束、缺少单位或非整数物理结果仍不获投影；具体配置事实和其他槽位不被隐藏。查询、写入、索引新增/重建及远程候选均以同一实例能力从原字段重新派生，载荷不持久化或授权该能力。关闭守卫时采用原有规则，包括对未知合同的拒绝。全局语法表、原问题/向量、七围栏、TTL/version/Reset/cancel、实际检索重排、threshold=.7/margin=.06和停止预算不变；第一阶段仍只产候选，不直接回放。完整缓存响应仍须独立数值/输出合同复核。本扩展不声称任意语义泛化或模型事实准确性。
+
+
+2026-11-13 变更记录：默认关闭的响应依据校验覆盖准入、完整回放和原始错误链回归；矩形 AST 增加有明确单位的“以…为单位”约束句，仍需完整消费原题、同一目标与单位一致性，不能借渲染模板补事实。通用回答不获得事实正确性证明。
+
+补正：新增单位句仅在响应守卫的私有只读语法副本中生效，共享检索语法保持原版本。`Eviction.PublicationWait` 默认 false；开启后局部 gate 冲突最多容纳 MaxConcurrentQueries 个已有请求等待者，使用广播通知与请求/QueryBudget 截止，不自旋或启动后台 goroutine；容量满或取消才保守回源。写入、删除与 Reset 仍持有同一互斥 gate。统计增加 read_waits/read_wait_rejected/read_wait_canceled/read_wait_ns/read_waiters；maintenance_busy 表示冲突，开启等待后不能把它全部算成被拒绝请求。管理元数据未 ready 时不能把尚未加载的 owner 点误认为不受管理而发布无保护 HIT。
+
+### L3 生命周期与查询 memo（2026-11-13，本轮实施）
+
+可选整库向量预热改为有界 scroll 分页，每页沿既有 Qdrant HTTP 超时和响应字节上限，整次预热使用 `max(QueryBudget, Stage1.IndexRefresh)` 的 owned 后台窗口；前台 QueryBudget 与装配层 8 秒停止预算不变。每页、每条及发布前检查取消/quiesce/Reset，分页重复、重复 ID、超容量或不完整返回不发布快照。元数据刷新后仅在已发布向量快照不能覆盖当前 ID、七围栏、问题/证据/槽位、上下文证明及秒级存储/过期时间时重读向量，避免相同数据整库重复传输。此覆盖检查只管理投机预热，真实向量检索和最终安全门仍按原路径运行。显式 warm 调用保留刷新和错误分类语义，失败保留原快照，错误计数继续记录。
+
+`SemanticOptions.Eviction SemanticEvictionOptions` 与 `QueryMemo SemanticQueryMemoOptions` 对应 M0 同名配置段，默认关闭。时间字段在 M8 使用 `time.Duration`。M12 仅做单位转换。独占 collection 和 owner 为显式部署前提；owner 为管理标签，不是认证或分布式锁。本轮不支持其他副本或外部程序并发修改所管理的 collection，不能据此宣称多副本热度已聚合。旧数据未带 lifecycle_owner/lifecycle_group 时保持可读，不自动迁移或纳入物理删除。
+
+`SemanticOptions.AnswerGuard SemanticAnswerGuardOptions{Enabled,MaxAnswerBytes}` 为独立默认关闭实验，不改变检索/重排阈值、候选集合或 margin。启用时 `ValidateCacheAnswer(in SemanticInput,value []byte,contentType string) AnswerCacheDecision{Allowed,MathVerified,Reason}` 校验完整、受字节上限约束的单 assistant 响应和原问题的显式输出合同；受完整原题 AST 支持且无历史/证据依赖的矩形面积/周长/对角线平方还以有理数、维度及所需单位核对数值。原题解析不完整、合同不支持或此范围内上下文未证实则保守拒绝，不从部分句子借用事实。其它主题仅为完整响应/输出合同校验，MathVerified=false，不声称通用模型事实准确性。Reason 仅为固定类别，不包含正文。
+
+2026-11-13 答案闭环变更：`(Orchestrator) AnswerGuardEnabled() bool` 只读返回构造时固定的守卫开关，nil/未启用为 false。M11 据此在 SSE 有损重建之前校验原始事件完成依据，防止错误帧、非法/歧义数据、工具/多 choice 或缺失 stop 被转换成可通过守卫的单文本完整响应。此接口不改变开关、阈值或任何事实证明范围。
+
+M11 在任意 Store/JoinHandle.Complete 之前调用 ValidateCacheAnswer；不合格结果仍原样返回当前回源请求，但不写 L1/L2/L3、不向 complete-replay 等待者作为缓存结果发布，等待者自行回源。Store 是原始字节持久化接口，调用者负责准入；M8 的 L1/L2 读取、精确回填和 L3 最终候选另做读端复核，防止旧不合格条目直接回放。StoreSemantic 的非 M11 调用也在入队前校验。合法来源仍走完整读写与真实评分；不删除或过滤坏竞争项以抬高 margin。`SemanticStats.answer_guard` 提供 checked/math_verified/schema_only/admission_rejected/replay_rejected 固定计数，计数按校验调用而非业务请求，默认关闭时省略。此模式要求 complete_replay，不支持未经完整校验便交付订阅者的 live_fanout。
+
+淘汰按答案 group 管理其全部 point IDs，分数、保护期、水位和周期配额见 M0 冻结。后台沿原唯一 RunSemantic worker 执行元数据维护和批量写回，前台成功交付仅更新本地有界热度。加载失败不发布半快照，维护未就绪时拒绝新画像准入并计数。加载后的恢复保护期覆盖可能未持久化的最近命中。`SemanticStats.Lifecycle` 为可选 JSON 对象 `lifecycle`，提供 ready/groups/points/active_deliveries/cycles/last_eligible/last_quota/deleted_groups/expired_groups/confirmed_hits/write_rejected/maintenance_busy/flushes/errors/memo_hits/memo_misses/memo_invalidations；另含 ready_at_ms/recovery_protected_until_ms/first_eligible_at_ms/first_delete_at_ms 与 eligible_cycles，可按 Unix 毫秒对齐有效负载窗口，0 表示未发生，不能据末次 deleted 总量推定负载内已清理。均为有界标量，不含 ID、owner 或正文。
+
+`SemanticStats.RPC`/JSON `rpc` 累计该实例 lookup 与唯一后台 worker 作用域内实际 HTTP client 调用次数，分为 embedding/rerank/vector_search/vector_scroll/vector_put/heat_write/vector_delete/vector_other。包括失败和已取消的调用尝试，不等于远端收到的请求数、数据包数或成功调用数；memo/本地判断不增加调用数，后台画像、预热及维护单独归属 background。探针和独立管理调用不在该作用域。计数只使用固定类别，不保存 URL/标识/正文；实例存续期累计，缓存 Reset 不清零，比较窗口使用前后差值。
+
+维护在同一个 WorkBudget 发起窗口内先尝试过期/容量删除，再用剩余窗口批量持久化热度；热度失败不得阻止后续周期尝试删除。WorkBudget 到期或 quiesce 后不再发起下一批；已准入的最后一批沿原 Qdrant HTTP/QueryBudget 完成，不因发起窗口结束而人为制造可能已提交的超时，整次 owned context 上限为 WorkBudget+QueryBudget，8 秒停止预算不变。真实 RPC 超时/错误仍记录失败。只有改变候选库集合的操作占用查询发布 gate，单纯热度写回不占用该 gate，写回快照按 revision 和 Reset 代复核，不能清除其间发生的新命中或替代组。`vector_search` 同时覆盖 Qdrant `/points/query` 和 `/points/search` 的实际 client 调用。
+
+`SemanticInput.DeliveryContext context.Context` 表示整次 HTTP 请求生命周期，与查询预算 context 独立，不参与请求指纹、评分或序列化。受管理条目被选中后，结果 Entry 带私有的单次交付回执，交付期间不能被本地维护选中。M11 在完整缓存响应写入后调用 `Entry.CompleteSemanticDelivery(true)`，写失败、未选用或异常路径调用 false，HTTP context 结束会释放遗留回执。调用幂等，精确条目为空操作。缺少可结束的 DeliveryContext 时，受管理 HIT 保守回源，原因 delivery_context_unavailable。成功交付是服务端完整 Write 成功的观测，不声称证明远端客户端已处理。
+
+新增查询 memo 观测：`memo_positive_hits`/`memo_negative_hits` 拆分成功 probe 返回的正/负决策，其和为 `memo_hits`；probe 分母为 `memo_hits+memo_misses`，不包含精确层提前返回、诊断绕过、probe 前已取消或 mutation gate 提前返回；probe 后才取消的请求仍可能计入，最终交付另受取消/版本门约束。`memo_entries` 与 `memo_value_bytes` 是当前驻留条目数和答案正文总字节，分别受 capacity/max_bytes 限制；后者不是进程堆总量或容器/字符串/瞬时 clone 开销。计数与原 memo/RPC 一样跨 Reset 累计，驻留量 Reset 归零。CPU profile 增加固定标签 `routecache_semantic_lane=lookup/background`，覆盖 M8 查询/唯一后台 worker 及其继承 context 的子任务；标签只归属本进程 CPU 样本，外部 embedding/rerank/Qdrant 的 CPU 仍须分别采样，不能按 RPC 次数推定。
+
+查询 memo 使用完整输入 SHA-256 和实例库发布代，按条目数及答案正文总字节双重限额，TTL 不超过答案本身 TTL。发布/删除/Reset 使旧代失效；不能缓存取消、依赖故障、预算/并发跳过或 Unknown 复核结果。完整 trace 和标量 observer 请求绕过 memo，以保留实际依赖观测。库 mutation 与读决策发布串行协调，mutation 期间新查询保守回源并在 lifecycle 中计数；已开始的查询不会跨 mutation 发布旧决策。缓存复用仍经过精确层和当前模型版本终态复核。所有新特性关闭时保持既有 lookup 路径。
 
 2026-11-12 完整任务组合覆盖扩展：数学记录式单位声明/换算、矩形邻边与边界基数、库存目标差额、配色比例，以及时间轴事件/日期/持续关系和完整允许集合的名词化表达，均通过带角色的 typed clause 消费。原 Question、数值、单位、所求、输出合同及 canonical facts/signature 不改；已完整证明的同义任务沿原确定性检索/重排/阈值/margin路径，不依赖 Mock 的三态意见。未解释的剩余条件、第二对象、冲突角色或不完整政策仍不能成为完整证明。
 
@@ -395,11 +453,16 @@ type Decision struct {
 
 ### 编排器主流程
 
+完整答案回放必须服从读取时的答案守卫和当前模型版本：主 Lookup、L3 前置 exactGate、Join 两次存储复检、完成态本地等待者、远端普通 Get/rawGetter 均同样校验，拒绝结果不计 HIT/MERGED。不要求旧条目具有新元数据；合法旧答案仍可复用，拒绝旧 L1 后继续检查 L2，最终允许回源。Join/JoinLive 的可选 input 必须唯一且由 BuildKey 重建出完全相同的 Key；守卫开启时省略或不匹配返回 JoinNotApplicable。关闭守卫时保留无 input 的调用兼容，版本围栏仍生效。等待完成后与存储读取后重新检查版本；远端拒绝或版本切换直接放弃等待，不作为等待超时计数。GetOrCompute 消费 JoinStoredHit，避免合法回填落入 leader 完成路径。
+
+live subscription 仅连接仍在生产中的非终态 flight，不对尚未完成的答案执行完整答案证明。已订阅者沿原 producer 生命周期继续；终态或资源不足的 subscribe 降级为完整结果等待时必须执行同一回放校验。此规则不改变默认开关、持久化格式、键格式、准入证明或 Redis 数据。
+
 | 接口 | 语义 |
 | --- | --- |
 | `(Orchestrator) Lookup(in KeyInput, check CheckInput) (LookupResult, error)` | 查缓存 |
 | `(Orchestrator) Store(key Key, value []byte, contentType string, bypassOnly bool) error` | 写缓存 |
-| `(Orchestrator) Join(ctx, key Key, cacheable bool) (JoinResult, error)` | 加入/发起合并 |
+| `(Orchestrator) Join(ctx, key Key, cacheable bool, input ...KeyInput) (JoinResult, error)` | 加入/发起合并；守卫启用时必须传同次 Lookup 的唯一 Input |
+| `(Orchestrator) JoinLive(ctx, key Key, cacheable bool, opts FanoutOptions, input ...KeyInput) (JoinResult, error)` | 有界 live fanout；完整结果降级沿用 Join 的回放策略 |
 | `(Orchestrator) GetOrCompute(ctx, in, check, compute func(ctx) ([]byte, string, error)) (LookupResult, bool, error)` | **一步到位**：查 → 未命中则合并 → 由 leader 执行 compute |
 | `(Orchestrator) Enabled() bool` | 是否启用 |
 | `(Orchestrator) Policy() Policy` | 读门控配置 |
@@ -930,13 +993,15 @@ type CacheOutcomes struct {
 
 ### 有界停止后台语义维护
 
-`RequestSemanticQuiesce() SemanticQuiesceSnapshot` 是幂等、sticky、非阻塞的维护准入关闭请求；`RunSemantic(ctx)` 签名不变。请求与启动、task/tick 的准入共用锁。请求先取得资格时，延迟启动的 worker 和之后的新 unit 都不运行；已经准入的当前 unit 使用原 ctx、原各步预算收尾，因此它的链内后续 RPC 仍可能发生。profile 等待容量或 refreshTick 时会被唤醒并重新过门，不通过取消已准入 RPC 来模拟 drain。未请求 quiesce 时，原 ctx 取消的强制退出语义不变。
+`RequestSemanticQuiesce() SemanticQuiesceSnapshot` 是幂等、sticky、非阻塞的维护准入关闭请求；`RunSemantic(ctx)` 签名不变。请求与启动、task/tick 的准入共用锁。请求先取得资格时，延迟启动的 worker 和之后的新 unit 都不运行；已经准入的当前 profile 使用原 ctx、原各步预算收尾。已准入 metadata RPC 仍完成，但其未发布的本地重建在检查点中止，之后不启动可选向量预热/schema 维护；保留原完整快照，不以半成品更新 freshness。profile 等待容量或 refreshTick 时会被唤醒并重新过门，不通过取消已准入 RPC 来模拟 drain。未请求 quiesce 时，原 ctx 取消的强制退出语义不变。
 
 Snapshot 的 `QueuedTasks` 是当时 channel 中的任务数，`ActiveWork` 是已准入的后台 unit 数。已从 channel 取出但尚在等待准入的任务不属于这两数；它们的和不是全部 accepted profile 的账本，更不证明已持久化。quiesce 不排空 backlog、不恢复 worker；新入队按既有 dropped/accepted=false 留证。原 `RunSemantic` 调用者拥有原 goroutine 的 done/join，并须让其 ctx、模型、Qdrant 与观察链一直存活到 return；超时才取消原维护 ctx，记录失败。
 
-Gateway 的显式 `-semantic-shutdown-drain 8s` 模式采用一个总 deadline：先停止 HTTP 准入并完成原 HTTP drain，再清理剩余 fanout，发 quiesce 请求并等待原 worker。默认 0 保留旧路径。M16 仅在 plan 明确 `gateway_shutdown_drain_seconds=8` 时给 helper/business 的实际冻结 argv 追加该参数；共享 8 秒低于原 Popen stop 的 10 秒等待，不为每段另给 8 秒。
+`RequestSemanticDrain() SemanticQuiesceSnapshot` 是用于关机排空的幂等、sticky 请求：停止新入队与新的索引/生命周期维护单元准入，唤醒等待中的 profile 准入并跳过前台退让延迟，并在当前 `RunSemantic` worker 返回前排空已经接受的 `s.queue` 与已取出但尚未准入的 task（Snapshot 使用接受入队时的计数，与开始执行在同一锁下交接，覆盖 receive→track 空隙及已取出待准入任务）。已开启 `RequestSemanticQuiesce()` 时停机即止的语义保持优先，仅在未请求 quiesce 时排空队列。
 
-新模式须有原实例 exit0 与恰一条实际 `semantic_shutdown_drained` JSON ack。`http_drained`、`fanout_cleanup_after_http`、`worker_joined` 必须 true，`forced_cancel` 必须 false，`active_work_after_join` 必须为整数 0，`drain_budget_ms` 为整数 8000；请求时计数与 `pending_semantic_tasks` 为非负整数，`elapsed_ms` 为有限的非负数且不超共享预算。pending 允许大于 0，仍只表示 channel 快照。缺失、重复、失败 ack、非零退出、超时、输出失败或任何原生 transport 失败都使新组无效；不能以随机等 idle、上游写入 200 或进程正常退出替代该证明，也不追改 PDU4 等旧失败。
+Gateway 的显式 `-semantic-shutdown-drain 8s` 模式采用一个总 deadline：先停止 HTTP 准入并完成原 HTTP drain，再清理剩余 fanout，发 `RequestSemanticDrain()` 请求并等待原 worker 排空队列后返回。默认 0 保留旧路径。M16 仅在 plan 明确 `gateway_shutdown_drain_seconds=8` 时给 helper/business 的实际冻结 argv 追加该参数；共享 8 秒低于原 Popen stop 的 10 秒等待，不为每段另给 8 秒。
+
+新模式须有原实例 exit0 与恰一条实际 `semantic_shutdown_drained` JSON ack。`http_drained`、`fanout_cleanup_after_http`、`worker_joined` 必须 true，`forced_cancel` 必须 false，`pending_semantic_tasks` 与 `active_work_after_join` 必须为整数 0，`drain_budget_ms` 为整数 8000；请求时计数为非负整数，`elapsed_ms` 为有限的非负数且不超共享预算。缺失、重复、失败 ack、`pending_semantic_tasks > 0`、非零退出、超时、输出失败或任何原生 transport 失败都使新组无效；不能以随机等 idle、上游写入 200 或进程正常退出替代该证明，也不追改 PDU4 等旧失败。
 
 ### 可选来源元数据
 
@@ -954,7 +1019,7 @@ Gateway 的显式 `-semantic-shutdown-drain 8s` 模式采用一个总 deadline�
 | --- | --- |
 | `RunJanitor` | 阻塞运行，由 `ctx` 控制退出。内部起 ticker，不额外派生 goroutine |
 | `RunInvalidationSubscriber` | Redis L2 下阻塞订阅版本失效消息，`ctx` 结束时退出；内存 L2 下立即返回 |
-| `RunSemantic` | 启用 L3 时消费有界 profile 队列；后台当前任务优先等待实时第二阶段查询连续空闲一个既有 QueryBudget 窗口；持续查询最多延后 max(QueryBudget, stage1.IndexRefresh) 后尝试占用空闲依赖名额（Stage1关闭时用QueryBudget）；空闲时立即继续，不新增配置（准入时须保留一个额外前台名额；容量为1时只在无在途工作时准入），空闲容量不足时以既有 AcquireTimeout 轮询，不排在前台查询之前。单 worker 每个画像（embedding 到向量库写入）持有一个名额，与第二阶段工作共享 MaxConcurrentQueries 上限，不新增容量或超时参数。后台准入/释放不更新时间戳、不增加查询 busy/budget 计数；用进程单调时钟记录查询准入与释放，Reset 清理记录。尚无查询或已经空闲且有名额时立即排空队列。画像 embedding 与每次 Put 的独立超时沿用原配置，但均继承 RunSemantic 的 ctx；关闭取消等待、在途模型请求和向量写入，并释放名额；等待期间仍消费同一个 worker 的索引刷新 ticker，不因延迟画像让索引过期；已开始的 profile 不抢占。服务错误只累加诊断计数，不影响请求路径。**启动时与每 `stage1.index_refresh_ms` 一次**做一次向量库**元数据**载入（Qdrant `points/scroll`，只取 payload、`with_vector:false`，**不取答案**）以补齐第一阶段本地索引；载入失败不把索引标为就绪。元数据载入成功后另行以相同查询预算加载有界 `with_vector:true` 快照，仅取第二阶段预测所需的向量与元数据，不取答案和历史会话；失败只跳过新快照，不改变实际检索。刷新复用 `RunSemantic` 自己的 ticker，**不额外派生 goroutine** |
+| `RunSemantic` | 启用 L3 时消费有界 profile 队列；后台当前任务优先等待实时第二阶段查询连续空闲一个既有 QueryBudget 窗口；持续查询时，非空 backlog 共用首次等待起算的 max(QueryBudget, stage1.IndexRefresh) 窗口，期满后各画像只等待可用空闲名额，不逐任务重置窗口（Stage1关闭时用QueryBudget，backlog 耗尽后下一批重新起算）；空闲时立即继续，不新增配置（准入时须保留一个额外前台名额；容量为1时只在无在途工作时准入），空闲容量不足时以既有 AcquireTimeout 轮询，不排在前台查询之前。单 worker 每个画像（embedding 到向量库写入）持有一个名额，与第二阶段工作共享 MaxConcurrentQueries 上限，不新增容量或超时参数。后台准入/释放不更新时间戳、不增加查询 busy/budget 计数；用进程单调时钟记录查询准入与释放，Reset 清理记录。尚无查询或已经空闲且有名额时立即排空队列。画像 embedding 与每次 Put 的独立超时沿用原配置，但均继承 RunSemantic 的 ctx；关闭取消等待、在途模型请求和向量写入，并释放名额；等待期间仍消费同一个 worker 的索引刷新 ticker，不因延迟画像让索引过期；已开始的 profile 不抢占。服务错误只累加诊断计数，不影响请求路径。**启动时与每 `stage1.index_refresh_ms` 一次**做一次向量库**元数据**载入（Qdrant `points/scroll`，只取 payload、`with_vector:false`，**不取答案**）以补齐第一阶段本地索引；载入失败不把索引标为就绪。元数据载入成功后另行以相同查询预算加载有界 `with_vector:true` 快照，仅取第二阶段预测所需的向量与元数据，不取答案和历史会话；失败只跳过新快照，不改变实际检索。刷新复用 `RunSemantic` 自己的 ticker，**不额外派生 goroutine** |
 | `ProbeSemantic` | 启动时仅进行依赖契约校验；不会写入缓存、不会使用业务请求数据。探针要求 Qdrant 默认向量维度等于 Embedding 返回维度，防止 collection 可访问但 profile 永久写入失败。超时预算为 `embedding.timeout + reranker.timeout + query_budget`，从配置推导。 |
 | `LookupSemantic` | 累加决策计数（`lookups` 只在**真的发起第二阶段**时累加；三条跳过路径各自进 `skips`），并可能触发一次本地索引读锁。它**不会**改变 L1/L2 的读写行为 |
 | `Reset` | 同时清空第一阶段本地索引、负缓存与全部新增计数 |
@@ -989,6 +1054,16 @@ L3 调试 stage 字段 speculation_started 记录在第二阶段发起的预测�
 `stack_close.gateway_log_gzip` 记录 original/encoded 两组 bytes/SHA、独立 decoded bytes/SHA/CRC、原 writer 与父 actor 身份、写句柄关闭/文件稳定/明文删除证明、aggregate cap 与 CPU/wall。成功 `gateway_access_logs` 指向 `.log.gz`；source audit 必须按完整解码的原字节读取并核 SHA，不能过滤未知行、诊断、向量或失败。它不是性能优化或放宽来源规则。
 
 ## 变更记录
+
+2026-11-13 完整回放候选：Join/JoinLive 新增可选 KeyInput 请求绑定；封闭旧存储、并发回填、本地完成态及远端轮询的守卫/版本绕行。兼容旧合法条目与关闭守卫的旧调用；新增 M8/M11 定向回归。候选静态准备不等于已编译或运行验收。
+
+2026-11-13：修复有界周期在跌破 H 后提前终止、未到 L 的清理状态缺口；新增跨周期/到 L 后不抖动/保护期/Reset 回归和同构仿真。答案守卫补充独立整数输出格式检查，数值事实证明仍仅限原范围。
+
+2026-11-13 rev3：恢复 metadata I/O 与本地 CPU 构建的原预算作用域；Load 沿用 IndexRefresh 有界子 ctx，完整 CPU build 使用原 owned 父 ctx，继续检查 quiesce/Reset，禁止 context.Background 或扩大网络/停机预算。确定屏障回归覆盖 I/O 子截止已过但 owned 存活时完整发布，以及 owned 取消/quiesce/Reset 时拒绝发布。
+
+2026-11-13 独审补正：metadata 刷新在发起 Load RPC 前取得索引 Reset 代号，并将同一 token 带到本地构建和最终发布；Reset 期间才返回的旧 RPC 不得取得新代资格，不得覆盖新快照或更新 freshness。确定性 held-Load→Reset→release 回归同时覆盖 Reset 后空索引和已发布新完整快照。
+
+2026-11-13：修复在线写回后台在持续查询下的逐任务重复退让；非空 backlog 共用一次等待窗口、保留原单 worker 与前台保留名额。全库索引刷新复用完整相同推导输入的不可变已发布元数据，原会话仅保留摘要；取消、quiesce 与 Reset 代号检查覆盖本地构建及最终发布，半成品不更新 readiness/freshness。已准入 RPC 正常收尾，quiesce 后跳过可选后续维护；没有扩大预算、清空 backlog 或把失败伪记成功。
 
 2026-11-12：扩展数学记录式角色及时间/完整允许集合的组合语法；完整解析沿旧证明/质量路径，原canonical签名不变。局部 typed 矛盾经完整归属后硬拒，防止未知尾句把错误单位/结构关系洗回模型；新增参数化与强制 Equivalent 反例。旧循环 Mock、库、GT、阈值及 margin 不变。
 
@@ -1159,3 +1234,14 @@ L3 调试 stage 字段 speculation_started 记录在第二阶段发起的预测�
 2026-10-11：真实向量检索并完成围栏/槽位验证后，若完整候选全部本地语义分数低于门限，或全部主张目标不一致，直接返回确定MISS，不执行重排、不伪造Score/Margin（均为0，诊断标注scores_measured=false）。shadow同样计为已评估候选，但不记录would_hit；拒绝归因提前到必要硬条件而非未测模型结果。任何可命中候选存在时原完整竞争集合与margin校验不变，单独不合格候选不被删除。单候选预测元数据目标不匹配只跳过可选投机；仍进行真实检索，不能据此判MISS，真实数据更新后可正常命中。保留总容量大于1时embedding与单候选重排并行；单名额时串行。
 
 2026-10-13：Qdrant独立检索池启用时，用独立 Transport 限制拨号中、活动及空闲连接合计为 `SearchConcurrency+1`；额外1条供既有单后台worker画像/完整快照读取。空闲池同步覆盖该上限，避免32/64检索池仍受16条空闲容量限制而持续关闭连接。克隆HTTP客户端/Transport，不改共享embedding/reranker池；等待受既有调用预算限制，检索工作准入、真实评分、TTL和围栏不变。共享池模式保持原行为。已补齐真实HTTP并发上限和排队取消回归。
+
+
+2026-11-13 memo 专线变更：增加正/负 probe 命中、驻留条目/正文字节观测与固定 M8 CPU lane 标签；评分、安全门、独占 collection 前提及默认关闭保持。
+
+Drain 的 `ProfileFailures` 是独立且单调的后台 profile 失败总数；仅 embedding/Put 失败递增，保留原 failures，并在 Reset 时保留该累积计数。最终 `profile_failures_during_drain` 为首尾差值，非零必须发送 `semantic_shutdown_failed`。`semantic_shutdown_drain_requested` 在有效首快照后、等待 worker 前记录 queued/active/profile_failures 基线，耗时仍计入共享 8 秒。已接受任务绑定 Reset 代号，并在开始处理和落库前复检；publication 与 Reset 共用门，失效任务计 dropped 后收尾，防止旧队列或在途 embedding 在 Reset 后重建旧数据。
+
+2026-11-14 变更记录：v13 请求级旁路诊断脱敏与两条检索链可观测性；TTL、七围栏、guard、score .7/margin .06、实际查询/预算和默认配置不变更。新增公开12反控及跨review expiry定向Go测试，当前Go产品oracle均NOT_RUN。
+
+v13 导出补充：source_selected 的 actual_point_id 保持null，实际ID摘要另列 actual_point_id_sha256；原有id/has_id的摘要字段也显式标名。纳秒整数不经float64转换，非有限数值标UNKNOWN。候选集摘要绑定ID与本次profile payload快照；未返回向量时vector digest未知。普通hybrid/shortlist输出集合可比，逐ID hybrid丢弃细因仍UNKNOWN，不由汇总slot计数补造。正常准入与reuse准入分别记录既有有界observer，不改变其判定顺序。
+
+2026-11-14 诊断契约校正：raw point ID按字段语义摘要，shadow/enforce路径分开；enqueue scope断言与opaque wire契约对齐。只增加观测控制，不改复用策略。

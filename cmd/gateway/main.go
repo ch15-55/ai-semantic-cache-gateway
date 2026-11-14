@@ -392,7 +392,11 @@ func run() error {
 			// 装配结果留一行给启动日志：这 13 个键此前是"校验通过但从不生效"的
 			// 状态，唯一能发现它的办法就是让生效值可见（同 routing_strategy_mode）。
 			l3AdmissionSummary = l3AdmissionDescription(l3Stage1Opts, l3TuningOpts)
+			evictionOpts, queryMemoOpts := semanticLifecycleOptions(l3)
 			cacheOpts.Semantic = &cache.SemanticOptions{
+				Eviction:             evictionOpts,
+				QueryMemo:            queryMemoOpts,
+				AnswerGuard:          cache.SemanticAnswerGuardOptions{Enabled: l3.AnswerGuard.Enabled, MaxAnswerBytes: l3.AnswerGuard.MaxAnswerBytes},
 				Enabled:              true,
 				Mode:                 l3.Mode,
 				KnowledgeRevision:    l3.KnowledgeRevision,
@@ -444,7 +448,7 @@ func run() error {
 		}
 		go orch.RunInvalidationSubscriber(ctx)
 		if *semanticShutdownDrain > 0 {
-			semanticWorker = startSemanticShutdownWorker(ctx, orch.RunSemantic, orch.RequestSemanticQuiesce)
+			semanticWorker = startSemanticShutdownWorker(ctx, orch.RunSemantic, orch.RequestSemanticDrain)
 			defer semanticWorker.cancel()
 		} else {
 			go orch.RunSemantic(ctx)
@@ -595,7 +599,8 @@ func buildDynamicRouting(ctx context.Context, cfg *config.Config, logger *access
 	}
 
 	reg := registry.New(cfg, registry.Options{
-		EWMAAlpha: alpha,
+		CapacityObserverEnabled: cfg.Routing.CapacityObserver.Enabled,
+		EWMAAlpha:               alpha,
 		// 长输出请求的判定阈值：与熔断阈值一样由调用方从 M0 读出后传入，
 		// 0 表示未配置，由 M4 用自己的默认值（256）接管。
 		LongOutputTokens: cfg.Collector.LongOutputTokens,

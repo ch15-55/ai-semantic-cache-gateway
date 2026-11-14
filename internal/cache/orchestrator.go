@@ -168,6 +168,12 @@ func DefaultOptions() Options {
 
 // New 创建缓存编排器。
 func New(opts Options) (*Orchestrator, error) {
+	if opts.Semantic != nil && opts.Semantic.AnswerGuard.Enabled && !opts.Policy.Enabled {
+		return nil, errors.New("answer guard requires enabled cache policy")
+	}
+	if opts.ReadOnly && opts.Semantic != nil && opts.Semantic.Eviction.Enabled {
+		return nil, errors.New("semantic eviction cannot maintain a read-only cache")
+	}
 	if opts.Semantic != nil && !semanticReuseModeValid(opts.Semantic.ReuseShadow.Mode) {
 		return nil, errors.New("semantic reuse mode is invalid")
 	}
@@ -309,6 +315,9 @@ type CacheOutcomes struct {
 // SemanticStats contains only counters and never prompts, answers, tenant
 // identifiers, API keys, or external service URLs.
 type SemanticStats struct {
+	AnswerGuard *SemanticAnswerGuardStats `json:"answer_guard,omitempty"`
+	RPC         SemanticRPCStats          `json:"rpc"`
+	Lifecycle   *SemanticLifecycleStats   `json:"lifecycle,omitempty"`
 	// ReuseShadow observes only; nil means the optional path is disabled.
 	ReuseShadow      *SemanticReuseShadowStats `json:"reuse_shadow,omitempty"`
 	Enabled          bool                      `json:"enabled"`
@@ -503,6 +512,8 @@ func (o *Orchestrator) semanticStats() SemanticStats {
 		RepeatMiss:      s.skips.repeatMiss.Load(),
 	}
 	return SemanticStats{
+		AnswerGuard: s.answerGuardSnapshot(),
+		RPC:         s.rpc.snapshot(),
 		ReuseShadow: s.reuseShadow.snapshot(),
 		Enabled:     true, Shadow: s.opts.Mode == "shadow", Lookups: s.lookups.Load(), Hits: s.hits.Load(),
 		ShadowCandidates: s.shadows.Load(), ShadowWouldHit: s.wouldHits.Load(), Stores: s.stores.Load(),
@@ -512,6 +523,7 @@ func (o *Orchestrator) semanticStats() SemanticStats {
 		SlotObservation:      s.slotObservations.snapshot(),
 		Index:                SemanticIndexStats{Ready: idx.Ready, Entries: idx.Entries, Keys: idx.Keys, AgeMS: idx.AgeMS},
 		VectorWarmEnabled:    !s.opts.DisableVectorSnapshotWarm,
+		Lifecycle:            s.lifecycle.snapshot(s.queryMemo),
 		VectorWarmReady:      warm.Ready,
 		VectorWarmEntries:    warm.Entries,
 		VectorWarmAttempts:   warm.Attempts,
@@ -601,11 +613,18 @@ func (o *Orchestrator) Lookup(in KeyInput, check CheckInput) (LookupResult, erro
 	}
 	for i, layer := range []Store{o.l1, o.l2} {
 		if e, ok := layer.Get(storeKey); ok {
+			replay := SemanticInputFromKeyInput(in)
+			if !o.completeReplayAllowed(key, &replay, e) {
+				continue
+			}
 			if i > 0 {
 				// L2 命中不会无条件回填。一次性扫描流量也会命中 L2，
 				// 若立刻把它挤进 L1，会淘汰真正的本机热点。准入器要求
 				// 候选已达到最低频率，且不低于当前 LRU 尾部候选。
 				_ = o.admitL1(key, e)
+			}
+			if !o.isCurrentVersion(key) {
+				continue
 			}
 			o.hits.Add(1)
 			o.layerHits[i].Add(1)
@@ -672,20 +691,16 @@ func (o *Orchestrator) LookupSemantic(ctx context.Context, in SemanticInput, exa
 		}
 		return promoted
 	}
-	if o.semantic.reuseShadow != nil && o.semantic.reuseShadow.opts.Mode == "enforce" {
+	if o.semantic.lifecycle != nil || (o.semantic.reuseShadow != nil && o.semantic.reuseShadow.opts.Mode == "enforce") {
 		key, err := buildKeyFromSemantic(in)
 		in.reuseFinalFence = func() bool { return err == nil && ctx.Err() == nil && o.isCurrentVersion(key) }
 	}
-	return o.semantic.bindAmbiguousWriteback(in, o.semantic.lookup(ctx, in))
+	return o.semantic.bindAmbiguousWriteback(in, o.semantic.lookupWithLifecycle(ctx, in))
 }
 
 // exactGate 复检精确层。返回 ok=true 表示本次调用已经在精确层得到结论，
 // **不得**再进入 L3。
 func (o *Orchestrator) exactGate(in SemanticInput, exact LookupResult) (SemanticLookupResult, bool) {
-	// 调用方已经命中：直接按精确层返回。这不是错误路径，而是防御性分支。
-	if exact.Hit {
-		return SemanticLookupResult{Hit: true, Entry: exact.Entry, Layer: exact.Layer, Promoted: true}, true
-	}
 	key := exact.Key
 	if key.Hash == "" {
 		// 调用方没带键（例如离线验收直接构造 SemanticInput）：由 in 重建。
@@ -701,15 +716,27 @@ func (o *Orchestrator) exactGate(in SemanticInput, exact LookupResult) (Semantic
 	if !o.isCurrentVersion(key) {
 		return SemanticLookupResult{Promoted: false, Stage1: "version_fence"}, true
 	}
+	if exact.Hit {
+		if !o.completeReplayAllowed(key, &in, exact.Entry) {
+			return SemanticLookupResult{}, false
+		}
+		return SemanticLookupResult{Hit: true, Entry: exact.Entry, Layer: exact.Layer, Promoted: true}, true
+	}
 	storeKey := key.String()
 	for i, layer := range []Store{o.l1, o.l2} {
 		if e, ok := layer.Get(storeKey); ok {
-			o.exactBackfillHits.Add(1)
-			o.layerHits[i].Add(1)
-			o.hits.Add(1)
+			if !o.completeReplayAllowed(key, &in, e) {
+				continue
+			}
 			if i > 0 {
 				_ = o.admitL1(key, e)
 			}
+			if !o.isCurrentVersion(key) {
+				return SemanticLookupResult{Stage1: "version_fence"}, true
+			}
+			o.exactBackfillHits.Add(1)
+			o.layerHits[i].Add(1)
+			o.hits.Add(1)
 			return SemanticLookupResult{Hit: true, Entry: e, Layer: layer.Name(), Promoted: true}, true
 		}
 	}
@@ -760,6 +787,16 @@ func (o *Orchestrator) RequestSemanticQuiesce() SemanticQuiesceSnapshot {
 		return SemanticQuiesceSnapshot{}
 	}
 	return o.semantic.requestSemanticQuiesce()
+}
+
+// RequestSemanticDrain stops new background admission and index/lifecycle
+// maintenance, wakes any waiting profile admission, and drains all already-queued
+// background profile tasks before RunSemantic returns.
+func (o *Orchestrator) RequestSemanticDrain() SemanticQuiesceSnapshot {
+	if o == nil || o.semantic == nil {
+		return SemanticQuiesceSnapshot{}
+	}
+	return o.semantic.requestSemanticDrain()
 }
 
 // ProbeSemantic verifies that the configured L3 embedding, vector-store and
@@ -969,23 +1006,26 @@ func (h *JoinHandle) PublishSSE(frame []byte) bool {
 //
 // 调用方（leader）必须保证 Complete 或 Fail 恰好被调用一次，
 // 否则等待者会一直阻塞。Stop 兜底可以在业务路径遗漏时释放等待者。
+// With the answer guard enabled, pass exactly the original LookupResult.Input;
+// missing or mismatched input returns JoinNotApplicable without replaying.
 func (o *Orchestrator) Join(
 	ctx context.Context,
 	key Key,
 	cacheable bool,
+	input ...KeyInput,
 ) (JoinResult, error) {
-	return o.join(ctx, key, cacheable, nil)
+	return o.join(ctx, key, cacheable, nil, input...)
 }
 
 // JoinLive joins a bounded same-process SSE fanout. If the existing flight is
 // not live or has reached its limits it falls back to complete-result waiting.
-func (o *Orchestrator) JoinLive(ctx context.Context, key Key, cacheable bool, opts FanoutOptions) (JoinResult, error) {
+func (o *Orchestrator) JoinLive(ctx context.Context, key Key, cacheable bool, opts FanoutOptions, input ...KeyInput) (JoinResult, error) {
 	if o == nil {
 		return JoinResult{Status: JoinNotApplicable}, nil
 	}
 	o.fanoutBudgetOnce.Do(func() { o.fanoutBudget = newFanoutBudget(opts.MaxTotalQueueBytes) })
 	opts.budget = o.fanoutBudget
-	return o.join(ctx, key, cacheable, &opts)
+	return o.join(ctx, key, cacheable, &opts, input...)
 }
 
 func (o *Orchestrator) join(
@@ -993,8 +1033,13 @@ func (o *Orchestrator) join(
 	key Key,
 	cacheable bool,
 	liveOpts *FanoutOptions,
+	input ...KeyInput,
 ) (JoinResult, error) {
 	if o == nil || !o.policy.Enabled || !cacheable {
+		return JoinResult{Status: JoinNotApplicable}, nil
+	}
+	replay, ok := o.joinReplayInput(key, input)
+	if !ok || !o.isCurrentVersion(key) {
 		return JoinResult{Status: JoinNotApplicable}, nil
 	}
 
@@ -1004,7 +1049,7 @@ func (o *Orchestrator) join(
 	c := o.flight.calls[storeKey]
 	o.flight.mu.Unlock()
 	if c != nil {
-		return o.followCall(ctx, c, liveOpts), nil
+		return o.followCall(ctx, key, replay, c, liveOpts), nil
 	}
 
 	// Serialize only the same key while rechecking storage and installing a
@@ -1017,17 +1062,10 @@ func (o *Orchestrator) join(
 	o.flight.mu.Unlock()
 	if c != nil {
 		unlockKey()
-		return o.followCall(ctx, c, liveOpts), nil
+		return o.followCall(ctx, key, replay, c, liveOpts), nil
 	}
-	if entry, layer, ok := o.lookupExactQuiet(storeKey); ok {
-		o.hits.Add(1)
-		if layer == "L1" {
-			o.layerHits[0].Add(1)
-		} else {
-			o.layerHits[1].Add(1)
-			_ = o.admitL1(key, entry)
-		}
-		return JoinResult{Status: JoinStoredHit, Entry: entry, Layer: layer}, nil
+	if entry, layer, ok := o.lookupExactQuiet(key, replay); ok {
+		return o.storedJoinResult(key, entry, layer), nil
 	}
 	// **必须先解锁再去做跨副本操作。**
 	//
@@ -1055,7 +1093,8 @@ func (o *Orchestrator) join(
 		}
 		if !acquired {
 			// 别的副本在算 —— 等它把结果写进 L2。
-			if e, ok := o.waitForRemote(ctx, storeKey); ok {
+			e, ok, timedOut := o.waitForRemote(ctx, key, replay)
+			if ok {
 				o.hits.Add(1)
 				o.layerHits[2].Add(1)
 				o.singleflightOK.Add(1)
@@ -1065,20 +1104,19 @@ func (o *Orchestrator) join(
 			// 等待超时：可能对方失败或崩了（租约会自动过期）。
 			// 此时按"无锁"继续，自己算一遍——宁可重复一次算力，
 			// 也不能让请求因为别人出事而失败。
-			o.crossReplicaTimeouts.Add(1)
+			if timedOut {
+				o.crossReplicaTimeouts.Add(1)
+			}
 		}
 
 		// 成为 leader。释放锁的责任交给 JoinHandle。
-		if entry, layer, ok := o.lookupExactQuiet(storeKey); ok {
+		if entry, layer, ok := o.lookupExactQuiet(key, replay); ok {
 			_ = o.lock.Release(context.Background(), storeKey, token)
-			o.hits.Add(1)
-			if layer == "L1" {
-				o.layerHits[0].Add(1)
-			} else {
-				o.layerHits[1].Add(1)
-				_ = o.admitL1(key, entry)
-			}
-			return JoinResult{Status: JoinStoredHit, Entry: entry, Layer: layer}, nil
+			return o.storedJoinResult(key, entry, layer), nil
+		}
+		if !o.isCurrentVersion(key) {
+			_ = o.lock.Release(context.Background(), storeKey, token)
+			return JoinResult{Status: JoinNotApplicable}, nil
 		}
 		o.flight.mu.Lock()
 		if _, exists := o.flight.calls[storeKey]; exists {
@@ -1116,6 +1154,9 @@ func (o *Orchestrator) join(
 	// 判断而释放了。曾经漏掉这一步，直接 Unlock 一个未持有的互斥量，
 	// 触发 "sync: unlock of unlocked mutex" 致命错误——这类错误会直接
 	// 终止进程，而不是返回一个可以处理的 error。
+	if !o.isCurrentVersion(key) {
+		return JoinResult{Status: JoinNotApplicable}, nil
+	}
 	o.flight.mu.Lock()
 	c = &call{done: make(chan struct{}), startedAt: time.Now()}
 	var sub *LiveSubscription
@@ -1169,17 +1210,24 @@ func deliveryMode(opts *FanoutOptions, sub *LiveSubscription) string {
 	return "complete_replay"
 }
 
-func (o *Orchestrator) lookupExactQuiet(storeKey string) (*Entry, string, bool) {
-	if e, ok := o.l1.Get(storeKey); ok {
-		return e, "L1", true
-	}
-	if e, ok := o.l2.Get(storeKey); ok {
-		return e, "L2", true
+// Complete-result reads share answer and current-version policy. An invalid
+// L1 candidate must not hide a compatible L2 backfill.
+func (o *Orchestrator) lookupExactQuiet(key Key, in *SemanticInput) (*Entry, string, bool) {
+	for i, layer := range []Store{o.l1, o.l2} {
+		if e, ok := layer.Get(key.String()); ok && o.completeReplayAllowed(key, in, e) {
+			if i == 0 {
+				return e, "L1", true
+			}
+			return e, "L2", true
+		}
 	}
 	return nil, "", false
 }
 
-func (o *Orchestrator) followCall(ctx context.Context, c *call, liveOpts *FanoutOptions) JoinResult {
+func (o *Orchestrator) followCall(ctx context.Context, key Key, in *SemanticInput, c *call, liveOpts *FanoutOptions) JoinResult {
+	if !o.isCurrentVersion(key) {
+		return JoinResult{Status: JoinNotApplicable}
+	}
 	o.flight.mu.Lock()
 	c.waiters++
 	if liveOpts != nil && c.live != nil {
@@ -1191,21 +1239,21 @@ func (o *Orchestrator) followCall(ctx context.Context, c *call, liveOpts *Fanout
 			return JoinResult{Status: JoinWaiter, Subscription: sub, DeliveryMode: "live_fanout"}
 		} else {
 			o.flight.mu.Unlock()
-			return o.followComplete(ctx, c, "fanout_bypassed")
+			return o.followComplete(ctx, key, in, c, "fanout_bypassed")
 		}
 	}
 	mode := deliveryMode(liveOpts, nil)
 	o.flight.mu.Unlock()
-	return o.followComplete(ctx, c, mode)
+	return o.followComplete(ctx, key, in, c, mode)
 }
 
-func (o *Orchestrator) followComplete(ctx context.Context, c *call, mode string) JoinResult {
+func (o *Orchestrator) followComplete(ctx context.Context, key Key, in *SemanticInput, c *call, mode string) JoinResult {
 	select {
 	case <-c.done:
 		if c.err != nil {
 			return JoinResult{Status: JoinNotApplicable, Err: c.err, DeliveryMode: mode}
 		}
-		if c.result != nil {
+		if ctx.Err() == nil && o.completeReplayAllowed(key, in, c.result) {
 			o.hits.Add(1)
 			o.layerHits[2].Add(1)
 			o.singleflightOK.Add(1)
@@ -1231,7 +1279,7 @@ func (o *Orchestrator) followComplete(ctx context.Context, c *call, mode string)
 //
 // 用 getQuiet 读取：轮询未命中不是"缓存没命中"这个业务事实，
 // 把它计入 miss 会系统性拉低命中率指标。
-func (o *Orchestrator) waitForRemote(ctx context.Context, storeKey string) (*Entry, bool) {
+func (o *Orchestrator) waitForRemote(ctx context.Context, key Key, in *SemanticInput) (*Entry, bool, bool) {
 	deadline := time.Now().Add(remoteWaitTimeout)
 	// 首次立即查一次：另一个副本可能已经写完了，不必白等一个间隔。
 	ticker := time.NewTicker(remotePollInterval)
@@ -1239,22 +1287,28 @@ func (o *Orchestrator) waitForRemote(ctx context.Context, storeKey string) (*Ent
 
 	lookup := func() (*Entry, bool) {
 		if q, ok := o.l2.(rawGetter); ok {
-			return q.getQuiet(storeKey)
+			return q.getQuiet(key.String())
 		}
-		return o.l2.Get(storeKey)
+		return o.l2.Get(key.String())
 	}
 
 	for {
+		if ctx.Err() != nil || !o.isCurrentVersion(key) {
+			return nil, false, false
+		}
 		if e, ok := lookup(); ok {
-			return e, true
+			if ctx.Err() == nil && o.completeReplayAllowed(key, in, e) {
+				return e, true, false
+			}
+			return nil, false, false
 		}
 		select {
 		case <-ticker.C:
 			if time.Now().After(deadline) {
-				return nil, false
+				return nil, false, true
 			}
 		case <-ctx.Done():
-			return nil, false
+			return nil, false, false
 		}
 	}
 }
@@ -1416,16 +1470,20 @@ func (o *Orchestrator) GetOrCompute(
 		return lookup, false, nil
 	}
 
-	joined, jerr := o.Join(ctx, lookup.Key, lookup.Cacheable)
+	joined, jerr := o.Join(ctx, lookup.Key, lookup.Cacheable, lookup.Input)
 	if jerr != nil {
 		return lookup, false, jerr
 	}
 	switch joined.Status {
-	case JoinWaiter:
+	case JoinWaiter, JoinStoredHit:
 		lookup.Hit = true
 		lookup.Entry = joined.Entry
-		lookup.Layer = "merged"
-		return lookup, true, nil
+		lookup.Layer = joined.Layer
+		if joined.Status == JoinWaiter {
+			lookup.Layer = "merged"
+			return lookup, true, nil
+		}
+		return lookup, false, nil
 	case JoinNotApplicable:
 		// 并入失败（例如 leader 出错）：本次自行计算。
 		value, contentType, cerr := compute(ctx)

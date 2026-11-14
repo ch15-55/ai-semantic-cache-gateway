@@ -334,6 +334,8 @@ type PrefixConf struct {
 // 全部外置的理由：权重必须能在压测中现场调整以观察效果，
 // 若写死在代码里，"调整算法权重"这一演示动作就需要重新编译，无法现场演示。
 type RoutingConfig struct {
+	// CapacityObserver is passive evidence only; absent/false preserves R0.
+	CapacityObserver RoutingCapacityObserverConfig `yaml:"capacity_observer"`
 	// Weights 是成本函数各项权重。
 	Weights RoutingWeights `yaml:"weights"`
 	// EWMAAlpha 是 EWMA 平滑系数，取值 (0,1)，越大越贴近瞬时值。
@@ -480,6 +482,12 @@ type RoutingConfig struct {
 	//
 	// 缺省关闭。
 	Pools RoutingPoolsConf `yaml:"pools"`
+}
+
+// RoutingCapacityObserverConfig enables fixed-size per-generation counters and
+// the existing bounded request scalar log. No score or capacity limit changes.
+type RoutingCapacityObserverConfig struct {
+	Enabled bool `yaml:"enabled"`
 }
 
 // RoutingPredictionGuardConf controls the opt-in conservative TTFT shadow estimate.
@@ -1678,7 +1686,10 @@ type L2Config struct {
 // M12 负责装配；M0 不进行网络访问。enabled 缺省为 false，避免未完成的
 // 语义检索在升级配置后意外进入请求路径。
 type SemanticCacheConfig struct {
-	Enabled bool `yaml:"enabled"`
+	Enabled     bool                      `yaml:"enabled"`
+	Eviction    SemanticEvictionConfig    `yaml:"eviction"`
+	QueryMemo   SemanticQueryMemoConfig   `yaml:"query_memo"`
+	AnswerGuard SemanticAnswerGuardConfig `yaml:"answer_guard"`
 	// ReuseShadow defaults to observation; explicit enforce selects reviewed reuse.
 	ReuseShadow SemanticReuseShadowConfig `yaml:"reuse_shadow"`
 	// MaxResponseBytes bounds one HTTP response from embedding, reranking or vectors.
@@ -1843,10 +1854,11 @@ type SemanticEmbeddingConfig struct {
 // SemanticVectorStoreConfig 描述语义索引。driver=memory 仅允许 shadow 开发与单元测试；
 // enforce 必须使用 qdrant，以保证重启后索引与版本边界可追溯。
 type SemanticVectorStoreConfig struct {
-	Driver     string `yaml:"driver"`
-	Address    string `yaml:"address"`
-	Collection string `yaml:"collection"`
-	APIKey     string `yaml:"api_key"`
+	ScrollPageSize int    `yaml:"scroll_page_size"`
+	Driver         string `yaml:"driver"`
+	Address        string `yaml:"address"`
+	Collection     string `yaml:"collection"`
+	APIKey         string `yaml:"api_key"`
 	// Zero preserves the shared dependency gate; positive isolates dense reads.
 	SearchConcurrency int `yaml:"search_concurrency"`
 	// HNSWEF 为 Qdrant 每次检索的搜索宽度；0 保留原生默认值。
@@ -2017,6 +2029,21 @@ func (c *Config) Validate() error {
 		}
 	}
 	if l3 := c.Cache.L3; l3 != nil {
+		if l3.AnswerGuard.Enabled && !c.Cache.Enabled {
+			errs = append(errs, errors.New("cache.l3.answer_guard requires cache.enabled=true"))
+		}
+		if err := l3.validateAnswerGuard(); err != nil {
+			errs = append(errs, err)
+		}
+		if l3.AnswerGuard.Enabled && c.Cache.SingleflightSettings().DeliveryMode != "complete_replay" {
+			errs = append(errs, errors.New("cache.l3.answer_guard requires complete_replay singleflight"))
+		}
+		if err := l3.validateLifecycle(); err != nil {
+			errs = append(errs, err)
+		}
+		if c.Cache.ReadOnly && l3.Eviction.Enabled {
+			errs = append(errs, errors.New("cache.l3.eviction cannot maintain a read-only cache"))
+		}
 		if err := l3.validateReuseShadow(); err != nil {
 			errs = append(errs, err)
 		}
@@ -2063,6 +2090,7 @@ func (c *Config) Validate() error {
 			{"cache.l3.max_concurrent_queries", l3.MaxConcurrentQueries},
 			{"cache.l3.vector_store.search_concurrency", l3.VectorStore.SearchConcurrency},
 			{"cache.l3.vector_store.hnsw_ef", l3.VectorStore.HNSWEF},
+			{"cache.l3.vector_store.scroll_page_size", l3.VectorStore.ScrollPageSize},
 			{"cache.l3.acquire_timeout_ms", l3.AcquireTimeoutMS},
 			{"cache.l3.fp_sample_capacity", l3.FPSampleCapacity},
 			{"cache.l3.breaker.failure_threshold", l3.Breaker.FailureThreshold},
@@ -2077,6 +2105,9 @@ func (c *Config) Validate() error {
 		}
 		if l3.VectorStore.HNSWEF > 0 && l3.VectorStore.Driver != "qdrant" {
 			errs = append(errs, errors.New("cache.l3.vector_store.hnsw_ef 仅支持 qdrant"))
+		}
+		if l3.VectorStore.ScrollPageSize > 0 && l3.VectorStore.Driver != "qdrant" {
+			errs = append(errs, errors.New("cache.l3.vector_store.scroll_page_size only supports qdrant"))
 		}
 		// 新增准入键之间的**跨字段**校验。三条都只在「显式配置了该键」时生效
 		// （0 = 未配置，由 M8 的 Default*() 接管），因此不会让既有配置失效。

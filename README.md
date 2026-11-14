@@ -1,5 +1,7 @@
 # AI智能语义缓存网关（RouteCache Gateway）
 
+> 2026-11-14：已同步封存联合候选的源码、测试和接口说明。[当前成果与验证范围](docs/experiments/current-results-20261114/README.md)：包含流式缓存守卫、L3 生命周期与排空、请求级诊断；正式性能目标尚未达成，真实模型性能未验证。以下历史结果保留其原有范围。
+
 > 2026-11-12: executable sources include the qualified L3 semantic proof/reuse repairs. [Current Mock verification and limits](docs/experiments/l3-semantic-hit-20261112.md): 68.14% of REPEAT / 34.07% of all requests are correct L3 HITs; this is not contemporaneous formal performance acceptance. Older results below retain their historical scope.
 
 ## 当前工程与验收交接（2026-11-08）

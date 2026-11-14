@@ -16,6 +16,11 @@ func semanticClosedTaskProjection(e semanticEntry) (semanticClosedTaskView, bool
 	if !e.taskContextFree || e.Evidence != "" || e.Session != "" {
 		return semanticClosedTaskView{}, false
 	}
+	if e.guardedIntegerProof {
+		if task := semanticGuardedIntegerTask(e.Question); task != nil {
+			return semanticClosedTaskView{structured: task}, true
+		}
+	}
 	return semanticClosedTaskProof(e.Question)
 }
 

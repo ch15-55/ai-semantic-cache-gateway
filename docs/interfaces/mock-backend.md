@@ -309,3 +309,5 @@ Mock 的默认标签值是 `mock`，而 `config/config.dev.yaml` 里那个模型
 | 2026-09-20 | 首次编写。冻结契约：18 个命令行参数及其默认值；4 条 HTTP 接口 + 5 个 `/admin` 操作；暴露的 5 个 `vllm:*` 指标名（M5 的 `VLLMAdapter` 直接依赖）；`/admin/config` 必须在返回值里暴露全部曲线相关参数；`/admin/reset` 必须同时清统计与前缀缓存，且在有在途请求时返回 409；网关侧不得为 Mock 写特例分支。 |
 
 2026-10-13：新增 `-http2`，默认false，开启时在原端口并行接收明文HTTP/2与HTTP/1；`/admin/status` 的 `unencrypted_http2` 记录实际开关。只改变传输协议，原queue/prefill/batching规则、逐单位sleep、每事件Flush、输出单位及诊断计时均保持。
+
+2026-11-13：流式 `delta` 使用独立结构：首帧显式发送 `role: "assistant"`，后续正文及结束帧省略 `role`，不发送空字符串；正文帧保留实际文本，`stop` 结束帧的 `delta` 为空对象。普通非流响应与请求的完整 `message` 结构保持不变。该修复仅纠正 SSE 字段序列化，不改变输出正文、模拟工作单位数（冻结实验仍为 128）、decode 步骤、延时、排队或容量参数；生产缓存的空角色拒绝规则保留。

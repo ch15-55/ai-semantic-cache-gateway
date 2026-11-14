@@ -55,7 +55,62 @@ type Response struct {
 	EndpointID     string
 	cleanupTimeout time.Duration
 	closeOnce      sync.Once
+	cleanupInit    sync.Once
+	cleanupDone    chan struct{}
+	bodyCloseOnce  sync.Once
 	lifecycle      *streamContext
+}
+
+var completedCleanup = func() <-chan struct{} {
+	done := make(chan struct{})
+	close(done)
+	return done
+}()
+
+// StreamCleanupNotifier is an optional capability for bodies whose Close API
+// returns before their owned resources/cleanup worker have actually exited.
+// The body owns this notification; it must not alias a Close-call marker.
+type StreamCleanupNotifier interface {
+	StreamCleanupDone() <-chan struct{}
+}
+
+// CleanupDone observes the actual cleanup owner, including a running timer
+// callback and the underlying body Close. It does not start a streaming drain.
+// Response literals are supported; callers must not copy a Response after use.
+func (r *Response) CleanupDone() <-chan struct{} {
+	if r == nil {
+		return completedCleanup
+	}
+	r.cleanupInit.Do(func() { r.cleanupDone = make(chan struct{}) })
+	if r.Stream == nil {
+		r.Close()
+	}
+	return r.cleanupDone
+}
+
+// Abort interrupts a Read without starting another reader or drain. It shares
+// the body's single effective Close with normal cleanup and its timer. Abort
+// alone is not cleanup completion: stop the reader, CloseWithReader, then wait
+// on CleanupDone before returning the reader or its upstream accounts.
+func (r *Response) Abort() {
+	if r != nil {
+		// Cancel the actual retained upstream request first. HTTP body Close
+		// may otherwise return before transport's own asynchronous drain has
+		// released a blocked Read. Normal DONE cleanup does not use Abort.
+		r.lifecycle.close()
+		r.closeBody()
+	}
+}
+
+func (r *Response) closeBody() {
+	r.bodyCloseOnce.Do(func() {
+		if r.Stream != nil {
+			_ = r.Stream.Close()
+			if notifier, ok := r.Stream.(StreamCleanupNotifier); ok {
+				<-notifier.StreamCleanupDone()
+			}
+		}
+	})
 }
 
 // MarkStreamComplete hands HTTP trailer cleanup to the bounded drain.
@@ -93,11 +148,13 @@ func (r *Response) Close() {
 
 // CloseWithReader synchronously drains the same reader used for SSE forwarding.
 // Its cleanup deadline covers buffered-reader reads as well as the HTTP body.
-// The caller may return a pooled reader only after this method returns.
+// If background cleanup won closeOnce, this call retains its legacy non-waiting
+// behavior. Pool users must explicitly observe CleanupDone as well.
 func (r *Response) CloseWithReader(pre io.Reader) {
-	if r == nil || r.Stream == nil {
+	if r == nil {
 		return
 	}
+	r.cleanupInit.Do(func() { r.cleanupDone = make(chan struct{}) })
 	r.closeOnce.Do(func() { r.drain(pre) })
 }
 
@@ -105,23 +162,40 @@ func (r *Response) CloseWithReader(pre io.Reader) {
 // 调用本身不等待。紧接着的 Close 是空操作，处理函数可以先把响应结束标记
 // 交还给客户端。pre 必须是包着 Stream 的同一个缓冲读取器，不能另起一次读。
 func (r *Response) CloseInBackground(pre io.Reader) {
-	if r == nil || r.Stream == nil {
+	if r == nil {
 		return
 	}
+	if r.Stream == nil {
+		r.Close()
+		return
+	}
+	r.cleanupInit.Do(func() { r.cleanupDone = make(chan struct{}) })
 	r.closeOnce.Do(func() { go r.drain(pre) })
 }
 
 func (r *Response) drain(pre io.Reader) {
+	defer close(r.cleanupDone)
 	defer r.lifecycle.close()
 	stream := r.Stream
+	if stream == nil {
+		return
+	}
 	budget := r.cleanupTimeout
 	if budget <= 0 {
 		budget = defaultResponseHeaderTimeout
 	}
-	var closeBodyOnce sync.Once
-	closeBody := func() { closeBodyOnce.Do(func() { _ = stream.Close() }) }
-	timer := time.AfterFunc(budget, closeBody)
-	defer func() { timer.Stop(); closeBody() }()
+	timerDone := make(chan struct{})
+	timer := time.AfterFunc(budget, func() {
+		defer close(timerDone)
+		r.closeBody()
+	})
+	defer func() {
+		stopped := timer.Stop()
+		r.closeBody()
+		if !stopped {
+			<-timerDone
+		}
+	}()
 	if pre != nil {
 		_, _ = io.Copy(io.Discard, io.LimitReader(pre, 1<<20))
 	}

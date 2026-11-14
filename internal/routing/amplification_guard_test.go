@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -43,22 +44,38 @@ func ampGuardCfg(mutate func(*Config)) Config {
 	return sc
 }
 
-// seedTailWindow 用给定的原始块口径 TPOT 值填满实例的尾延迟窗口。
+// seedTailWindow 保留真实工作量推进，再返回带确定性块 TPOT 窗口的测试快照。
 //
-// 窗口来自 M4 的 RecentTPOTMS（由 WorkTicket.Advance 追加），
-// 因此这里走真实路径：BeginWork → StartDecode → 若干次 Advance。
-// 直接改 Signals 会绕过"尾延迟代理信号到底从哪来"这件事，
-// 测出来的东西就不是实现真正读的那个数了。
-func seedTailWindow(t *testing.T, reg *registry.Registry, id string, blockTPOTMS float64, n int) {
+// BeginWork → StartDecode → Advance 仍走生产接口并校验工作量副作用。
+// Advance 的墙钟采样不保证 Sleep(1ms) 就得到 1ms；本组只验证控制器的
+// 低/高尾延迟判据，因此仅对传给 controlObserve 的局部视图新分配窗口。
+// 不写实例 Signals，不把构造值声称为真实时钟 TPOT 采样。
+func seedTailWindow(t *testing.T, reg *registry.Registry, id string, blockTPOTMS float64, n int) registry.InstanceView {
 	t.Helper()
 	inst := reg.Get(id)
+	before := inst.LiveWorkSnapshot()
 	ticket := inst.BeginWork(4096)
+	t.Cleanup(ticket.Finish)
 	ticket.StartDecode()
 	for i := 0; i < n; i++ {
-		// 每个块之间睡一小段，让 Advance 算出接近 blockTPOTMS 的区间值。
-		// 睡太久会让用例变慢，因此只在窗口很小时使用它（见各用例的 n）。
-		time.Sleep(time.Duration(blockTPOTMS) * time.Millisecond)
 		ticket.Advance(int64(i + 1))
+	}
+	after := inst.LiveWorkSnapshot()
+	if after.TokensInflight != before.TokensInflight+4096-int64(n) || after.ActiveDecode != before.ActiveDecode+1 || after.Concurrency != before.Concurrency {
+		t.Fatalf("真实 WorkTicket 推进不符: before=%+v after=%+v n=%d", before, after, n)
+	}
+	v := inst.Snapshot()
+	v.Signals.RecentTPOTMS = make([]float64, n)
+	for i := range v.Signals.RecentTPOTMS {
+		v.Signals.RecentTPOTMS[i] = blockTPOTMS
+	}
+	return v
+}
+
+func assertAmplificationTailReading(t *testing.T, cv controlVerdict, want float64) {
+	t.Helper()
+	if math.IsNaN(cv.TailMS) || math.IsInf(cv.TailMS, 0) || math.Abs(cv.TailMS-want) > 1e-9 || cv.BaselineMS != 10 {
+		t.Fatalf("控制器实际输入读数不符: tail=%.9f want=%.9f baseline=%.9f", cv.TailMS, want, cv.BaselineMS)
 	}
 }
 
@@ -88,14 +105,13 @@ func TestAmplificationGuardEntersAndPinsSlotsToKnee(t *testing.T) {
 		inst.OnRequestStart()
 	}
 	// 尾延迟：窗口里放明显高于基线 × 0.85 的值（条件 ③）。
-	seedTailWindow(t, reg, "e1", 12, 4)
-
-	v := reg.Get("e1").Snapshot()
+	v := seedTailWindow(t, reg, "e1", 12, 4)
 	now := time.Now()
 	// 连续推进若干个窗口：worsenStreak 需要累积到 WorsenWindows(2)。
 	var cv controlVerdict
 	for i := 0; i < 4; i++ {
 		cv = s.controlObserve(v, s.cfgSnapshotForTest(), now.Add(time.Duration(i)*time.Second), true, 0)
+		assertAmplificationTailReading(t, cv, 12)
 	}
 	if !cv.InAmpGuard {
 		t.Fatalf("在途 8 > 拐点 6 且尾延迟连续高于基线应进入放大守卫，实际 Slots=%d InAmpGuard=%v reason=%q tail=%.3f base=%.3f",
@@ -129,6 +145,7 @@ func TestAmplificationGuardRequiresBothConditions(t *testing.T) {
 	}{
 		{"并发未越拐点（尾延迟恶化）", 4, 12},
 		{"并发越拐点但尾延迟正常", 8, 1},
+		{"并发未越拐点且尾延迟正常", 4, 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -141,13 +158,12 @@ func TestAmplificationGuardRequiresBothConditions(t *testing.T) {
 			for i := 0; i < tc.inflight; i++ {
 				inst.OnRequestStart()
 			}
-			seedTailWindow(t, reg, "e1", tc.block, 4)
-
-			v := reg.Get("e1").Snapshot()
+			v := seedTailWindow(t, reg, "e1", tc.block, 4)
 			now := time.Now()
 			var cv controlVerdict
 			for i := 0; i < 4; i++ {
 				cv = s.controlObserve(v, s.cfgSnapshotForTest(), now.Add(time.Duration(i)*time.Second), true, 0)
+				assertAmplificationTailReading(t, cv, tc.block)
 			}
 			if cv.InAmpGuard {
 				t.Fatalf("两个条件未同时成立时不得进入守卫，实际 InAmpGuard=true reason=%q tail=%.3f base=%.3f",
@@ -176,8 +192,7 @@ func TestAmplificationGuardOffLeavesSlotsUntouched(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		inst.OnRequestStart()
 	}
-	seedTailWindow(t, reg, "e1", 12, 4)
-	v := reg.Get("e1").Snapshot()
+	v := seedTailWindow(t, reg, "e1", 12, 4)
 
 	cv := s.controlObserve(v, s.cfgSnapshotForTest(), time.Now(), true, 0)
 	if cv.InAmpGuard {

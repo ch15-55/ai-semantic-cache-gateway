@@ -38,12 +38,48 @@ func (s *semanticCache) acquireProfileWork(ctx context.Context, refresh ...<-cha
 }
 
 func (s *semanticCache) acquireProfileWorkObserved(ctx context.Context, observed bool, refresh ...<-chan time.Time) (func(), bool) {
+	return s.acquireProfileWorkObservedSince(ctx, observed, time.Now(), refresh...)
+}
+
+func (s *semanticCache) acquireProfileWorkForDrain(ctx context.Context, observed bool) (func(), bool) {
+	var counter *semanticSlotCounter
+	if observed && s.sem != nil {
+		counter = s.slotObservations.acquireCall(semanticSlotProfile)
+	}
+	return s.acquireProfileWorkSlotForDrain(ctx, counter)
+}
+
+func (s *semanticCache) acquireProfileWorkSlotForDrain(ctx context.Context, counter *semanticSlotCounter) (func(), bool) {
+	if ctx.Err() != nil || !s.isDraining() {
+		return nil, false
+	}
+	if s.sem == nil {
+		if !s.beginSemanticProfileWork(true) {
+			return nil, false
+		}
+		return s.endSemanticWork, true
+	}
+	select {
+	case <-ctx.Done():
+		return nil, false
+	case s.sem <- struct{}{}:
+		release := semanticObservedSlotRelease(func() { <-s.sem }, counter)
+		if ctx.Err() != nil || !s.beginSemanticProfileWork(true) {
+			release()
+			return nil, false
+		}
+		return func() { defer s.endSemanticWork(); release() }, true
+	}
+}
+
+// A nonempty backlog shares its first wait window; foreground activity must
+// not impose the full maximum deferral again on every already-pending task.
+func (s *semanticCache) acquireProfileWorkObservedSince(ctx context.Context, observed bool, started time.Time, refresh ...<-chan time.Time) (func(), bool) {
 	var counter *semanticSlotCounter
 	if observed && s.sem != nil {
 		counter = s.slotObservations.acquireCall(semanticSlotProfile)
 	}
 	quiesce := s.semanticQuiesceSignal()
-	started := time.Now()
 	maxDefer := s.opts.QueryBudget
 	if s.opts.Stage1.stage1Enabled() && s.opts.Stage1.IndexRefresh > maxDefer {
 		maxDefer = s.opts.Stage1.IndexRefresh
@@ -58,6 +94,9 @@ func (s *semanticCache) acquireProfileWorkObserved(ctx context.Context, observed
 		}
 		select {
 		case <-quiesce:
+			if s.isDraining() {
+				return s.acquireProfileWorkSlotForDrain(ctx, counter)
+			}
 			return nil, false
 		default:
 		}
@@ -65,7 +104,10 @@ func (s *semanticCache) acquireProfileWorkObserved(ctx context.Context, observed
 		remaining := maxDefer - time.Since(started)
 		if delay <= 0 || remaining <= 0 {
 			if s.sem == nil {
-				if !s.beginSemanticWork() {
+				if !s.beginSemanticProfileWork(false) {
+					if s.isDraining() {
+						return s.acquireProfileWorkSlotForDrain(ctx, counter)
+					}
 					return nil, false
 				}
 				return s.endSemanticWork, true
@@ -81,7 +123,10 @@ func (s *semanticCache) acquireProfileWorkObserved(ctx context.Context, observed
 						return nil, false
 					}
 					if cap(s.sem) == 1 || len(s.sem) < cap(s.sem) {
-						if !s.beginSemanticWork() {
+						if !s.beginSemanticProfileWork(false) {
+							if s.isDraining() && s.beginSemanticProfileWork(true) {
+								return func() { defer s.endSemanticWork(); release() }, true
+							}
 							release()
 							return nil, false
 						}
@@ -103,11 +148,17 @@ func (s *semanticCache) acquireProfileWorkObserved(ctx context.Context, observed
 			return nil, false
 		case <-quiesce:
 			timer.Stop()
+			if s.isDraining() {
+				return s.acquireProfileWorkSlotForDrain(ctx, counter)
+			}
 			return nil, false
 		case <-timer.C:
 		case <-refreshTick:
 			timer.Stop()
 			if !s.doSemanticWork(func() { s.warmIndex(ctx) }) {
+				if s.isDraining() {
+					return s.acquireProfileWorkSlotForDrain(ctx, counter)
+				}
 				return nil, false
 			}
 		}

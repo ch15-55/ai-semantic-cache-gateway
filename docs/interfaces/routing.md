@@ -32,6 +32,19 @@
 
 ## 对外接口
 
+### 被动容量观察闭环（2026-11-14，待窗口验证）
+
+`Decision.Capacity *registry.CapacityAdmission` 是不序列化的代次固定 handle。
+来自被选候选原始 InstanceView，在原 `tryReserveLocked` 成功增加 reservation 后、
+同一个 s.mu 临界区内调用 `Admit()`；拒绝不计，后续 Cancel 不回减，Commit 不重计。
+正常和准入 fallback 路径都携带该 handle。它与实际在途、reserved、dispatch 衰减份额
+口径不同，禁止用累计准入代替在途或真实调用。
+
+`ScoreBreakdown.Capacity` 携带同一评分 view 的只读容量证据，仅作诊断输出。
+默认 OFF 及观察 ON 都不消费该字段做分数、过滤、排序、tie、fallback 或 lease 决策。
+Observer 尚无容量修正策略，也不声称能改善 P99。
+
+
 2026-11-11：顶层输出长度 fast scanner 在整数乘加前检查平台 `int` 上界，溢出数字返回快速路径失败并沿用标准 JSON 解码失败口径；不能把超大 `max_tokens` 绕回小正数用于分类或准入。字段、阈值和错误码保持。
 
 ### S1-DG22 独立解码 guard（2026-11-05）
@@ -2201,6 +2214,9 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 候选成本的稳定排序先排列紧凑索引，再按置换环移动完整诊断行，保留等分实例原序和全部 `ScoreBreakdown` 证据。tie 抽签分两次按原候选次序累计同一权重，不再分配下标与权重切片；候选集合、随机数消耗次数、累计浮点运算次序及准入不变。
 
 ## 变更记录
+
+2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
+
 
 2026-11-11：修复输出 token 数快速解析的正数回绕溢出，回归覆盖 `18446744073709551617` 等大数；不改变正常整数解析与路由配置。
 

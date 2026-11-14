@@ -64,11 +64,18 @@ type requestExecution struct {
 	cleanupAt  time.Time
 	cleanupEnd time.Time
 	trace      *cache.SemanticTrace
+	// Explicit staged overlap starts the sole upstream early, but still gives
+	// the original bounded lookup its full chance to choose a proved cache HIT.
+	lookupPriority bool
 }
 
 func newRequestExecution(parent context.Context, lookup func() cache.SemanticLookupResult, cancelLookup context.CancelFunc) *requestExecution {
+	return newRequestExecutionWithLookupPriority(parent, lookup, cancelLookup, false)
+}
+
+func newRequestExecutionWithLookupPriority(parent context.Context, lookup func() cache.SemanticLookupResult, cancelLookup context.CancelFunc, lookupPriority bool) *requestExecution {
 	ctx, cancel := context.WithCancelCause(parent)
-	e := &requestExecution{ctx: ctx, cancel: cancel, l3cancel: cancelLookup, done: make(chan struct{})}
+	e := &requestExecution{ctx: ctx, cancel: cancel, l3cancel: cancelLookup, done: make(chan struct{}), lookupPriority: lookupPriority}
 	go func() {
 		result := semanticOverlapResult{}
 		defer func() {
@@ -108,6 +115,21 @@ func (e *requestExecution) cancelGeneration(err error)         { e.cancel(err) }
 func (e *requestExecution) awaitStagedDispatch(parent context.Context, progress <-chan cache.SemanticStage1Decision) (string, bool) {
 	if parent.Err() != nil {
 		return "client_canceled", false
+	}
+	if e.lookupPriority {
+		// Do not turn a candidate (or an absent notification) into a MISS.
+		// Only dispatch is overlapped; the full lookup still owns provenance.
+		select {
+		case <-e.done:
+			return "lookup_complete", true
+		case decision := <-progress:
+			switch decision.Verdict {
+			case cache.SemanticStage1Candidates, cache.SemanticStage1DefiniteMiss, cache.SemanticStage1Escalate:
+				return string(decision.Verdict), false
+			}
+		default:
+		}
+		return "unknown", false
 	}
 	select {
 	case <-e.done:
@@ -180,7 +202,7 @@ func (e *requestExecution) wait() semanticOverlapResult {
 // The canceled lookup is joined at terminal cleanup, before the access record.
 func (e *requestExecution) upstreamReturned() {
 	e.mu.Lock()
-	if !e.finished && e.selection == executionPending {
+	if !e.lookupPriority && !e.finished && e.selection == executionPending {
 		e.selection = executionUpstream
 		e.result = semanticOverlapResult{lookup: cache.SemanticLookupResult{Reason: "execution_upstream_selected"}, finished: time.Now()}
 		e.l3cancel()

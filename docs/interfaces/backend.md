@@ -113,15 +113,24 @@ func (r *Response) Close()
 func (r *Response) CloseWithReader(pre io.Reader)
 func (r *Response) CloseInBackground(pre io.Reader)
 func (r *Response) MarkStreamComplete()
+func (r *Response) Abort()
+func (r *Response) CleanupDone() <-chan struct{}
+type StreamCleanupNotifier interface { StreamCleanupDone() <-chan struct{} }
 ```
 
 `MarkStreamComplete` 仅在调用方识别到上游 `[DONE]` 后、向客户端写出结束标记前调用。此前客户端取消与 deadline 仍中止上游生成；此后 HTTP 尾部由既有字节/时间上限收尾，客户端结束读取不会抢先丢弃可复用连接。不能复活已经取消的生成，不改变响应头等待上限、非流式行为或错误归因；完成后仍必须关闭响应。
 
 **`Close` 会尝试把剩余字节读干净**（字节上限 1 MiB，时间上限继承构造时的 `headerTimeout`；手工构造 `Response` 默认 60s）。计时器仅在进入 `Close` 时启动，不限制已开始的流式生成；正常 EOF 会及时停止计时器并归还连接池，异常上游在 `[DONE]` 后不发送 HTTP EOF 时，时间上限会关闭底层响应体以解除读取阻塞。字节上限本身不能限制无数据流的等待时间。这不是可选的清理动作，而是本项目影响最大的一个缺陷的修复：
 
-SSE 调用方有缓冲读取器时必须同步调用 `CloseWithReader(reader)`，传入转发时使用的同一 reader；该方法先启动统一清理计时器，再读取缓冲尾部（最多 1MiB）及底层流（最多 1MiB），正常 HTTP EOF 仍可复用连接。`CloseWithReader(nil)` 与 `Close()` 等价。返回后才能 `ReleaseSSEReader`，不得先在调用方无时间限制地 `io.Copy`，也不得在收尾期间并发读或归还 reader。Transport 的 32KiB 读写缓冲及 SSE reader 池保持。
+SSE 调用方有缓冲读取器时必须使用转发时的同一 reader 收尾：未启动后台清理时同步 `CloseWithReader(reader)`，或本隔离候选使用 `CloseInBackground(reader)` 后显式等待 `CleanupDone`。统一清理计时器先启动，再读取缓冲尾部（最多 1MiB）及底层流（最多 1MiB），正常 HTTP EOF 仍可复用连接。`CloseWithReader(nil)` 与 `Close()` 等价。实际清理完成后才能 `ReleaseSSEReader`；已启动后台清理时不能仅凭后续 Close 返回归还。不得先在调用方无时间限制地 `io.Copy`，也不得在收尾期间并发读或归还 reader。Transport 的 32KiB 读写缓冲及 SSE reader 池保持。
 
-旧 `CloseInBackground` 保持异步兼容：只负责启动一次收尾，随后的 `Close` 不等待已启动的后台收尾；计时器同样覆盖 `pre` 读取。该接口没有后台完成通知，不适用于需要立即归还池化 reader 的路径。
+旧 `CloseInBackground` 保持异步兼容：只负责启动一次收尾，随后的 `Close` 不等待已启动的后台收尾；计时器同样覆盖 `pre` 读取。该方法自身不返回完成通知，不能在返回后立即归还池化 reader；本隔离候选显式等待以下新增 `CleanupDone`。
+
+隔离 ordinary-lifecycle 候选新增显式能力（2026-11-13，未编译/运行验证）：`CleanupDone` 返回该 Response 唯一真实清理任务的完成 channel；不启动流式 drain，不在获得 closeOnce 或 Close API 返回时提前关闭。完成须经过本 M3 owner 的同 reader drain、底层 body 的有效 Close 返回及可用 StreamCleanupNotifier、已触发 timer callback 的退出及 lifecycle 清理；不是所有 net/http 内部后台任务或远端停止的完成证明。nil Response 返回已完成 channel；nil Stream 与手工 Response 字面量均支持惰性初始化。Response 首次调用清理/完成观察方法后不得复制或替换 Stream。
+
+`Abort` 仅用于异常：先取消 Response 实际持有的上游 lifecycle/request context，再通过与 drain/timer 共用的 body-close once 关闭底层流；不启动 drain/第二 reader。Go HTTP body.Close 可先返回并由 transport 内部另做清理，因此不能仅凭 raw Close 返回声称实际 HTTP Read 已立即退出。真实读取任务仍须 join；正常 DONE 不调用 Abort，保留 MarkStreamComplete 的尾部清理 handoff。Abort 本身不标记 CleanupDone；调用方仍须停止转发读取、在同 reader 上调用 CloseWithReader/CloseInBackground，再等待 CleanupDone。底层 io.ReadCloser 必须支持 Close 中断 Read；任意不可中断实现不获统一时限保证。Close/Abort API 调用可重复，底层有效 Close 只一次。原同步/异步 Close 含义、headerTimeout、pre 与底层各1MiB drain 预算及默认参数保持。
+
+当 Stream 的 Close API 异步返回而自有资源/清理任务仍存活时，Stream 必须另实现 `StreamCleanupNotifier`。M3 在唯一 body-close owner 内等待其独立、非 nil 的 `StreamCleanupDone`，然后才允许 Response.CleanupDone 完成。通知由 Stream 的真实资源 owner 在资源退出后关闭，不能由 M11/test final 或 Close API 返回标记代填；fixture 可以在真实 fake transport 清理任务中设置独立 HOLD。普通标准 HTTP body 使用其同步 Close 契约，这只证明本地响应体关闭，不证明远端停止、连接池复用或任意内部 transport goroutine 的全局退出。若自定义 body 不满足同步 Close 且不提供该能力，则不属于本次可验证 fixture 范围。
 
 > SSE 转发在读到 `data: [DONE]` 时就 return 了，而 HTTP 分块编码的结束标记（`0\r\n\r\n`）还没被读走。此时直接 `Close()`，`http.Transport` 判定「响应体未读完」，于是**丢弃连接而不是放回连接池**。
 >
@@ -188,6 +197,8 @@ SSE 调用方有缓冲读取器时必须同步调用 `CloseWithReader(reader)`�
 越界时应怎么办：需要新的协议适配 → 在 `internal/backend/` 内新增一个 `Adapter` 实现（同模块，可以直接做），并在「变更记录」登记；需要重试/熔断/选点 → 那是 M11 / M7 的职责，不要在 M3 里实现。
 
 ## 变更记录
+
+- 2026-11-13（隔离 ordinary-lifecycle 候选，NOT_RUN）：登记 M11 对非 drain abort、真实 cleanup 完成通知的需求，并提供 `Abort`/`CleanupDone`；同步/后台清理、abort 与 timer 共享底层 close once，异常 Abort 先取消实际 upstream lifecycle，完成通知等待已启动 timer callback，不改变旧 Close 兼容语义。仅隔离候选 M3/M11 联合作者范围，未改公共891。
 
 2026-11-11：推理/健康探测拒绝重定向，不转发私密正文至未配置目标；传输错误打印值脱敏且保留内部原因链。非流式超出既有 32MiB 上限时返回 `ErrResponseTooLarge`，不再把截断前缀作为成功响应。
 

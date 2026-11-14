@@ -1,5 +1,9 @@
 # 接口文档 · M12 进程装配
 
+2026-11-13 生命周期配置装配：新增 `semantic_lifecycle.go` 的 `semanticLifecycleOptions`，将 M0 的 eviction/query_memo 字段原样映射到 M8 同名 Options，仅将毫秒转为 time.Duration。零权重和关闭开关保持原样，不在组合根默认化、筛选候选或执行删除。所有后台维护仍由原 RunSemantic worker 拥有。
+
+同轮在 `semanticDependencyOptions` 中原样传递 `vector_store.scroll_page_size`；0 的后台分页默认值由 M8 收敛。保持三依赖响应预算、前台查询预算与停止预算的装配值。
+
 ## 职责与边界
 
 本模块是**组合根（composition root）**：读配置、造对象、注入依赖、按顺序启动、优雅退出。
@@ -20,6 +24,18 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### 被动容量观察闭环（2026-11-14，待窗口验证）
+
+此开关仅在启动构造 Registry 时生效；热加载不在线切换，需要重启。
+
+组合根只将 `cfg.Routing.CapacityObserver.Enabled` 原样传给
+`registry.Options.CapacityObserverEnabled`。默认 false，无额外 flag 或配置回退。
+M4/M5/M7/M11 共用同一个注册中心 observer；不启动服务、worker 或新采集请求。
+观察 ON/OFF 的评分、缓存、Mock、并发和初始库配置必须相同；新增开销待原生测量。
+
+
+2026-11-13：M12 将 cache.l3.answer_guard.enabled/max_answer_bytes 原样映射为 M8 SemanticAnswerGuardOptions，不推导可信度或调整检索门限；默认关闭。启用/验证范围见 M0/M8 契约，运行时准入发生在 M11 的完整响应路径。
 
 2026-11-12 答案复核装配：仅在 cache/L3 已启用时，将 `l3.EffectiveReuseShadow()` 的有效配置逐字段映射到 `SemanticOptions.ReuseShadow`，包括 `Mode`。`timeout_ms` 转为 `time.Duration` 毫秒，其余字段原样传递；不借用 embedding/reranker 凭据，不填默认服务地址，不在组合根调用判定模型。M0 负责配置校验/默认，M8 负责总预算、取消、并发、总调用数和关闭。默认关闭、默认 mode=shadow；shadow 的 Equivalent 仅用于统计，显式 enforce 按 M8 契约通过全部独立检查后才允许真实 HIT。M12 不修改现有 execution_core 或任何部署配置。
 
@@ -210,9 +226,9 @@ go func() { <-ctx.Done(); close(stopJanitor) }()
 
 显式设置 `-semantic-shutdown-drain=8s` 时，原唯一 `RunSemantic` worker 在启动时使用保留父 context 值、独立取消的 context，作为上述根 context 退出规则的实验性例外；装配层保留其 done channel。默认 0 仍使用原根 context、原 `CancelFlights()` 与 HTTP 10s 关闭路径。
 
-实验模式收到信号后先等待 HTTP 成功排空，再调用原 live fanout `CancelFlights()` 清理 orphan，然后调用 M8 的幂等 `RequestSemanticQuiesce()`，随后等待原 worker 的 done。quiesce 停止新维护单元准入，已准入单元沿原有预算完成，仍可能发出该单元链内后续 RPC；不排空 backlog，也不声称队列任务已经持久化。HTTP 与 worker 等待共享一个总截止时间，最多 8s，不能各自获得新 8s/10s；受控运行应为进程控制器的退出 grace 留出余量。启动失败等提前返回也会取消独立 worker context。
+实验模式收到信号后先等待 HTTP 成功排空，再调用原 live fanout `CancelFlights()` 清理 orphan，然后调用 M8 的幂等 `RequestSemanticDrain()`，随后等待原 worker 的 done。drain 停止新后台入队与索引/生命周期维护单元准入，唤醒处于空闲退让等待的 profile 准入并跳过退让延迟，并在剩余总预算内排空已入队 backlog 后使原 worker 退出；已准入单元沿原有预算完成，不通过延长 8s 总预算、丢弃任务或清零计数来放行。HTTP 与 worker 等待共享一个总截止时间，最多 8s，不能各自获得新 8s/10s；受控运行应为进程控制器的退出 grace 留出余量。启动失败等提前返回也会取消独立 worker context。
 
-只有 HTTP 已排空且 worker 已 join，才恰好发出一条 `semantic_shutdown_drained`：`http_drained` / `worker_joined` 为 true，`queued_tasks_at_request` / `active_work_at_request` 是请求 quiesce 时的计数；join 后重新取样的 `pending_semantic_tasks` 允许大于 0，`active_work_after_join` 必须为 0；另记 `drain_budget_ms`、实际 `elapsed_ms` 和 `forced_cancel:false`。`forced_cancel` 仅指维护 worker 被提前强制取消；HTTP 排空后的 fanout 清理由 `fanout_cleanup_after_http` 记录，不声称从未调用 `CancelFlights()`。无语义 worker 时计数为 0，同样确认一次。超时、HTTP 关闭错误或 join 状态不一致会强制取消原 worker context，记录 `semantic_shutdown_failed` 与错误，返回非零退出码；不得发成功确认。没有观察到的终态计数保留 null，不填 0。这不改变传输错误分类、来源验收、TTL、围栏、评分或性能统计分母。
+只有 HTTP 已排空且 worker 已 join，才恰好发出一条 `semantic_shutdown_drained`：`http_drained` / `worker_joined` 为 true，`queued_tasks_at_request` / `active_work_at_request` 是请求 drain 时的计数；join 后重新取样的 `pending_semantic_tasks` 与 `active_work_after_join` 均必须为 0；另记 `drain_budget_ms`、实际 `elapsed_ms` 和 `forced_cancel:false`。`forced_cancel` 仅指维护 worker 被提前强制取消或 join 后仍有残余任务被判定失败；HTTP 排空后的 fanout 清理由 `fanout_cleanup_after_http` 记录，不声称从未调用 `CancelFlights()`。无语义 worker 时计数为 0，同样确认一次。超时、HTTP 关闭错误、join 状态不一致或 `pending_semantic_tasks != 0` 会强制取消原 worker context，记录 `semantic_shutdown_failed` 与错误，返回非零退出码；不得发成功确认。没有观察到的终态计数保留 null，不填 0。这不改变传输错误分类、来源验收、TTL、围栏、评分或性能统计分母。
 
 ### 结构性日志事件
 
@@ -245,6 +261,9 @@ go func() { <-ctx.Done(); close(stopJanitor) }()
 越界时应怎么办：需要一个新的启动开关或新的可选组件 → 这是 M12 单模块改动（外加 M0 加配置字段、新组件自己的模块）。**但如果新组件需要访问其他模块的内部状态，那就是依赖方向被破坏了**，停下来按铁律 5 报告。
 
 ## 变更记录
+
+2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
+
 
 2026-11-12：原样映射复核 `Mode`，缺省 shadow 保持旧行为，显式 enforce 的放行与终态由 M8 负责；装配测试覆盖 enforce 和默认 shadow。
 
@@ -305,3 +324,5 @@ go func() { <-ctx.Done(); close(stopJanitor) }()
 2026-10-30：装配 M11 的 Accept 返回前观测层。`metrics.accept_timing.enabled` 打开时由 M12 显式 `net.Listen` 并把监听器交给 M11 包装，改走 `srv.Serve`（`ListenAndServe` 内部自 listen，外部拿不到 Accept 之前的窗口）；同时装配 `NewIngressTimingHooks()`（条件为 `latency_phases.enabled || accept_timing.enabled`）并以根 ctx 启动内核 accept 队列采样。启动日志 `gateway_started` 新增 `accept_timing` 字段。未打开时仍走 `ListenAndServe`，默认路径逐位不变；本项只做观测装配，不改排队、调度、转发与超时。
 
 2026-10-30 复核：删除「TCP keepalive 显式复刻 `ListenAndServe` 内部的 3 分钟周期」的说法——Go 1.27 的 `net/http` 已无 `tcpKeepAliveListener`，`ListenAndServe` 内部只有 `net.Listen` + `Serve`；包装层原先的显式设置把 keepalive idle 从默认 15 s 改成 180 s，属于观测开关改变传输行为，现已移除（M11 侧改动，见 api.md）。同时明确：观测开启存在计时与同步开销，不是零扰动。
+
+显式 semantic drain 在请求首快照后产生一次 `semantic_shutdown_drain_requested`，含 `drain_budget_ms`、`queued_tasks_at_request`、`active_work_at_request`、`profile_failures_at_request`。最终成功日志要求 profile 失败差值为 0；错误、超时或未清完输出失败事件和非零退出，不发成功事件。总预算继续最多 8 秒，默认关闭路径保持。

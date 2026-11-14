@@ -494,8 +494,9 @@ type Instance struct {
 	signals Signals
 
 	// 统计
-	totalRequests int64
-	totalFailures int64
+	totalRequests  int64
+	totalFailures  int64
+	capacityLedger *capacityLedger
 }
 
 // InstanceView 是 Instance 的一致性只读快照。
@@ -503,6 +504,8 @@ type Instance struct {
 // 调度器只读快照而不是直接读 Instance，避免在打分过程中实例状态被
 // 采集协程并发修改，导致同一次决策里各项信号来自不同时刻。
 type InstanceView struct {
+	Capacity           *CapacityObservation `json:"capacity_observation,omitempty"`
+	capacityLedger     *capacityLedger
 	ID                 string
 	Model              string
 	URL                string
@@ -553,6 +556,8 @@ func (in *Instance) snapshotWithHistory(history *[]float64, instances int) Insta
 		}
 	}
 	return InstanceView{
+		Capacity:           in.capacityLedger.snapshot(),
+		capacityLedger:     in.capacityLedger,
 		ID:                 in.ID,
 		Model:              in.Model,
 		URL:                in.URL,
@@ -573,6 +578,7 @@ func (in *Instance) snapshotWithHistory(history *[]float64, instances int) Insta
 
 // Registry 是全部实例的注册中心。
 type Registry struct {
+	capacityClock      *capacityClock
 	mu                 sync.RWMutex
 	byModel            map[string][]*Instance
 	byID               map[string]*Instance
@@ -620,6 +626,7 @@ const DefaultTPOTWindow = 8
 
 // Options 是注册中心的构造参数。
 type Options struct {
+	CapacityObserverEnabled bool
 	// EWMAAlpha 是 EWMA 平滑系数，取值范围 (0,1)。越大越贴近瞬时值。
 	// 默认 0.2 表示新样本占 20% 权重，能在"反应快"与"不抖动"之间取得平衡。
 	EWMAAlpha float64
@@ -671,6 +678,7 @@ func New(cfg *config.Config, opts Options) *Registry {
 	}
 
 	r := &Registry{
+		capacityClock:       newCapacityClock(opts.CapacityObserverEnabled),
 		byModel:             make(map[string][]*Instance),
 		byID:                make(map[string]*Instance),
 		modelCfg:            make(map[string]config.ModelConfig),
@@ -1080,8 +1088,15 @@ func (in *Instance) SetLastDecodeSampleAtForTest(at time.Time) {
 //     保留值是为了让"未知"仍有一个可参考的上下文（诊断接口会展示它），
 //     但调度器不会把它当成已知量使用。
 func (in *Instance) UpdateMetrics(m BackendMetrics) {
+	in.UpdateMetricsObserved(m, nil)
+}
+
+// UpdateMetricsObserved keeps legacy signal updates and evidence publication
+// in the same instance critical section. Evidence never gates those updates.
+func (in *Instance) UpdateMetricsObserved(m BackendMetrics, scrape *CapacityScrape) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
+	defer in.publishCapacityLocked(m, scrape)
 
 	s := &in.signals
 	valid := 0
@@ -1248,6 +1263,11 @@ func clampUnit(v float64) float64 {
 func (in *Instance) MarkMetricsStale(reason ...string) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
+	if l := in.capacityLedger; l != nil {
+		l.mu.Lock()
+		l.latest.Valid, l.latest.Unknown = false, "metrics_stale"
+		l.mu.Unlock()
+	}
 	in.signals.GPUValid = false
 	in.signals.BackendRunningVal = false
 	in.signals.QueueDepthVal = false

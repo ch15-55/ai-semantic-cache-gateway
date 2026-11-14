@@ -1,0 +1,72 @@
+{
+  "go_version": "go1.27.4 windows/amd64",
+  "CGO_ENABLED": "0",
+  "checks": [
+    {
+      "name": "test-gateway-retry",
+      "command": [
+        "go",
+        "test",
+        "-p=1",
+        "-mod=readonly",
+        "-timeout=180s",
+        "./cmd/gateway",
+        "-count=1"
+      ],
+      "exit_code": 0,
+      "seconds": 40.846
+    },
+    {
+      "name": "build-all",
+      "command": [
+        "go",
+        "build",
+        "-p=1",
+        "-mod=readonly",
+        "./..."
+      ],
+      "exit_code": 0,
+      "seconds": 9.788
+    },
+    {
+      "name": "structure",
+      "command": [
+        "go",
+        "run",
+        "./tools/structurecheck",
+        "-root",
+        "<absolute-repository-root>"
+      ],
+      "exit_code": 0,
+      "seconds": 3.918
+    }
+  ],
+  "all_checks_pass": true,
+  "scope": "Engineering source publication checks; no formal benchmark or real model execution",
+  "race": "NOT_RUN in this publication check; CGO disabled",
+  "initial_attempt": {
+    "go_version": "go1.27.4 windows/amd64",
+    "CGO_ENABLED": "0",
+    "checks": [
+      {
+        "name": "test-all",
+        "command": [
+          "go",
+          "test",
+          "-p=1",
+          "-mod=readonly",
+          "-timeout=180s",
+          "./...",
+          "-count=1"
+        ],
+        "exit_code": 1,
+        "seconds": 198.956
+      }
+    ],
+    "all_checks_pass": false,
+    "scope": "Engineering source publication checks; no formal benchmark or real model execution",
+    "race": "NOT_RUN in this publication check; CGO disabled"
+  },
+  "initial_failure": "Only cmd/gateway failed: system temporary directory access denied. Other packages passed; rerun only cmd/gateway with task-owned TEMP/TMP and MAAS_DRAIN_E2E_ARTIFACTS.",
+  "artifact_policy": "TEMP/TMP and MAAS_DRAIN_E2E_ARTIFACTS use task-owned external output directories"
+}

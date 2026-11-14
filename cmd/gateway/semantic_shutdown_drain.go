@@ -43,6 +43,7 @@ type semanticShutdownDrainReceipt struct {
 	QueuedAtRequest, ActiveAtRequest                   int
 	PendingAfterJoin, ActiveAfterJoin                  int
 	DrainBudgetMS                                      int64
+	ProfileFailuresDuringDrain                         int64
 	ElapsedMS                                          float64
 }
 
@@ -54,17 +55,19 @@ func (r semanticShutdownDrainReceipt) fields() map[string]any {
 		"fanout_cleanup_after_http": r.FanoutCleanupAfterHTTP,
 		"queued_tasks_at_request":   nil, "active_work_at_request": nil,
 		"pending_semantic_tasks": nil, "active_work_after_join": nil,
+		"profile_failures_during_drain": nil,
 	}
 	if r.Requested {
 		values["queued_tasks_at_request"], values["active_work_at_request"] = r.QueuedAtRequest, r.ActiveAtRequest
 	}
 	if r.WorkerJoined {
 		values["pending_semantic_tasks"], values["active_work_after_join"] = r.PendingAfterJoin, r.ActiveAfterJoin
+		values["profile_failures_during_drain"] = r.ProfileFailuresDuringDrain
 	}
 	return values
 }
 
-func drainSemanticShutdown(budget time.Duration, cancelFlights func(), shutdownHTTP func(context.Context) error, worker *semanticShutdownWorker) (receipt semanticShutdownDrainReceipt, err error) {
+func drainSemanticShutdown(budget time.Duration, cancelFlights func(), shutdownHTTP func(context.Context) error, worker *semanticShutdownWorker, requested ...func(cache.SemanticQuiesceSnapshot)) (receipt semanticShutdownDrainReceipt, err error) {
 	started := time.Now()
 	receipt.DrainBudgetMS = budget.Milliseconds()
 	defer func() { receipt.ElapsedMS = float64(time.Since(started)) / float64(time.Millisecond) }()
@@ -110,6 +113,11 @@ func drainSemanticShutdown(budget time.Duration, cancelFlights func(), shutdownH
 	if first.QueuedTasks < 0 || first.ActiveWork < 0 {
 		return fail(fmt.Errorf("invalid semantic quiesce request snapshot"))
 	}
+	for _, observe := range requested {
+		if observe != nil {
+			observe(first)
+		}
+	}
 	select {
 	case <-worker.done:
 	case <-ctx.Done():
@@ -121,18 +129,27 @@ func drainSemanticShutdown(budget time.Duration, cancelFlights func(), shutdownH
 	last := worker.quiesce()
 	receipt.WorkerJoined = true
 	receipt.PendingAfterJoin, receipt.ActiveAfterJoin = last.QueuedTasks, last.ActiveWork
+	receipt.ProfileFailuresDuringDrain = last.ProfileFailures - first.ProfileFailures
 	if err := ctx.Err(); err != nil {
 		return fail(fmt.Errorf("shutdown budget exhausted at final semantic snapshot: %w", err))
 	}
-	if last.QueuedTasks < 0 || last.ActiveWork != 0 {
-		return fail(fmt.Errorf("invalid semantic snapshot after worker join"))
+	if last.QueuedTasks != 0 || last.ActiveWork != 0 {
+		return fail(fmt.Errorf("semantic shutdown left %d pending tasks and %d active work after join", last.QueuedTasks, last.ActiveWork))
+	}
+	if receipt.ProfileFailuresDuringDrain != 0 {
+		return fail(fmt.Errorf("semantic shutdown observed %d new profile dependency failures during drain", receipt.ProfileFailuresDuringDrain))
 	}
 	worker.cancel()
 	return receipt, nil
 }
 
 func shutdownWithSemanticDrain(budget time.Duration, cancelFlights func(), shutdownHTTP func(context.Context) error, worker *semanticShutdownWorker, logger *accesslog.Logger) error {
-	receipt, err := drainSemanticShutdown(budget, cancelFlights, shutdownHTTP, worker)
+	receipt, err := drainSemanticShutdown(budget, cancelFlights, shutdownHTTP, worker, func(first cache.SemanticQuiesceSnapshot) {
+		logger.Info("semantic_shutdown_drain_requested", map[string]any{
+			"drain_budget_ms": budget.Milliseconds(), "queued_tasks_at_request": first.QueuedTasks,
+			"active_work_at_request": first.ActiveWork, "profile_failures_at_request": first.ProfileFailures,
+		})
+	})
 	values := receipt.fields()
 	if err != nil {
 		values["error"] = err.Error()

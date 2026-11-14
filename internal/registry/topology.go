@@ -64,8 +64,10 @@ func (r *Registry) UpsertModel(mc config.ModelConfig) (added, updated int) {
 			in.Weight = e.Weight
 			in.MaxCtx = maxCtx
 			if identityChanged {
+				in.capacityLedger.retire()
 				r.identityGeneration++
 				in.IdentityGeneration = r.identityGeneration
+				in.capacityLedger = r.capacityClock.newLedger(mc.Name, e.ID, mc.BackendModel, revision, r.identityGeneration)
 			}
 			in.mu.Unlock()
 			// 全局 ID 索引也要跟着走（实例可能被改到另一个模型名下）。
@@ -97,6 +99,7 @@ func (r *Registry) UpsertModel(mc config.ModelConfig) (added, updated int) {
 		kept := r.byModel[mc.Name][:0]
 		for _, in := range r.byModel[mc.Name] {
 			if _, gone := existing[in.ID]; gone {
+				in.retireCapacity()
 				delete(r.byID, in.ID)
 				continue
 			}
@@ -122,6 +125,7 @@ func (r *Registry) newInstance(e config.EndpointConfig, mc config.ModelConfig) *
 	}
 	r.identityGeneration++
 	return &Instance{
+		capacityLedger:     r.capacityClock.newLedger(mc.Name, e.ID, mc.BackendModel, effectiveBackendRevision(mc), r.identityGeneration),
 		ID:                 e.ID,
 		Model:              mc.Name,
 		URL:                e.URL,
@@ -165,6 +169,7 @@ func (r *Registry) RemoveModel(name string) int {
 
 	insts := r.byModel[name]
 	for _, in := range insts {
+		in.retireCapacity()
 		delete(r.byID, in.ID)
 	}
 	delete(r.byModel, name)
@@ -181,6 +186,7 @@ func (r *Registry) RemoveEndpoint(id string) bool {
 	if !ok {
 		return false
 	}
+	in.retireCapacity()
 	delete(r.byID, id)
 
 	list := r.byModel[in.Model]

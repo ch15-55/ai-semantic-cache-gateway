@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased] — 2026-11-14 engineering source sync
+
+- 同步封存联合候选的流式缓存守卫、L3 生命周期与正常停止排空、请求级检索及容量诊断、Mock SSE 修复，以及对应测试和接口契约。
+- 保留默认关闭的实验开关；不应用后续路由参数试验。正式性能验收与真实模型性能尚未完成。
+- 当前证据和限制见 [成果同步记录](docs/experiments/current-results-20261114/README.md)。
+
 本文件遵循 Keep a Changelog 的结构，并采用语义化版本管理。
 
 ## [0.1.1] - 2026-10-31

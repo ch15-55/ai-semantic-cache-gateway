@@ -1,6 +1,12 @@
 # 接口文档 · M11 接入层
 
+2026-11-13 语义交付热度确认：向 M8 SemanticInput.DeliveryContext 传入 HTTP r.Context，保持原查询预算 context 独立。在 recordCacheHit 的完整回放写入返回后调用 Entry.CompleteSemanticDelivery，写成功传 true、错误及兜底传 false。M8 私有回执负责幂等和未选择结果的 context 结束回收。HTTP 协议和既有成功/错误统计口径保持，确认仅表示服务端写入成功。
+
+2026-11-13：仅 `execution_core=staged` 且显式 `overlap_upstream=true` 时，本地规划通知改为非阻塞消费后启动唯一上游；已完成查询直接消费，未收到真实通知则记 `unknown`，不伪造候选或 MISS。新增无正文标量 `request_execution_staged_overlap=true` 标明该路径。上游响应头先到不取消仍在原预算内的完整 M8 查询；未决期间不输出正文或启动重试。完整合法 HIT 仍可胜出，沿原生成取消、同步 Response.Close、真实工作释放及 Join 回放顺序收口；完整 MISS/失败/原预算超时复用同一次 Do。Score/margin、完整证明与最终围栏、查询预算和真实故障归因均不变。未开启 overlap 的 staged、modular、legacy 语义不变；此修复不声称未复验的延迟收益。
+
 ## 职责与边界
+
+2026-11-13 独审收口：成功 Do 返回后的新增客户端取消处理仅限上述显式 staged overlap；其他 core 保留原成功响应优先顺序。`live_fanout` 使用 `JoinHandle.Context()` 所有的 producer，不因 leader HTTP context 先取消而 Close/Fail 尚有订阅者的健康生成；最后一个 subscriber 离开后的取消与回收仍走原合同。
 
 负责**对外 HTTP 契约**与**单请求的编排**：
 
@@ -23,12 +29,56 @@
 | --- | --- |
 | `internal/api/ingress_timing.go`、`internal/api/scalar_observation.go`、`internal/api/server.go`、`request_execution.go`、`errors.go`、`retry.go`、`cache_handler.go`、`observability.go`、`affinity.go`、`admin_models.go`、`test_fixture.go`、`response_commit.go` | ✅ 本模块 |
 | `internal/api/*_test.go` | ✅ 本模块 |
+| `internal/api/ordinary_stream.go` | ✅ 隔离 ordinary-lifecycle 候选的唯一读取 pump、真实 cleanup/join/归还屏障及 request-local fixture 观察缝 |
 | `internal/backend/`、`internal/cache/`、`internal/registry/`、`internal/routing/`、`internal/prefix/`、`internal/ratelimit/`、`internal/metrics/`、`internal/accesslog/`、`internal/estimate/` | ❌ 只通过各自接口文档描述的接口调用，**不修改** |
 | `internal/config/` | ❌ 只读 |
 | `cmd/gateway/` | ❌ 调用方（装配） |
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+联合离线候选（2026-11-14）：以封存891为共同基线，合入893的M8诊断、892的普通SSE生命周期与C07容量/采集观察。server.go逐处保留两侧改动，不以任一整文件覆盖另一侧。普通源stream独占pump；replay/subscriber不冒充真实Do，容量entry只在真实adapter callback提交，WroteRequest不增加Do计数。默认capacity/QueryMemo关闭；phases与完整日志边界保持C07契约。旧组件/P06资格不转移；联合源码/CFG须绑定新binary，当前NOT_BUILT且Go/build/gofmt/HTTP/native均NOT_RUN。
+
+### 被动容量观察闭环（2026-11-14，待窗口验证）
+
+D01：每次 prepareAttempt/trace 对应一个工厂 CapacityDoEntry，实际 callback 提交，
+同 entry 重复 record 幂等且标 duplicate_entry_notification；真实第二个 Do 要重新
+prepare，拥有独立 trace/序号，不能复用第一次 WroteRequest 记录。handle 不值复制，
+必须由 M4 工厂取得，非 nil 零值不在支持契约内。父 trace 回调不在新增 observer 锁内调用。
+WroteRequest 可能在一个逻辑 Do 中多次回调，既不是 Do 计数、首字节或首正文，
+没有回调表示未观测，不表示未写字节。普通 scalar 没有新增 GotFirstResponseByte 或
+通用独立 Do-return，不能拿 visible/Flush/finalize 代填这些端点。
+scalar elapsed_ns 减本请求 handler start；capacity elapsed_ns 减所属 Registry 的
+epoch 起点，两种 elapsed 不能直接相减。A!=inflight，D!=远端物理执行；point/sample/
+choice/Do 的 Valid 独立，不能相互替代；计数、匹配覆盖和 UNKNOWN 分母分别呈现。
+maxRetries+1 项的上界不证明没有 dropped；精确 drop 数及同时发生的全部原因未证明，
+capacity_unknown 单一字段可能后因覆盖前因，不能声称完整保留多故障原因或全局内存上限。
+
+成本归因：phasesOff/capacityOff 到 phasesOff/capacityOn 是既有 scalar+capacity 整包
+新增成本。纯 capacity 增量比较必须两臂已启用相同 legacy scalar/phases、保持同一
+log_decisions 与完整其余配置/源码/输入。现组件 benchmark 两臂已有 scalar，只能说明
+组件成本，不外推 native。完整日志 JSON/global RSS 与原生端到端开销仍 UNKNOWN。
+
+正常 M12 入口启用 capacity observer 后，M11 复用现有
+`scalar_observation`（即使 latency_phases 未启用），不增第二 reader/observer。
+`recordDecisionEvidence` 在最终选点时保留有界 choice handle；原 prepareAttempt
+只包装 trace，实际 callback 执行才 `StartDo`，skip 不产生实际 attempt。
+
+`gateway_observation.capacity_choices` 保存按值冻结的 observation/selected/do_count；
+`attempts[].capacity` 保存同 epoch 的 selected/actual_do、choice_do_ordinal、
+attempt_in_request 和有效/UNKNOWN 原因。第二请求 attempt/choice 保守标 retry；
+原始点计数仍保留，不从最终 backend 字段倒填早先 attempt。
+noDo、missing_admission、重复同一 choice Do、retired_generation、计数溢出、记录溢出
+均明确 UNKNOWN。日志上界仍为 maxRetries+1 个 choice/attempt，溢出后全局实际 Do
+仍计数，capacity_unknown 说明本请求记录不完整。快照按值复制，后续回调不可修改。
+
+未改 SSE reader、winner、缓存、取消、重试次数、账户、错误响应及 HTTP trace 语义。
+OFF 不输出新 capacity JSON 字段。ON 增加取时/锁/固定计数/JSON 字节和 scalar 记录，
+开销 UNKNOWN，必须同构建 OFF/ON 配对实测。既有完整 candidate 日志启用时增加
+candidate_scores[].capacity_observation；未开启完整决策日志时不自动强开。
+
+
+2026-11-13 响应依据实验：当 M0 answer_guard 启用，完整非流式或重建 SSE 响应交给 M8 ValidateCacheAnswer，必须在精确写回、Complete 唤醒缓存等待者和语义入队之前。拒绝不修改已经由源端返回给当前请求的内容/状态；记录固定 cache_answer_rejected 原因，Fail 等待者以便各自回源。启用配置仅允许 complete_replay。读取侧仍由 M8 复核，不放宽原上下文、版本或取消围栏。
 
 ### 安全与控制面一致性修复（2026-11-11）
 
@@ -46,7 +96,7 @@
 
 访问日志增加不可变 `decode_guard_decision`，以及 `decode_guard_observation_submitted`、实际 `decode_guard_observation_at`、T/D 目标、单位/来源或排除原因。这些字段不进入业务 HTTP 响应；submitted 仅表示上报事实，不保证 M7 将其纳入模型。关闭 DG22 时无新观测调用。S1 的原抽签仍为原选择锚点，M11 不评分、不重抽签、不决定改选。
 
-2026-11-04（B24 原型）：`cache.l3.execution_core: staged` 复用 modular 请求核心及其适用范围，仅在调度选点前消费本次 `SemanticInput.Progress.Stage1()` 的真实本地规划进度。`candidates` 等待完整原查询结论再决定是否派发；`definite_miss`、`escalate` 立即进入原唯一上游链；更早的查询终结直接解开等待。候选只是必要条件，不替代任何 M8 安全判定；没有新增固定等待宽限、预算或命中捷径。等待不持 M11 选择锁，不创建 M7 预留或 M4 真实工作，始终计入客户端端到端与网关等待。依赖失败/超时沿原 failure-open；客户端取消仍为 499，真实响应 Close、工作释放和查询 join 顺序不变。legacy/modular 原行为不变。新增无正文标量 `request_execution_stage1_verdict`（`candidates`/`definite_miss`/`escalate`/`lookup_complete`/`client_canceled`/`unknown`）与实际单调等待 `request_execution_dispatch_wait_ns`；前者在查询先终结时不推断未消费的规划状态，二者不证明远端工作已减少。工程原型尚无性能成绩。
+2026-11-04（B24 原型，`overlap_upstream=false` 时保留）：`cache.l3.execution_core: staged` 复用 modular 请求核心及其适用范围，仅在调度选点前消费本次 `SemanticInput.Progress.Stage1()` 的真实本地规划进度。`candidates` 等待完整原查询结论再决定是否派发；`definite_miss`、`escalate` 立即进入原唯一上游链；更早的查询终结直接解开等待。候选只是必要条件，不替代任何 M8 安全判定；没有新增固定等待宽限、预算或命中捷径。等待不持 M11 选择锁，不创建 M7 预留或 M4 真实工作，始终计入客户端端到端与网关等待。依赖失败/超时沿原 failure-open；客户端取消仍为 499，真实响应 Close、工作释放和查询 join 顺序不变。legacy/modular 原行为不变。新增无正文标量 `request_execution_stage1_verdict`（`candidates`/`definite_miss`/`escalate`/`lookup_complete`/`client_canceled`/`unknown`）与实际单调等待 `request_execution_dispatch_wait_ns`；前者在查询先终结时不推断未消费的规划状态，二者不证明远端工作已减少。工程原型尚无性能成绩。
 
 2026-11-04：modular 核心新增 `invoke(sendCtx, callback) (response, error, called)`，实际传入完整 `WithRequestID`、scalar trace 与连接等待包装后的发送 context。若该 context 在检查时已取消，不进入 adapter callback，`called=false`；legacy 仍无条件调用一次 callback。scalar trace 包装不发布派发事件，只在 callback 进入时提交 dispatch、Do 计数和 Do 起止观测。进入 callback 后的取消、错误或 panic 都不能追溯成 skip；panic 沿原清理/传播路径处理。
 
@@ -56,7 +106,7 @@
 
 2026-11-04：`cache.l3.execution_core` 缺省/`legacy` 保留既有 `overlap_upstream` 行为；`modular` 选择 `request_execution.go` 的独立请求协调器，不依赖 `overlap_upstream=true`。首版仅接管已启用 L3、流式、complete-replay 且 Join 确认 leader 的精确 MISS；其余协议、exact HIT、非流式和 live-fanout 复用原路径。M3 适配/SSE、M8 安全与存储、M4/M7 预留和真实工作生命周期直接复用当前父版本 v19-r2 的接口与测试，连接处另行验证。
 
-新协调器拥有一个查询任务和一个生成 context，以互斥状态转换选择缓存或上游。合法 HIT 先获胜时取消未采用的生成；成功上游响应头先返回而查询未结束时，选择该响应、取消查询并停止等待，迟到 HIT 不得反向取消已选上游。响应头仅是选择边界，不是首正文或生成结束；真实工作仍同步关闭同一 reader 后才释放。失败/非成功上游不触发提前选择，仍接收缓存结论；同时发生的真实上游错误不因缓存 HIT 被掩盖。被放弃的查询结果不用于新的语义 profile 写回，记录 `request_execution_semantic_writeback_skipped`；独立 L1/L2 和 Join 完成不受影响。协调器选择状态不能伪装成 M8 签发的最终 lookup；未放弃分支仍原样传入实际结果，因此 low_margin 的私有绑定与抑制规则不变。
+非显式 staged overlap 的协调器拥有一个查询任务和一个生成 context，以互斥状态转换选择缓存或上游。合法 HIT 先获胜时取消未采用的生成；成功上游响应头先返回而查询未结束时，选择该响应、取消查询并停止等待，迟到 HIT 不得反向取消已选上游。响应头仅是选择边界，不是首正文或生成结束；真实工作仍同步关闭同一 reader 后才释放。失败/非成功上游不触发提前选择，仍接收缓存结论；同时发生的真实上游错误不因缓存 HIT 被掩盖。被放弃的查询结果不用于新的语义 profile 写回，记录 `request_execution_semantic_writeback_skipped`；独立 L1/L2 和 Join 完成不受影响。协调器选择状态不能伪装成 M8 签发的最终 lookup；未放弃分支仍原样传入实际结果，因此 low_margin 的私有绑定与抑制规则不变。
 
 终态访问记录前同步取消并 join 查询，保留 `request_execution_core`、`request_execution_selected_outcome`、`request_execution_lookup_abandoned`、`request_execution_cleanup_*`、实际查询完成时刻及迟到 HIT/panic 字段。查询诊断和观察对象必须等 join 后才读取，不能与取消中的任务并发读取。原 `semantic_overlap_*` 的派发/取消/响应关闭/真实工作释放字段沿用。DONE 后的 cleanup 仍计入完整请求生命周期；原生 SSE 指标和真实 HTTP reader-end 分开保留，结构改善不代表性能收益。不增加 HTTP 路由、响应头或 M2 标签。
 
@@ -225,7 +275,7 @@ func New(cfg *config.Config, log *accesslog.Logger, adapter backend.Adapter, sel
 
 `cache.read_only` 默认 false；true 时由 M8 全局禁止缓存写入与命中晋升，查读、缓存键与七项 scope 不变。此时 fixture seed 即使返回201也不能证明发生写入。质量评估应先通过独立可写 gateway 导入并完成 count/readback 核验，再停止导入进程，让只读评估 gateway 读取同一向量集合；held-out 改写、MISS 及缓存晋升不得改变冻结知识库。该模式不新增 M11 路由、请求头或错误码。
 
-流式成功响应在完整 `[DONE]` 后重建一个 `chat.completion`：拼接可解析的 `choices[].delta.content` / `message.content` 字符串，保存为单个 assistant message；保留最后非空 id/model、最后非零 created、最后非 null usage JSON 和最后非 null finish_reason（空时默认 stop）。没有正文或收集溢出时不写此响应。该格式用于单 choice 普通文本夹具，不承诺保留原始多 choice、工具调用或扩展诊断字段。
+流式成功响应在完整 `[DONE]` 后重建一个 `chat.completion`。2026-11-13 答案闭环补正：重建前校验有界原始 SSE 事件，按 SSE 换行合并 data，支持无空格 data、CRLF 和注释；必须是 index=0 的单 choice 普通 assistant 文本，且明确以唯一 `finish_reason=stop` 结束后才收到 `[DONE]`。错误/非法 JSON、重复或歧义字段、不支持的回答字段、其他角色/choice、工具调用、缺失/截断终止或结束后的正文均放弃写缓存和 complete-replay；不再跳过坏帧或合成 stop 作为完成依据。源流仍原样转发当前请求，等待者自行回源。usage-only 尾帧允许；id/model 若重复出现须一致。通过后拼接 `delta.content` / `message.content`，保存单个 assistant message，保留最后非空 id/model、最后非零 created、最后非 null usage JSON；没有正文或收集溢出不写。原始 SSE 严格校验仅在 M8 AnswerGuardEnabled() 为 true 时启用；守卫关闭时保留既有提取兼容语义。非 2xx 响应在所有模式均不写缓存；complete_replay 的请求取消亦不写，live_fanout 仍按独立 producer 生命周期收口。原答案守卫继续独立核对输出合同和可证明数值，不证明任意事实正确性。
 
 缓存流式回放生成一个完整正文的 `chat.completion.chunk` data 事件，再生成带完整空行分隔的 `data: [DONE]`。保留 id/model、usage、正文及首 choice 的 finish_reason；delta.role 固定 assistant，created 使用回放时 Unix 秒。原始 role-only、注释/keepalive、SSE event/id 控制、分片边界和 `[DONE]` 原始字节不进入缓存值，回放时不会逐帧还原；非流式回放仍返回裸完整 JSON。真实 tokenizer 用量不得由合成夹具的 usage 数字推定。
 
@@ -289,17 +339,21 @@ M3 精确识别的本机 dial 端口/缓冲/句柄耗尽仍返回既有 HTTP 502
 
 ### 有界请求标量观测（2026-11-03）
 
-复用 `metrics.latency_phases.enabled`。关闭时不创建 scalar observer、不挂新增 `httptrace`、不输出以下字段。开启时普通已鉴权 tenant/model 可观察无正文数值；原 `MAAS_GATEWAY_ENABLE_L3_DIAGNOSTICS` 的 loopback/test-* 完整 `SemanticTrace` 限制不变。
+scalar 的生效条件为 `metrics.latency_phases.enabled OR routing.capacity_observer.enabled`。
+两者均 OFF 时不创建 scalar、不挂其 httptrace、不输出 gateway_observation。
+capacity-only 会启用整个既有有界 scalar 及 capacity 扩展，不自动开启 phaseStats、
+handler_enter_unix_ns、M8 SemanticInput.Observer 或完整 log_decisions。
+普通已鉴权 tenant/model 可观察无正文数值；完整 SemanticTrace 的原 loopback/test-* 限制不变。
 
-每个既有 request access log 增加 `handler_enter_unix_ns`，直接取 handler 原有 `start := time.Now()` 的 UnixNano，不从日志时间或 Accept 字段推算。`gateway_observation` 是不可变快照：
+仅 latency_phases 开启时，既有 request access log 增加 `handler_enter_unix_ns`，直接取 handler 原有 `start := time.Now()` 的 UnixNano，不从日志时间或 Accept 字段推算。`gateway_observation` 是不可变快照：
 
-- `v:1`；`attempts` 最多 `maxRetries+1` 项，每项含 `adapter_dispatch`、`wrote_request_first`、`wrote_request_last`、`wrote_request_count`、`write_errors`。dispatch 表示调用 Adapter.Do 前取样，绝不表示已写上游；WroteRequest 表示 HTTP transport 请求写出回调（可能有错误/内部重试），公有 HTTPAdapter 黑盒测试验证 context trace 传播。未回调时端点为 null，count=0 不证明没有实际写出。
+- `v:1`；`attempts` 最多 `maxRetries+1` 项，每项含 `adapter_dispatch`、`wrote_request_first`、`wrote_request_last`、`wrote_request_count`、`write_errors`。dispatch 表示调用 Adapter.Do 前取样，绝不表示已写上游；WroteRequest 表示 HTTP transport 一次写请求尝试完成回调（可能有错误/内部重试），公有 HTTPAdapter 黑盒测试验证 context trace 传播。未回调时端点为 null，count=0 不证明没有实际写出。
 - `upstream_first_visible` 复用已有完整 SSE 可见 content 事件的实际时刻，排除 role-only/usage/[DONE]，不是原始首 body 字节；`downstream_first_visible_flush_return` 表示对应 Flush 已返回，不能证明客户端接收。live subscriber 以自身真实写出后的时刻记录，producer 向 journal 的 Flush 不冒充客户端 Flush。
 - `response_terminal` 是已测终结写出/Flush 返回，`response_terminal_kind` 为 `nonstream_write_return` / `cache_response_write_return` / `sse_done_flush_return` / `live_sse_done_flush_return`；表示调用返回而非成功交付。缺少该见证时为 null/空枚举，不能用错误响应已记录推断终结写出时刻。`handler_finalize` 在公共 logAccess 入口另行取样，包含此前 drain/缓存等工作，既非网络 EOF 也非 handler 返回时刻。
 
 所有事件对象为 `{unix_ns,elapsed_ns}`：epoch 直接取该事件实际 `time.Time`，duration 使用同进程单调时钟减 handler start，真测零保留 0、缺事件为 null。非流式不伪造可见首内容；cache replay 只提供已见证的返回事件、不伪造 upstream/可见 Flush。两进程 epoch 差只能作有符号、受墙钟误差影响的辅助观测；不使用总体 P99 相减或 epoch 投影。
 
-M11 在同一开关开启时为 `SemanticInput.Observer` 提供请求独立的 `cache.SemanticObserver`，在 `LookupSemantic` 返回后将不可变 `SemanticLookupResult.Observation` 写入 `semantic_observation`，字段、固定枚举、各段 wait/work 与共享任务来源详见 M8 `cache.md`。nil 快照缺席；不启用完整 trace、不新增 HTTP 头、不改 payload、缓存/路由判定或取消预算。共享依赖与请求等待可重叠，不能相加冒充独占阶段。
+M11 仅在 `metrics.latency_phases.enabled` 开启时为 `SemanticInput.Observer` 提供请求独立的 `cache.SemanticObserver`，在 `LookupSemantic` 返回后将不可变 `SemanticLookupResult.Observation` 写入 `semantic_observation`，字段、固定枚举、各段 wait/work 与共享任务来源详见 M8 `cache.md`。nil 快照缺席；不启用完整 trace、不新增 HTTP 头、不改 payload、缓存/路由判定或取消预算。共享依赖与请求等待可重叠，不能相加冒充独占阶段。
 
 candidate14 仅扩展 M8 所有的有界 workflow/pool 标量及实际 slot hold 统计，具体 JSON 字段和单位以 M8 `cache.md` 为准。M11 不筛除新公开字段，也不重建或归零查询结果：非流式直接将完整 `semanticLookup` 传给 `StoreSemantic`，流式将同一结果随 `streamCacheCtx` 传入完整响应收尾。因此原不可变 `Observation` marker 可用于 M8 在请求所属的 speculative/profile 任务上显式继承 observer bool，无需新增 M11/M12 开关；无 marker 的 profile 不计时，不得变为实例 sticky 开关或在日志快照后回写。新增 request 字段仍只在非 nil `semantic_observation` 内可见；M8 Stats 经既有业务密钥鉴权的 `GET /debug/cache` 原样序列化，其覆盖面必须标明 `observer_workers_only`，不能冒充所有请求/后台任务或完整池生命周期。固定有界字段仍会增加单条 access JSON 与 debug Stats 字节数；M8 当前报告 Go snapshot struct 实测 504 B（不等于 JSON 大小），本轮单个 `semantic_observation` JSON 设计上界为 1536 B，须由 M8 freeze 实测证明，M11 此处不宣称大小验收已通过。该设计上界不改变既有窗口、日志总量或准入额度保护；不把缺测填零或把计数差推成完整生命周期。
 
@@ -612,6 +666,8 @@ const maxRetries = 1  // 最多重试 1 次（即总共 2 次尝试）
 
 ### 缓存编排
 
+2026-11-13 完整回放候选：普通 Join、流式 JoinLive 和 semantic overlapJoin 均传入同次 M8 LookupResult.Input，不由 M11 重造问题或证明。历史条目、并发回填、完成态等待者及远端结果的答案/版本校验由 M8 统一负责；JoinNotApplicable 继续既有回源路径。活跃 live subscription 仍按独立 producer 转发，终态降级的完整结果服从相同守卫。HTTP 路由、响应头与默认开关不变。
+
 | 方法 | 语义 |
 | --- | --- |
 | `buildLookup(...)` | 组装 M8 的 `KeyInput` 与 `CheckInput` |
@@ -626,6 +682,12 @@ const maxRetries = 1  // 最多重试 1 次（即总共 2 次尝试）
 **缓存流式响应**的处理在 `pipeStream` 内：命中的流式请求会按 SSE 逐条回放缓存内容；未命中时边转发边累积，完成后写入。
 
 ### 流式转发的写出粒度（`pipeStream` 的转发循环）
+
+2026-11-13 隔离 ordinary-lifecycle 候选（NOT_RUN）：仅非 live 的源 SSE 由 `ordinarySSEPump` 独占同一 pooled buffered reader；handler 从无缓冲 rendezvous 接收独立行片段、已缓冲分隔与 ready 快照，不并发 Read/Peek。pump 最多另持有一个待交付片段，不能据此证明任意巨行堆峰值。既有直播完整帧路径不切换 pump；不增加训练、重派发或默认参数。
+
+正常 DONE 仍按既有字节/分隔写出并 MarkStreamComplete，随后停止转发读取，M3 在同一 reader 上清理。取消/写错误关闭 stop 并经 M3.Abort 非 drain 解 Read。pump 停读后调用 M3.CloseInBackground，再等待真实 Response.CleanupDone，之后才退出；handler 等 cleanup、真实 pump done 及取消 watcher 退出后执行实际 ReleaseSSEReader，各适用终态 guard/OnRequestEnd/WorkTicket.Finish/容量通知在其后。API Close 返回、cleanup、pumpJoin 与 lookupJoin 各自有真实位置；M3 drain 从不等待 pump join，故无自等。原 EOF/读错误的既有线端终态保持，写错误不新增补 DONE，不将不完整材料入缓存。Do 前 lease Commit/CommitRegistered 是预留移交，不属于此终态屏障。
+
+同包 fixture 可通过 request context 键 `ordinaryLifecycleHooksKey{}` 注入 `*ordinaryLifecycleHooks`：`Event func(ordinaryLifecycleEvent)` 仅作非阻塞观察，不能改变状态或阻塞归还；`BeforePumpExit func(*ordinarySSEPump)` 是真实 pump 在 cleanup 完成后、最外层退出前的显式 HOLD；`BeforeRead func(*ordinarySSEPump, uint64)` 位于该 pump 每次主循环 ReadBytes 调用之前，序号从1递增（不是底层 Read 次数或 M4 attempt_seq），可让 fixture 等 writerEntered 后再由同 pump 真正调用下一 Read。已缓冲 separator 的非阻塞读取不另编号。nil hooks 不增加生产先后约束，Event 不能充当门。两个有意门由 fixture 提供取消/teardown 解除能力，不另起读取者。Event 带真实 Pump/Reader/Response/Instance/Work/Guard/Lease 指针 ID，事件名和资源对应见隔离交接材料；它们不是新路由反馈/训练输入或 final 证据的替代物。实际归还入口事件在归还调用之前发出，fixture 必须独立检查资源状态，不能靠 spy 阻止早归还。
 
 转发循环**按 SSE 事件**写出，而不是按物理行写出——每个输出增量（`data: ...\n` 加它的结束空行）**一次 `Flush`**。
 
@@ -1192,6 +1254,17 @@ tpot_crosscheck_consistent=true
 常规 SSE JSON 的可见内容检查先以 `json.Valid` 校验完整事件，再借用原始字节读取 `choices[].delta.content`，不为每个事件反射分配对象。重复键、转义键或匹配字段的大小写变体回退既有 `encoding/json` 解码，以保留字段合并及类型校验语义；无效 JSON、choice/delta 类型错误仍不能计入可见内容。事件边界、原始字节、计量时刻和 Flush 判据均不改变。
 
 ## 变更记录
+
+2026-11-14 D01：同步 phases OR capacity 启用条件、独立 entry/trace 生命周期、WroteRequest/两类 elapsed/分母/有效位和成本归因边界；仅文档收口，API runtime 待新定向票。
+
+2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
+
+
+- 2026-11-13（隔离 ordinary-lifecycle 候选，NOT_RUN）：普通源 SSE 新增唯一读取 pump；M3 提供 Abort/CleanupDone 后接入同 reader 清理、真实 pump/watcher join、池归还及终态账户偏序。live、训练、默认参数和旧异常线端语义不扩展。增加 request-local 同包 fixture 观察缝；Go/build/test/格式检查待新签票。
+
+2026-11-13：M11 所有 Join/JoinLive 调用绑定原 Lookup 输入；新增历史合法条目兼容、拒绝条目真实回源及 overlap 回填的定向用例。原闭环等待者用例同步传入输入。候选尚待独立 Go 窗口验证。
+
+2026-11-13：显式 staged + overlap 在原查询预算内并行唯一 Do，并保留完整缓存裁决优先；候选/通知缺席不再阻塞派发，也不构成 MISS。早响应头不得取消待决查询；完整 HIT、MISS、原超时和客户端取消继续按原 Close/工作释放/Join 顺序闭合，保持真实失败及投机计量。默认 staged、modular、legacy 不变。
 
 2026-11-11：核对并冻结 M11→M8 裸 chat.completion JSON 缓存值格式、流式重建/回放字段与控制事件边界；明确隔离 seed 入口不调用上游生成、语义写入异步及只读模式201不证明写入，外部导入须通过可写实例完成count/readback。未新增生产 HTTP 接口或修改M11运行行为。
 

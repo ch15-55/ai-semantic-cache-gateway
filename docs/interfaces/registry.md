@@ -20,6 +20,59 @@
 
 ## 对外接口
 
+### 被动容量观察闭环（2026-11-14，待窗口验证）
+
+`Options.CapacityObserverEnabled` 默认 false；`Registry.CapacityObserverEnabled()`
+可用于正常装配/请求入口。关闭时不分配 clock/ledger。开启时每个 Registry 有随机
+epoch 及同一个 Go 单调时钟起点，每个后端身份代次有独立固定 ledger；原地改 URL、
+model/revision 或删除均 retire 旧 ledger，不把旧在途/采集重新标成新代。
+
+`InstanceView.Capacity *CapacityObservation` 是与信号快照一起复制的值证据：
+identity 为 epoch/model/backend ID/backend model/revision/generation；Captured、
+sample.start/receive/publish 都含 unix_ns、elapsed_ns、累计 admitted、do_started、
+valid、unknown。elapsed_ns 仅在同 epoch 中比较。sample 同时记录 scrape_sequence、
+queue/running 的值和各自 valid；Valid 表示完整容量采集证据，不等于远端当前空闲。
+HTTP 区间不等于后端 exporter 的内部取样时刻，不能凭这些计数推出真实排队。
+
+`InstanceView.PrepareCapacityAdmission()` 冻结该 view；`CapacityAdmission.Admit()`
+仅由 M7 成功原子预留调用，累计准入包括之后取消/noDo 的选择，绝不回减。
+`CapacityAdmission.PrepareDoEntry()` 为每个实际调用/独立 trace 创建一个 entry，
+`CapacityDoEntry.StartDo()` 只在实际 adapter callback 进入时提交；同 entry 重复通知
+经 sync.Once 幂等，不增加共享 D，不改原 DTO。第二个真实 Do 必须创建新 entry/trace，
+各自计数且 WroteRequest 记录分离；同 choice 多 Do 的唯一关联为 UNKNOWN。
+`Snapshot()` 返回值复制，noDo 单独 UNKNOWN。
+
+CapacityAdmission、CapacityDoEntry、CapacityScrape 是工厂创建的 opaque handle，
+仅传递原指针，禁止值复制其中的锁/Once、禁止 struct literal/new 伪造非 nil 零值。
+前提是来自 PrepareCapacityAdmission/PrepareDoEntry/BeginCapacityScrape 的返回值；
+关闭时返回 nil。Snapshot 要求非 nil 的有效工厂 handle；其他 nil 安全方法以实现为准。
+非 nil 零值 handle 故障不在已支持调用契约内，不能据此宣称任意外部构造均安全。
+
+A 是同代成功原子准入累计值，取消/noDo 不回减，绝不是实时 inflight；D 是独立 entry
+的实际 callback 进入累计值，含错误/取消，不能证明远端接收或物理执行次数。
+point.Valid 只针对身份/计数/时钟，sample.Valid 另需完整同代采集区间及指标，
+choice.Valid/Do.Valid 不替代 sample.Valid 或整个请求记录完整性。离线 join 必须同时
+核对 identity、choice、样本、各点时序和 unknown/overflow；缺失、空数组不补为零。
+旧代实际调用继续计在旧 ledger 并标 retired_generation，不影响原账户/业务调用。
+
+`InstanceView.BeginCapacityScrape()`、`CapacityScrape.Received()` 和
+`Instance.UpdateMetricsObserved(metrics, scrape)` 覆盖原有同一次 primary HTTP；
+`Fail()` 可 defer，不覆盖更新序号。发布与原 metrics 更新同持 Instance.mu，
+只给观察字段判缺失/过代/乱序/溢出 UNKNOWN，不阻止、不改写原 metrics 更新。
+原 `UpdateMetrics` 无采集 metadata 时只让容量证据 UNKNOWN；原 stale 逻辑照常执行。
+重复 publish 不再次发布；迟到的旧序号使已发布容量证据 UNKNOWN，保留更新序号。
+Counter 溢出饱和且观察失效，禁止回绕；代号溢出只使观察失效。
+系统熵故障必须按实际工具链限定：Go 1.27.4 的 crypto/rand.Read 在底层失败时 fatal，
+并不返回可恢复 error；newCapacityClock 的 err 分支不能证明此类故障只成为 UNKNOWN。
+本契约不保证系统熵失效时继续服务，未做该故障注入；禁止用固定或复用 epoch 掩盖。
+默认 OFF 不构造 capacity clock。
+只保存当前 sample/计数器，无额外 HTTP、队列、定时器、worker、正文或 API key。
+退役 ledger 的寿命由已有快照/请求/采集引用约束，不保留历史表。
+
+已知隔离问题：旧实现可能把旧代 HTTP metrics 写入原地更新后的实例。
+本 observer 为保持 OFF/ON 行为可比，保留原更新并只拒绝容量归属；修复原更新须另立候选。
+
+
 2026-11-11：`ParsePrometheusMetric` 不将 `NaN`、`+Inf`、`-Inf` 作为可用负载样本；这些值返回无效，交由调用方保留未知语义，防止污染调度和 JSON 观测结果。
 
 2026-10-29：OnPrefillSample同样本/alpha新增EWMAPrefillMS（纯prefill毫秒），与per-token值并存，用于剥离历史输入长度偏差；无阶段观测不创建样本。
@@ -430,6 +483,11 @@ func PureDecodeTPOTMS(pureTPOTMS float64, valid bool) (float64, bool)
 越界时应怎么办：需要一个新的负载信号（例如「KV cache 使用率」）→ 在本文档「变更记录」登记 → 由 M4 加字段（同步改 M5 的采集、M11 的快照转换、可能的 M7 打分），这是天然跨模块改动，按铁律 5 先报告。
 
 ## 变更记录
+
+2026-11-14 D01/C04：公开 entry 工厂/幂等与 opaque 前提，分开有效位和累计分母，限定实际 Go 1.27.4 熵失败为 fatal 的范围；不改变产品路径。v4 仅 config/registry 子集已测，M11/路由/采集/性能仍待独立票验证。
+
+2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
+
 
 2026-11-11：拒绝非有限 Prometheus 数值，接口签名、指标名称与正常有限样本解析保持。
 

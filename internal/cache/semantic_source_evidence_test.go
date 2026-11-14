@@ -18,10 +18,10 @@ func TestSemanticSourceEvidenceSelectedUsesActualEntryWithoutPayload(t *testing.
 		t.Fatalf("stages=%v", trace.Stages)
 	}
 	event := trace.Stages[0]
-	if event["actual_point_id"] != selected.ID || event["value_sha256"] != semanticEvidenceHash(before) || event["stored_at_unix_ns"] != selected.StoredAt.UnixNano() {
+	if event["actual_point_id"] != nil || event["actual_point_id_sha256"] != semanticDiagnosticDigest(selected.ID) || event["value_sha256"] != semanticEvidenceHash(before) || event["stored_at_unix_ns"] != selected.StoredAt.UnixNano() {
 		t.Fatalf("wrong actual source metadata: %v", event)
 	}
-	if event["query_scopes"].(map[string]string)["tenant_scope"] != "query-tenant" || event["selected_scopes"].(map[string]string)["extra_scope"] != "se" {
+	if event["query_scopes"].(map[string]string)["tenant_scope"] != semanticDiagnosticDigest("query-tenant") || event["selected_scopes"].(map[string]string)["extra_scope"] != semanticDiagnosticDigest("se") {
 		t.Fatal("query and selected scopes were not retained separately")
 	}
 	if event["selected_session_observed"] != false || event["selected_session_sha256"] != nil || event["eligibility_checked_at_unix_ns"] != nil {
@@ -45,7 +45,7 @@ func TestSemanticSourceEvidenceEnqueuePreservesCapturedStageViewAndAdmission(t *
 	if len(trace.Stages) != 1 || metadata["accepted"] != true || metadata["persisted"] != nil || metadata["visible"] != nil || metadata["actual_point_id"] != nil {
 		t.Fatalf("enqueue claims more than actual admission: %v", metadata)
 	}
-	if metadata["full_value_sha256"] != semanticEvidenceHash(value) || metadata["queue_input_scopes"].(map[string]string)["tenant_scope"] != semanticScope(in.TenantID) {
+	if metadata["full_value_sha256"] != semanticEvidenceHash(value) || metadata["queue_input_scopes"].(map[string]string)["tenant_scope"] != semanticDiagnosticDigest(semanticScope(in.TenantID)) {
 		t.Fatal("enqueue did not bind the actual input/value")
 	}
 	value[0] = 'X'

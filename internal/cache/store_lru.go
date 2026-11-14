@@ -22,8 +22,9 @@ type Entry struct {
 
 	// modelScope / versionScope 是 L1 内部元数据，用于版本切换时精确
 	// 清理一个模型的本地热点。它们不序列化到 L2，也不会影响响应内容。
-	modelScope   string
-	versionScope string
+	modelScope       string
+	versionScope     string
+	semanticDelivery *semanticDelivery
 }
 
 // Expired 判断条目是否已过期。

@@ -432,6 +432,7 @@ func (s *Server) recordCacheHit(
 	wantStream bool,
 	outcome string,
 ) {
+	defer lookup.Entry.CompleteSemanticDelivery(false)
 	// cache_status 必须在**任何提前返回之前**写入 fields。
 	//
 	// 这一点极易被忽略：fields 是访问日志与请求级指标的载体，
@@ -479,6 +480,7 @@ func (s *Server) recordCacheHit(
 	// 同一个内容可能被非流式请求写入、被流式请求读出；若按条目形态决定，
 	// 一个 stream=true 的客户端会收到 Content-Type: application/json 的
 	// 完整对象，SDK 按 SSE 解析时直接报错。
+	delivered := false
 	if wantStream {
 		firstWriteAt := time.Time{}
 		err := replayAsStream(w, contentType, lookup.Entry.Value, func() {
@@ -486,6 +488,7 @@ func (s *Server) recordCacheHit(
 				firstWriteAt = time.Now()
 			}
 		})
+		delivered = err == nil
 		if !firstWriteAt.IsZero() {
 			s.recordCacheTTFT(fields, start, firstWriteAt)
 			fields["cache_first_write_unix_ns"] = firstWriteAt.UnixNano()
@@ -502,12 +505,14 @@ func (s *Server) recordCacheHit(
 			s.recordCacheTTFT(fields, start, firstWriteAt)
 			fields["cache_first_write_unix_ns"] = firstWriteAt.UnixNano()
 		})
+		delivered = err == nil
 		if err != nil {
 			fields["error"] = "写缓存响应失败: " + err.Error()
 			fields["delivery_complete"] = false
 		}
 	}
 
+	lookup.Entry.CompleteSemanticDelivery(delivered)
 	if observation := scalarObservationOf(fields); observation != nil {
 		observation.responseTerminal(time.Now(), "cache_response_write_return")
 	}
@@ -950,9 +955,29 @@ func (c *streamCollector) scanEventData(payload []byte) {
 
 // ExtractChatCompletion 从收集到的 SSE 文本中还原完整响应体。
 // 若无法还原（例如没有 content），返回 nil。
-func (c *streamCollector) ExtractChatCompletion() []byte {
+func (c *streamCollector) ExtractChatCompletion(guarded bool) []byte {
 	if c.overflow {
 		return nil
+	}
+	var payloads [][]byte
+	if guarded {
+		payloads = cacheStreamEnvelope(c.buf.Bytes())
+		if payloads == nil {
+			return nil
+		}
+	} else {
+		// Preserve the default-off transport contract. Guarded admission must
+		// inspect the original events before this legacy normalization.
+		for _, line := range strings.Split(c.buf.String(), "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "data: ") {
+				continue
+			}
+			payload := strings.TrimPrefix(line, "data: ")
+			if payload != "[DONE]" && payload != "" {
+				payloads = append(payloads, []byte(payload))
+			}
+		}
 	}
 
 	var (
@@ -964,16 +989,7 @@ func (c *streamCollector) ExtractChatCompletion() []byte {
 		created int64
 	)
 
-	for _, line := range strings.Split(c.buf.String(), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "data: ") {
-			continue
-		}
-		payload := strings.TrimPrefix(line, "data: ")
-		if payload == "[DONE]" || payload == "" {
-			continue
-		}
-
+	for _, payload := range payloads {
 		var chunk struct {
 			ID      string          `json:"id"`
 			Model   string          `json:"model"`
@@ -989,7 +1005,10 @@ func (c *streamCollector) ExtractChatCompletion() []byte {
 				FinishReason *string `json:"finish_reason"`
 			} `json:"choices"`
 		}
-		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+		if err := json.Unmarshal(payload, &chunk); err != nil {
+			if guarded {
+				return nil
+			}
 			continue
 		}
 
@@ -1019,7 +1038,7 @@ func (c *streamCollector) ExtractChatCompletion() []byte {
 		return nil
 	}
 	if finish == "" {
-		finish = "stop"
+		finish = "stop" // Reachable only in the legacy, guard-disabled path.
 	}
 	if created == 0 {
 		created = time.Now().Unix()

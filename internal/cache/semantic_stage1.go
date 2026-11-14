@@ -10,8 +10,10 @@
 package cache
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"sort"
 	"strings"
 	"sync"
@@ -117,6 +119,7 @@ type indexedEntry struct {
 	question        string
 	evidence        string
 	taskContextFree bool
+	sourceDigest    [32]byte
 }
 
 type stage1FirstSlotGroup struct {
@@ -131,26 +134,29 @@ type stage1FirstSlotCounts struct {
 // 不保存向量、不保存答案。它必然是有界的：entries 与各倒排表都由 IndexMaxEntries
 // 与条目的关键词数量上界约束。
 type semanticIndex struct {
-	mu          sync.RWMutex
-	opts        Stage1Options
-	ready       bool
-	refreshedAt time.Time
-	entries     map[string]indexedEntry
-	byFence     map[string]map[string]struct{}
-	byKey       map[string]map[string]struct{}
-	bySlot      map[string]map[string]struct{}
-	firstSlots  map[stage1FirstSlotGroup]stage1FirstSlotCounts
-	order       []string
+	mu                  sync.RWMutex
+	opts                Stage1Options
+	ready               bool
+	refreshedAt         time.Time
+	entries             map[string]indexedEntry
+	byFence             map[string]map[string]struct{}
+	byKey               map[string]map[string]struct{}
+	bySlot              map[string]map[string]struct{}
+	firstSlots          map[stage1FirstSlotGroup]stage1FirstSlotCounts
+	order               []string
+	generation          uint64
+	guardedIntegerProof bool
 }
 
-func newSemanticIndex(opts Stage1Options) *semanticIndex {
+func newSemanticIndex(opts Stage1Options, guardedInteger ...bool) *semanticIndex {
 	return &semanticIndex{
-		opts:       opts,
-		entries:    make(map[string]indexedEntry),
-		byFence:    make(map[string]map[string]struct{}),
-		byKey:      make(map[string]map[string]struct{}),
-		bySlot:     make(map[string]map[string]struct{}),
-		firstSlots: make(map[stage1FirstSlotGroup]stage1FirstSlotCounts),
+		guardedIntegerProof: len(guardedInteger) != 0 && guardedInteger[0],
+		opts:                opts,
+		entries:             make(map[string]indexedEntry),
+		byFence:             make(map[string]map[string]struct{}),
+		byKey:               make(map[string]map[string]struct{}),
+		bySlot:              make(map[string]map[string]struct{}),
+		firstSlots:          make(map[stage1FirstSlotGroup]stage1FirstSlotCounts),
 	}
 }
 
@@ -270,7 +276,34 @@ func (x *semanticIndex) add(e semanticEntry) {
 	if x == nil || e.ID == "" {
 		return
 	}
-	entry := indexedEntry{
+	e.guardedIntegerProof = x.guardedIntegerProof
+	entry := semanticIndexedEntry(e)
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.addIndexedLocked(entry)
+}
+
+func semanticIndexSourceDigest(e semanticEntry) [32]byte {
+	session := sha256.Sum256([]byte(e.Session))
+	if e.Session == "" && e.indexSessionDigest != ([32]byte{}) {
+		session = e.indexSessionDigest
+	}
+	// Frame every derivation input. Metadata readers hash the original session
+	// here before dropping its private text from the index input.
+	value, _ := json.Marshal(struct {
+		Fences             [7]string
+		Question, Evidence string
+		Session            [32]byte
+		ContextFree        bool
+		Slots              map[string]string
+	}{[7]string{e.TenantScope, e.ModelScope, e.RevisionScope, e.KnowledgeScope,
+		e.ConstraintScope, e.ExtraScope, e.PromptScope}, e.Question, e.Evidence, session,
+		e.taskContextFree, e.Slots})
+	return sha256.Sum256(value)
+}
+
+func semanticIndexedEntry(e semanticEntry) indexedEntry {
+	return indexedEntry{
 		id:              e.ID,
 		fence:           semanticFenceKey(e),
 		slots:           cloneStringMap(semanticEntryQuestionFactSlots(e)),
@@ -278,9 +311,11 @@ func (x *semanticIndex) add(e semanticEntry) {
 		question:        e.Question,
 		evidence:        e.Evidence,
 		taskContextFree: e.taskContextFree && e.Session == "" && e.Evidence == "",
+		sourceDigest:    semanticIndexSourceDigest(e),
 	}
-	x.mu.Lock()
-	defer x.mu.Unlock()
+}
+
+func (x *semanticIndex) addIndexedLocked(entry indexedEntry) {
 	x.removeLocked(entry.id)
 	limit := x.opts.IndexMaxEntries
 	if limit > 0 && len(x.entries) >= limit && len(x.order) > 0 {
@@ -305,6 +340,24 @@ func (x *semanticIndex) add(e semanticEntry) {
 	}
 	// A local write neither completes a cold/truncated snapshot nor refreshes
 	// the age of observations made by other replicas.
+}
+
+func (x *semanticIndex) forget(ids []string) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	removed := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		x.removeLocked(id)
+		removed[id] = true
+	}
+	order := x.order[:0]
+	for _, id := range x.order {
+		if !removed[id] {
+			order = append(order, id)
+		}
+	}
+	x.order = order
+	x.generation++
 }
 
 func (x *semanticIndex) removeLocked(id string) {
@@ -354,24 +407,83 @@ func (x *semanticIndex) updateFirstSlotCounts(entry indexedEntry, delta int) {
 // 的可选 Load 能力）。失败时**不**改变 ready：宁可让第一阶段持续升级到第二阶段，
 // 也不能用一份不完整的索引去判「确定无候选」。
 func (x *semanticIndex) load(entries []semanticEntry) {
+	x.loadContext(context.Background(), entries, nil)
+}
+
+func semanticIndexBuildStopped(ctx context.Context, stop <-chan struct{}) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	select {
+	case <-stop:
+		return true
+	default:
+		return false
+	}
+}
+
+func (x *semanticIndex) loadContext(ctx context.Context, entries []semanticEntry, stop <-chan struct{}) bool {
+	return x.loadContextGeneration(ctx, entries, stop, x.epoch())
+}
+
+func (x *semanticIndex) epoch() uint64 {
 	if x == nil {
-		return
+		return 0
+	}
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return x.generation
+}
+
+// The token may precede metadata I/O; an old RPC must not acquire a new Reset
+// generation merely because its CPU build has not started yet.
+func (x *semanticIndex) loadContextGeneration(ctx context.Context, entries []semanticEntry, stop <-chan struct{}, generation uint64) bool {
+	if x == nil {
+		return false
 	}
 	// Build off the request path's lock, then publish one complete snapshot.
 	// Queries retain the old snapshot until every new posting is available.
-	next := newSemanticIndex(x.opts)
+	x.mu.RLock()
+	if x.generation != generation {
+		x.mu.RUnlock()
+		return false
+	}
+	previous := make(map[string]indexedEntry, len(x.entries))
+	for id, entry := range x.entries {
+		if semanticIndexBuildStopped(ctx, stop) {
+			x.mu.RUnlock()
+			return false
+		}
+		previous[id] = entry // published entry maps are immutable
+	}
+	x.mu.RUnlock()
+	next := newSemanticIndex(x.opts, x.guardedIntegerProof)
 	for _, e := range entries {
-		next.add(e)
+		e.guardedIntegerProof = x.guardedIntegerProof
+		if semanticIndexBuildStopped(ctx, stop) {
+			return false
+		}
+		entry, unchanged := previous[e.ID]
+		if !unchanged || entry.sourceDigest != semanticIndexSourceDigest(e) {
+			entry = semanticIndexedEntry(e)
+		}
+		if entry.id != "" {
+			next.addIndexedLocked(entry)
+		}
 	}
 	// A full page can be a truncated store snapshot. Without proof that all
 	// entries were loaded, escalation is the only safe plan.
 	next.ready = x.opts.IndexMaxEntries <= 0 || len(entries) < x.opts.IndexMaxEntries
 	next.refreshedAt = time.Now()
 	x.mu.Lock()
+	defer x.mu.Unlock()
+	if semanticIndexBuildStopped(ctx, stop) || x.generation != generation {
+		return false
+	}
 	x.entries, x.byFence, x.byKey, x.bySlot = next.entries, next.byFence, next.byKey, next.bySlot
 	x.firstSlots = next.firstSlots
 	x.order, x.ready, x.refreshedAt = next.order, next.ready, next.refreshedAt
-	x.mu.Unlock()
+	return true
 }
 
 func (x *semanticIndex) reset() {
@@ -379,6 +491,7 @@ func (x *semanticIndex) reset() {
 		return
 	}
 	x.mu.Lock()
+	x.generation++
 	x.entries = make(map[string]indexedEntry)
 	x.byFence = make(map[string]map[string]struct{})
 	x.byKey = make(map[string]map[string]struct{})
@@ -422,6 +535,10 @@ func (x *semanticIndex) plan(q semanticEntry) stage1Plan {
 	start := time.Now()
 	if x == nil || !x.opts.stage1Enabled() {
 		return stage1Plan{Verdict: stage1Escalate, Reason: "stage1_disabled"}
+	}
+	if q.guardedIntegerProof != x.guardedIntegerProof {
+		q.guardedIntegerProof = x.guardedIntegerProof
+		q.Slots = semanticEntryQuestionFactSlots(q)
 	}
 	x.mu.RLock()
 	defer x.mu.RUnlock()
@@ -540,7 +657,7 @@ func (x *semanticIndex) plan(q semanticEntry) stage1Plan {
 	plan := stage1Plan{Verdict: stage1Candidates, CandidateIDs: keep}
 	if len(keep) == 1 {
 		entry := x.entries[keep[0]]
-		plan.RerankDocument = &semanticEntry{ID: entry.id, Question: entry.question, Evidence: entry.evidence, taskContextFree: entry.taskContextFree, TenantScope: q.TenantScope, ModelScope: q.ModelScope, RevisionScope: q.RevisionScope, KnowledgeScope: q.KnowledgeScope, ConstraintScope: q.ConstraintScope, ExtraScope: q.ExtraScope, PromptScope: q.PromptScope}
+		plan.RerankDocument = &semanticEntry{ID: entry.id, Question: entry.question, Evidence: entry.evidence, taskContextFree: entry.taskContextFree, guardedIntegerProof: x.guardedIntegerProof, TenantScope: q.TenantScope, ModelScope: q.ModelScope, RevisionScope: q.RevisionScope, KnowledgeScope: q.KnowledgeScope, ConstraintScope: q.ConstraintScope, ExtraScope: q.ExtraScope, PromptScope: q.PromptScope}
 	}
 	if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
 		return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}

@@ -21,6 +21,16 @@
 
 ## 对外接口
 
+### 被动容量观察闭环（2026-11-14，待窗口验证）
+
+M5 在既有 `/metrics` HTTP 前调用同一 InstanceView 的
+`BeginCapacityScrape()`，完整 primary body 收到后 `Received()`，原 adapter 解析成功
+后用 `UpdateMetricsObserved` 发布。defer `Fail()` 覆盖 HTTP/读取/解析失败；
+既有健康检查/sidecar 请求、超时、采集周期、字段更新及告警去重路径保持。
+start/receive 是本机对 primary HTTP 的界限，publish 含原 adapter 工作；不声称
+它们能确定远端 exporter 内部取样时刻。默认关闭时均为空操作，不新增网络请求。
+
+
 2026-11-11 采集完整性约束：健康与指标分别使用自己的 context 超时预算，省略/非正超时回落既有默认 2 秒；共享 HTTP client 不用健康总超时截短指标请求。后端/sidecar 的 HTTP 重定向不自动跟随，3xx 保持失败。主指标响应读取到配置上限外一字节以确认是否超限；超限或读失败整轮转 stale、保留旧值，不能把有效文本前缀当完整采集。sidecar 的非 EOF 读取失败也不得发布前缀读数。
 
 Prometheus/sidecar 的 NaN 与无穷读数不可进入有效信号；运行数、队列、工作量和计数器要求有限、非负整数且能由 int64 表示，非法字段保持未知。sidecar 解析错误不回显响应正文。
@@ -213,6 +223,9 @@ vLLM 已知实例的后端模型名时，GPU、运行数、队列及全部前缀
 越界时应怎么办：需要支持一个新的后端指标格式（TGI / SGLang / Triton 等）→ 在 `internal/collector/adapter.go` 里新增一个 `MetricsAdapter` 实现并在 `buildAdapter` 注册，同时更新本文档与 `endpoints[].metrics_adapter` 的可选值说明。这属于 M5 单模块改动，可以直接做。需要 M4 新增信号字段 → 走铁律 5。
 
 ## 变更记录
+
+2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
+
 
 2026-11-11：补齐响应超限、部分读失败、非有限数值和计数转换溢出保护；独立健康/指标超时并拒绝重定向，保持字段未知/旧值保留的契约。新增边界回归，指标名与标签未改变。
 

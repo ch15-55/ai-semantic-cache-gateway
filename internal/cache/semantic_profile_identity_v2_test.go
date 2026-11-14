@@ -169,7 +169,7 @@ func TestSemanticProfileIdentityResetAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for _, in := range inputs {
-		o.semantic.profile(ctx, semanticTask{in: in, value: []byte("canceled")})
+		o.semantic.profile(ctx, semanticTask{in: in, value: []byte("canceled"), generation: o.semantic.profileGeneration.Load()})
 	}
 	o.semantic.cacheVectors.load(context.Background(), before, o.semantic.opts, oldGeneration)
 	profileIdentityEntries(t, o, 0)
@@ -177,7 +177,7 @@ func TestSemanticProfileIdentityResetAndCancellation(t *testing.T) {
 		t.Fatal("old scoped vector metadata refilled the reset generation")
 	}
 	for _, in := range inputs {
-		o.semantic.profile(context.Background(), semanticTask{in: in, value: []byte("new answer")})
+		o.semantic.profile(context.Background(), semanticTask{in: in, value: []byte("new answer"), generation: o.semantic.profileGeneration.Load()})
 	}
 	after := profileIdentityEntries(t, o, 2)
 	beforeIDs, afterIDs := []string{before[0].ID, before[1].ID}, []string{after[0].ID, after[1].ID}

@@ -424,22 +424,28 @@ func semanticReuseAnswerContract(question, answer string) bool {
 
 func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, enforce bool, trace *SemanticTrace, finalFence func() bool) SemanticLookupResult {
 	miss := SemanticLookupResult{Reason: "reuse_unproved"}
+	if trace != nil { q.diagnostic = trace }; if q.diagnostic != nil { trace = q.diagnostic; if enforce { q.diagnosticPath = "reuse_enforce" } else { q.diagnosticPath = "reuse_shadow" } }
 	r := s.reuseShadow
 	if r == nil || q.Question == "" {
+		semanticDiagnosticReject(trace, q.diagnosticPath, "missing_reuse_or_question")
 		return miss
 	}
 	// Known complete tasks keep their existing path; no extra model call.
 	if _, proved := semanticClosedTaskProjection(q); proved {
+		semanticDiagnosticReject(trace, q.diagnosticPath, "known_closed_task")
 		return miss
 	}
 	if q.Slots[string(slotTaskRelation)] != "?" {
+		semanticDiagnosticReject(trace, q.diagnosticPath, "known_task_relation")
 		return miss
 	}
 	if !q.taskContextFree || q.Evidence != "" || q.Session != "" {
+		semanticDiagnosticReject(trace, q.diagnosticPath, "context_or_NoContext_proof")
 		r.update(func(st *SemanticReuseShadowStats) { st.ContextRejected++ })
 		return miss
 	}
 	if !semanticSplitTaskOutput(q.Question).Valid {
+		semanticDiagnosticReject(trace, q.diagnosticPath, "output_contract")
 		r.update(func(st *SemanticReuseShadowStats) { st.Incompatible++ })
 		return miss
 	}
@@ -451,16 +457,21 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 	}
 	ctx, finish, ok := r.begin(queryParent)
 	if !ok {
+		semanticDiagnosticReject(trace, q.diagnosticPath, "reuse_begin_subgate_UNKNOWN")
 		return miss
 	}
 	defer finish()
+	if trace != nil { trace.Add("reuse_gate", map[string]any{"path": q.diagnosticPath, "outcome": "PASS", "subgate": "preconditions_and_begin"}) }
 	generation := s.reuseGeneration.Load()
 	if enforce && generation%2 != 0 {
 		miss.Reason = "reuse_reset_in_progress"
 		return miss
 	}
 	if enforce {
-		release, ok := s.admitStage2(ctx)
+		var diagnosticAdmission *SemanticAdmissionObservation
+		if trace != nil { diagnosticAdmission = &SemanticAdmissionObservation{} }
+		release, ok := s.admitStage2Observed(ctx, diagnosticAdmission)
+		if trace != nil { trace.Add("reuse_admission", map[string]any{"site": "admitStage2", "accepted": ok, "observation": diagnosticAdmission}) }
 		if !ok {
 			miss.Reason = "reuse_admission_rejected"
 			return miss
@@ -479,8 +490,10 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 	}
 	// Explicit private HTTP client has no environment proxy or redirects.
 	embedCtx, cancelEmbed := context.WithTimeout(ctx, s.opts.Embedding.Timeout)
+	if trace != nil { trace.Add("reuse_embedding", map[string]any{"status": "entered"}) }
 	vector, err := embedWithClient(embedCtx, s.opts.Embedding, semanticEmbeddingModelQuestion(q), r.verifier.client)
 	cancelEmbed()
+	if trace != nil { trace.Add("reuse_embedding", map[string]any{"status": "returned", "failed": err != nil, "canceled": ctx.Err() != nil}) }
 	if err != nil || ctx.Err() != nil {
 		fail()
 		if enforce {
@@ -495,7 +508,9 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 		store = &qdrantSemanticStore{opts: original.opts, client: &client, timeout: original.timeout}
 	}
 	limit := maxInt(s.opts.DenseCandidates, s.opts.SparseCandidates)
+	if trace != nil { trace.Add("reuse_search", map[string]any{"status": "entered", "limit": limit}) }
 	found, err := store.Search(ctx, q, vector, limit)
+	if trace != nil { trace.Add("reuse_search", map[string]any{"status": "returned", "failed": err != nil, "canceled": ctx.Err() != nil, "returned_count": len(found.Items), "rejected_expired": found.ExpiredRejected, "legacy_fence_or_decode_rejected": found.FenceRejected}) }
 	if err != nil || ctx.Err() != nil {
 		fail()
 		if enforce {
@@ -510,15 +525,30 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 	}
 	candidates := make([]semanticCandidate, 0, len(items))
 	for _, e := range items {
-		if !sameSemanticFence(q, e) || e.ID == "" || !e.ExpiresAt.After(time.Now()) || !e.taskContextFree || e.Session != "" || e.Evidence != "" || (enforce && (!semanticReuseUncontradictedBody(e) || !semanticReuseEnforceSlots(q, e))) {
+		if trace != nil { trace.Add("reuse_candidate", map[string]any{"point_id_sha256": semanticDiagnosticDigest(e.ID), "profile_task_context_free": e.taskContextFree, "profile_session_empty": e.Session == "", "profile_evidence_empty": e.Evidence == ""}) }
+		subgate := ""
+		switch {
+		case !sameSemanticFence(q, e): subgate = "fence"
+		case e.ID == "": subgate = "empty_id"
+		case !e.ExpiresAt.After(time.Now()): subgate = "expired"
+		case !e.taskContextFree: subgate = "profile_NoContext_unproved"
+		case e.Session != "": subgate = "profile_session"
+		case e.Evidence != "": subgate = "profile_evidence"
+		case enforce && !semanticReuseUncontradictedBody(e): subgate = "body_contradiction"
+		case enforce && !semanticReuseEnforceSlots(q, e): subgate = "hard_slots"
+		}
+		if subgate != "" {
+			if trace != nil { trace.Add("reuse_candidate_filter", map[string]any{"outcome": "REJECT", "subgate": subgate, "point_id_sha256": semanticDiagnosticDigest(e.ID)}) }
 			r.update(func(st *SemanticReuseShadowStats) { st.Incompatible++ })
 			continue
 		}
 		switch semanticReuseTaskRelation(q, e) {
 		case semanticReuseIncompatible:
+			if trace != nil { trace.Add("reuse_candidate_filter", map[string]any{"outcome": "REJECT", "subgate": "task_relation_incompatible", "point_id_sha256": semanticDiagnosticDigest(e.ID)}) }
 			r.update(func(st *SemanticReuseShadowStats) { st.Incompatible++ })
 			continue
 		case semanticReuseCompatible:
+			if trace != nil { trace.Add("reuse_candidate_filter", map[string]any{"status": "known_compatible_not_reuse_candidate", "point_id_sha256": semanticDiagnosticDigest(e.ID)}) }
 			r.update(func(st *SemanticReuseShadowStats) { st.Compatible++ })
 			continue
 		default:
@@ -526,6 +556,7 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 		}
 		candidates = append(candidates, semanticCandidate{entry: e, semantic: semanticSignalScore(q, e, vector, s.opts)})
 	}
+	if trace != nil { ids := make([]string, len(candidates)); for i, candidate := range candidates { ids[i] = semanticDiagnosticDigest(map[string]any{"id": candidate.entry.ID, "profile": semanticDiagnosticDigest(candidate.entry)}) }; sort.Strings(ids); trace.Add("reuse_local_eligible_set", map[string]any{"point_count": len(ids), "pointset_sha256": semanticDiagnosticDigest(ids), "whole_scope_universe_complete": false}) }
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].semantic == candidates[j].semantic {
 			return candidates[i].entry.ID < candidates[j].entry.ID
@@ -541,13 +572,17 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 		unranked = candidates[maxCandidates:]
 		candidates = candidates[:maxCandidates]
 	}
+	if trace != nil { trace.Add("reuse_candidate_validation", map[string]any{"returned": len(items), "accepted": len(candidates), "unranked": len(unranked)}) }
 	if len(candidates) == 0 {
+		semanticDiagnosticReject(trace, q.diagnosticPath, "no_compatible_candidate")
 		r.update(func(st *SemanticReuseShadowStats) { st.NoCandidates++ })
 		return miss
 	}
 	rerankCtx, cancelRerank := context.WithTimeout(ctx, s.opts.Reranker.Timeout)
+	if trace != nil { trace.Add("reuse_rerank", map[string]any{"status": "entered", "candidate_count": len(candidates)}) }
 	err = rerankWithClient(rerankCtx, s.opts.Reranker, q.Question, candidates, r.verifier.client)
 	cancelRerank()
+	if trace != nil { trace.Add("reuse_rerank", map[string]any{"status": "returned", "failed": err != nil, "canceled": ctx.Err() != nil}) }
 	if err != nil || ctx.Err() != nil {
 		fail()
 		if enforce {
@@ -560,6 +595,7 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 	}
 	finalizeCandidates(candidates)
 	margin := semanticReuseMargin(candidates, unranked)
+	if trace != nil { trace.Add("reuse_scoring", map[string]any{"semantic": candidates[0].semantic, "rerank": candidates[0].rerank, "margin": margin, "point_id_sha256": semanticDiagnosticDigest(candidates[0].entry.ID)}) }
 	if enforce && (!semanticReuseFinite(candidates[0].semantic) || !semanticReuseFinite(candidates[0].rerank) || candidates[0].semantic < s.opts.Score.Threshold || candidates[0].rerank < s.opts.Score.Threshold || margin < s.opts.Score.Margin) {
 		miss.Reason = "reuse_score_or_margin"
 		return miss
@@ -586,11 +622,19 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 			miss.Reason = "reuse_answer_contract"
 			return miss
 		}
+		if enforce {
+			guardDecision := s.guardAnswer(q, e, false)
+			if trace != nil { trace.Add("reuse_answer_guard", map[string]any{"allowed": guardDecision.Allowed, "math_verified": guardDecision.MathVerified, "reason": guardDecision.Reason, "point_id_sha256": semanticDiagnosticDigest(e.ID)}) }
+			if !guardDecision.Allowed { miss.Reason = "answer_unproved"; return miss }
+		}
 		r.update(func(st *SemanticReuseShadowStats) { st.Candidates++ })
 		if !r.reserve(ctx) {
+			semanticDiagnosticReject(trace, q.diagnosticPath, "verifier_reserve_subgate_UNKNOWN")
 			return miss
 		}
+		if trace != nil { trace.Add("reuse_verifier", map[string]any{"status": "entered", "point_id_sha256": semanticDiagnosticDigest(e.ID)}) }
 		decision, err := r.verifier.Review(ctx, semanticReuseReview{CurrentQuestion: q.Question, CachedQuestion: e.Question, CachedAnswer: answer})
+		if trace != nil { trace.Add("reuse_verifier", map[string]any{"status": decision.String(), "failed": err != nil, "canceled": ctx.Err() != nil}) }
 		if err != nil || ctx.Err() != nil {
 			fail()
 			if enforce {
@@ -613,6 +657,7 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 		if enforce && decision == semanticReuseEquivalent {
 			r.mu.Lock()
 			valid := !r.stats.Closed && sameSemanticFence(q, e) && semanticReuseTaskRelation(q, e) != semanticReuseIncompatible && semanticReuseUncontradictedBody(e) && semanticReuseEnforceSlots(q, e) && generation == s.reuseGeneration.Load() && e.ExpiresAt.After(time.Now()) && finalFence != nil && finalFence() && ctx.Err() == nil && parent.Err() == nil
+			if trace != nil { trace.Add("reuse_final_fence", map[string]any{"valid_at_check": valid, "point_id_sha256": semanticDiagnosticDigest(e.ID), "expires_unix_ns": e.ExpiresAt.UnixNano()}) }
 			if !valid {
 				r.mu.Unlock()
 				miss.Reason = "reuse_final_fence"
@@ -623,7 +668,7 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 			entry := &Entry{Value: append([]byte(nil), e.Value...), ContentType: e.ContentType, StoredAt: e.StoredAt, ExpiresAt: e.ExpiresAt}
 			r.mu.Unlock()
 			recordSemanticSourceSelected(trace, q, e)
-			return SemanticLookupResult{Hit: true, Entry: entry, Layer: "L3", Score: candidate.score, Margin: margin, Reason: "reuse_verified"}
+			return SemanticLookupResult{sourceID: e.ID, Hit: true, Entry: entry, Layer: "L3", Score: candidate.score, Margin: margin, Reason: "reuse_verified"}
 		}
 		if enforce {
 			miss.Reason = "reuse_" + decision.String()

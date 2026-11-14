@@ -422,6 +422,8 @@ func (c *Collector) scrapeOne(ctx context.Context, v registry.InstanceView, inst
 		return
 	}
 
+	capacityScrape := v.BeginCapacityScrape()
+	defer capacityScrape.Fail()
 	resp, err := c.client.Do(req)
 	if err != nil {
 		inst.MarkMetricsStale("指标采集失败: " + err.Error())
@@ -460,7 +462,8 @@ func (c *Collector) scrapeOne(ctx context.Context, v registry.InstanceView, inst
 		return
 	}
 
-	if ok := c.applyMetrics(v, inst, string(body)); ok {
+	capacityScrape.Received()
+	if ok := c.applyMetricsObserved(v, inst, string(body), capacityScrape); ok {
 		// 只有**整条链路**成功（取到响应 + 至少解析出一个字段）才清除
 		// 上次的错误记录，允许下次失败重新告警。
 		//
@@ -491,6 +494,10 @@ func (c *Collector) clearScrapeError(instanceID string) {
 // 且**只覆盖真的采到的字段**。旧实现把没解析到的运行数/队列深度
 // 当成 0 并标记为有效，等于把"未知"伪造成"空闲"。
 func (c *Collector) applyMetrics(v registry.InstanceView, inst *registry.Instance, body string) bool {
+	return c.applyMetricsObserved(v, inst, body, nil)
+}
+
+func (c *Collector) applyMetricsObserved(v registry.InstanceView, inst *registry.Instance, body string, capacityScrape *registry.CapacityScrape) bool {
 	name := c.adapterNameFor(v.ID)
 	if name == "" || name == AdapterAuto {
 		name = DetectAdapterName(body)
@@ -526,7 +533,7 @@ func (c *Collector) applyMetrics(v registry.InstanceView, inst *registry.Instanc
 		c.logOnce(v.ID, err.Error())
 		return false
 	}
-	inst.UpdateMetrics(metrics)
+	inst.UpdateMetricsObserved(metrics, capacityScrape)
 	return true
 }
 
