@@ -119,7 +119,7 @@ func (m *semanticRerankMemo) runPoolObserved(ctx context.Context, opts SemanticO
 		m.stats.ttlEvictions.Add(1)
 	}
 	m.stats.misses.Add(1)
-	budget := opts.QueryBudget
+	budget := opts.lookupQueryBudget()
 	if opts.Reranker.Timeout > 0 && (budget <= 0 || opts.Reranker.Timeout < budget) {
 		budget = opts.Reranker.Timeout
 	}
@@ -142,7 +142,7 @@ func (m *semanticRerankMemo) runPoolObserved(ctx context.Context, opts SemanticO
 	var work []semanticCandidate
 	if call == nil {
 		var cancel context.CancelFunc
-		workCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), budget)
+		workCtx, cancel = opts.modelWorkContext(ctx, budget)
 		call = &semanticRerankFlight{done: make(chan struct{}), cancel: cancel, waiters: make(map[*semanticRerankWaiter]struct{})}
 		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if m.flights == nil {
@@ -245,7 +245,7 @@ func (m *semanticRerankMemo) storeLocked(key [sha256.Size]byte, scores []semanti
 func (m *semanticRerankMemo) runFlight(ctx context.Context, opts SemanticOptions, query string, candidates []semanticCandidate, key [sha256.Size]byte, generation uint64, call *semanticRerankFlight, admission ...semanticDependencyAdmission) {
 	defer call.cancel()
 	err := admittedSemanticRerank(ctx, opts, query, candidates, admission...)
-	err = semanticSharedBudgetError(ctx, err, opts.QueryBudget, opts.Reranker.Timeout)
+	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudget(), opts.Reranker.Timeout)
 	// Preserve partial-response behavior for existing waiters without memoizing
 	// missing scores or errors for subsequent requests.
 	scores, complete := semanticRerankMemoScores(candidates)
@@ -256,7 +256,7 @@ func (m *semanticRerankMemo) runFlight(ctx context.Context, opts SemanticOptions
 		}
 	}
 	m.mu.Lock()
-	err = semanticSharedBudgetError(ctx, err, opts.QueryBudget, opts.Reranker.Timeout)
+	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudget(), opts.Reranker.Timeout)
 	if m.flights[key] == call {
 		delete(m.flights, key)
 		live := false

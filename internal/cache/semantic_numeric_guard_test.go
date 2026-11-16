@@ -126,11 +126,11 @@ func TestSemanticRejectReasonTreatsNonFiniteAsLowScore(t *testing.T) {
 		t.Errorf("rerank=NaN: reason=%v，期望 semanticReasonLowScore(%v)", got, semanticReasonLowScore)
 	}
 
-	// +Inf 不走这条分支，而且这是对的：+Inf >= 阈值 成立，调用方的接受闸门
-	// 也会接受它，两者判断一致，不构成「原因与决策矛盾」。把 +Inf 挡在门外
-	// 是 clamp01 的职责（见 TestClamp01MapsNonFiniteToZero 与
-	// TestCosineWithNonFiniteInputsStaysFinite），不属于这一层。
-	// 首版测试在此断言 low_score 是写错了，按上面的事实改正。
+	// 评分边界自身也拒绝无穷值，不依赖上游 clamp 或分数来源。
+	best = semanticCandidate{semantic: math.Inf(1), rerank: .9}
+	if got := semanticRejectReason(best, .5, score); got != semanticReasonLowScore {
+		t.Fatalf("infinite semantic score accepted: %v", got)
+	}
 
 	// 正对照：两者都过阈值而间隔不足，仍必须是 low_margin。
 	best = semanticCandidate{semantic: 0.9, rerank: 0.9}
@@ -189,13 +189,14 @@ func TestSemanticDecisionReasonTreatsNonFiniteAsLowScore(t *testing.T) {
 // 回归护栏，而不只是对新实现的复述。
 func TestReasonFunctionsAgreeWithAcceptanceGate(t *testing.T) {
 	score := SemanticScoreOptions{Threshold: 0.7}
-	values := []float64{math.NaN(), math.Inf(1), math.Inf(-1), 0, 0.69, 0.7, 0.71, 1}
+	values := []float64{math.NaN(), math.Inf(1), math.Inf(-1), 0, 0.69, 0.7, 0.71, 1, 1.01}
 
 	checked := 0
 	for _, sem := range values {
 		for _, rer := range values {
 			best := semanticCandidate{semantic: sem, rerank: rer}
-			gateAccepts := best.semantic >= score.Threshold && best.rerank >= score.Threshold
+			gateAccepts := !math.IsNaN(sem) && !math.IsInf(sem, 0) && sem >= score.Threshold && sem <= 1 &&
+				!math.IsNaN(rer) && !math.IsInf(rer, 0) && rer >= score.Threshold && rer <= 1
 
 			if lowScore := semanticRejectReason(best, 0.5, score) == semanticReasonLowScore; lowScore != !gateAccepts {
 				t.Errorf("semantic=%v rerank=%v: 闸门接受=%v 而 low_score=%v，两者不互补",

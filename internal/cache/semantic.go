@@ -45,6 +45,10 @@ type SemanticOptions struct {
 	FusedCandidates     int
 	RerankCandidates    int
 	QueryBudget         time.Duration
+	// CompleteLookup disables foreground performance deadlines only.
+	// Caller cancellation, dependency timeouts and background budgets remain.
+	CompleteLookup      bool
+	CompleteLookupMaxWorkflows int
 	// SyncBudget is an optional ceiling for the whole synchronous lookup.
 	// Zero leaves query_budget behavior unchanged. It is not a tuned optimum.
 	SyncBudget           time.Duration
@@ -337,23 +341,6 @@ func semanticSecondID(c []semanticCandidate) string {
 	return c[1].entry.ID
 }
 
-func semanticDecisionReason(best semanticCandidate, margin float64, opts SemanticScoreOptions, targetMismatch bool) string {
-	if targetMismatch {
-		return "target_mismatch"
-	}
-	// Negated `>=` rather than `<`, so a non-finite score resolves to
-	// low_score.  With `<`, NaN fails both sides of a healthy comparison and
-	// control falls through to "accepted" — reporting the exact opposite of
-	// what the caller's acceptance gate (best.semantic >= Threshold) decided.
-	if !(best.semantic >= opts.Threshold) || !(best.rerank >= opts.Threshold) {
-		return "low_score"
-	}
-	if margin < opts.Margin {
-		return "low_margin"
-	}
-	return "accepted"
-}
-
 // SemanticInputFromKeyInput preserves the exact cache's tenant/model/version
 // and generation-constraint boundaries for an L3 operation.
 func SemanticInputFromKeyInput(in KeyInput) SemanticInput {
@@ -381,6 +368,9 @@ type SemanticLookupResult struct {
 	Margin   float64
 	Failed   bool
 	TimedOut bool
+	// DecisionComplete is observed only in CompleteLookup mode. False also
+	// covers unobserved/skipped/failed work; it must not be counted as a MISS.
+	DecisionComplete bool
 	// Promoted 表示这次命中的是**精确层**（L1/L2），只是它是在 L3 查询之前
 	// 由 M8 自己复检发现的（并发的回写、另一副本的回填）。调用方应按 Layer
 	// 回放，并且**不得**把它记成语义命中。
@@ -519,6 +509,12 @@ type semanticCache struct {
 	stage2LastActivity      atomic.Int64
 	dependencyContinuations atomic.Int32
 	workflowAdmission       semanticWorkflowAdmission
+	completeWorkflowOnce    sync.Once
+	completeWorkflows       chan struct{}
+	completeWorkflowMu      sync.Mutex
+	completeWorkflowCalls   map[*semanticCompleteWorkflow]struct{}
+	completeWorkflowPauses  int
+	completeWorkflowClosed  bool
 	slotObservations        semanticSlotObservations
 	breaker                 semanticBreaker
 	drift                   *answerDrift
@@ -770,6 +766,9 @@ func (s *semanticMemoryStore) Reset() {
 }
 
 func newSemanticCache(opts SemanticOptions) (*semanticCache, error) {
+	if opts.CompleteLookupMaxWorkflows < 0 {
+		return nil, errors.New("complete_lookup_max_workflows must be nonnegative")
+	}
 	if err := opts.AnswerGuard.validate(opts); err != nil {
 		return nil, err
 	}
@@ -852,6 +851,9 @@ func newSemanticCache(opts SemanticOptions) (*semanticCache, error) {
 		drift:     newAnswerDrift(opts.Tuning.AnswerDriftCapacity),
 		embedMemo: make(map[string][]float64),
 		fpSamples: make([]SemanticSample, 0, opts.Tuning.FPSampleCapacity),
+	}
+	if opts.CompleteLookup {
+		s.initCompleteWorkflows()
 	}
 	if opts.VectorStore.SearchConcurrency > 0 {
 		s.vectorSem = make(chan struct{}, opts.VectorStore.SearchConcurrency)
@@ -1115,6 +1117,7 @@ func (s *semanticCache) semanticQuiesceSignal() <-chan struct{} {
 }
 
 func (s *semanticCache) requestShutdownSignal(drain bool) SemanticQuiesceSnapshot {
+	s.cancelCompleteWorkflows(true)
 	if s.reuseShadow != nil {
 		s.reuseShadow.close()
 	}
@@ -1525,8 +1528,14 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 		embedding, vector, ranking = &observation.Embedding, &observation.Vector, &observation.Rerank
 		defer func() { result.Observation = observation }()
 	}
-	parent, cancelBudget := bindSyncBudget(parent, s.opts.SyncBudget)
+	parent, cancelBudget := bindSyncBudget(parent, s.opts.lookupSyncBudget())
 	defer cancelBudget()
+	decisionComplete := false
+	if s.opts.CompleteLookup {
+		defer func() {
+			result.DecisionComplete = decisionComplete && parent.Err() == nil && !result.Failed && !result.TimedOut
+		}()
+	}
 	shadow := s.opts.Mode == "shadow"
 	trace := in.Diagnostic
 	if trace != nil && admission == nil {
@@ -1615,6 +1624,7 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	switch plan.Verdict {
 	case stage1DefiniteMiss:
 		s.stage.definiteMiss.Add(1)
+		decisionComplete = true
 		s.rejections.add(plan.ReasonCode)
 		if trace != nil {
 			trace.Add("final", map[string]any{"outcome": "MISS", "reason": plan.Reason})
@@ -1631,6 +1641,7 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 		}
 	}
 	if s.repeatMissHit(q) {
+		decisionComplete = true
 		s.skips.repeatMiss.Add(1)
 		if trace != nil {
 			trace.Add("final", map[string]any{"outcome": "MISS", "reason": "repeat_miss"})
@@ -1654,7 +1665,7 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	defer release()
 	s.stage.stage2Runs.Add(1)
 
-	ctx, cancel := context.WithTimeout(parent, s.opts.QueryBudget)
+	ctx, cancel := bindSyncBudget(parent, s.opts.lookupQueryBudget())
 	defer cancel()
 	var speculation *semanticRerankSpeculation
 	speculationReused := false
@@ -1724,6 +1735,7 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	}
 	if len(found.Items) == 0 {
 		s.breaker.succeed()
+		decisionComplete = true
 		s.rememberRepeatMiss(q)
 		s.rejections.add(semanticReasonForEmptySearch(found))
 		reason := semanticReasonNames[semanticReasonForEmptySearch(found)]
@@ -1736,6 +1748,7 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	if trace != nil { trace.Add("normal_hybrid_set", map[string]any{"candidate_count": len(candidates), "candidate_ids_sha256": semanticDiagnosticCandidateIDs(candidates), "slot_rejections": slotTally, "individual_drop_subgate_known": false}) }
 	if len(candidates) == 0 {
 		s.breaker.succeed()
+		decisionComplete = true
 		s.rememberRepeatMiss(q)
 		s.rejections.add(dominantRejectReason(slotTally))
 		reason := semanticReasonNames[dominantRejectReason(slotTally)]
@@ -1756,6 +1769,7 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	// local hit condition. Candidates outside this batch cannot win the lookup.
 	// Never remove individual competitors: they still determine the margin.
 	if reason := semanticCertainRejection(q, candidates, s.opts.Score.Threshold, targets.mismatch); reason != 0 {
+		decisionComplete = true
 		if ranking != nil {
 			ranking.Mode = semanticRejectionVetoMode(q, fullCandidates, s.opts.Score.Threshold, targets.mismatch)
 		}
@@ -1819,20 +1833,15 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	}
 	s.breaker.succeed()
 	finalizeCandidates(candidates)
+	decisionComplete = true
 	best := candidates[0]
-	margin := semanticMargin(candidates)
-	allowed := best.semantic >= s.opts.Score.Threshold &&
-		best.rerank >= s.opts.Score.Threshold
+	margin := semanticMargin(candidates, q)
 	// Post-hit target consistency: a high score only proves the two sentences
 	// look alike, not that the stored answer answers *this* question.  The
 	// winning entry is re-checked with the symmetric claim-scope rule before any
 	// answer is allowed to leave the cache.
-	targetMismatch := allowed && targets.mismatch(best.entry)
-	if targetMismatch {
-		allowed = false
-	} else if allowed {
-		allowed = margin >= s.opts.Score.Margin
-	}
+	targetMismatch := semanticAbsoluteScoreAccepted(best, s.opts.Score) && targets.mismatch(best.entry)
+	allowed := semanticDecisionReason(best, margin, s.opts.Score, targetMismatch) == "accepted"
 	if trace != nil {
 		trace.Add("scoring", map[string]any{"candidates": semanticScoreTrace(candidates), "top1_id": best.entry.ID, "top2_id": semanticSecondID(candidates), "top1_fused": best.score, "top1_semantic": best.semantic, "top1_rerank": best.rerank, "margin": margin, "threshold": s.opts.Score.Threshold, "margin_threshold": s.opts.Score.Margin, "threshold_unit": "probability", "target_mismatch": targetMismatch, "accepted": allowed})
 		if !allowed && !targetMismatch && semanticDecisionReason(best, margin, s.opts.Score, false) == "low_margin" {
@@ -1993,9 +2002,9 @@ func (s *semanticCache) searchObserved(ctx context.Context, q semanticEntry, vec
 			if !errors.Is(err, errSemanticSearchRefresh) {
 				return found, err
 			}
-			if !retrying && s.opts.QueryBudget > 0 {
+			if !retrying && s.opts.lookupQueryBudget() > 0 {
 				var cancel context.CancelFunc
-				ctx, cancel = context.WithDeadline(ctx, started.Add(s.opts.QueryBudget))
+				ctx, cancel = context.WithDeadline(ctx, started.Add(s.opts.lookupQueryBudget()))
 				defer cancel()
 				retrying = true
 			}
@@ -2035,7 +2044,7 @@ func (s *semanticCache) admitStage2Observed(parent context.Context, observation 
 	if !s.stage2AllowedObserved(parent, observation) {
 		return nil, false
 	}
-	return s.acquireStage2SlotObserved(parent, true, s.sem, s.opts.Tuning.AcquireTimeout, observation)
+	return s.acquireStage2SlotObserved(parent, true, s.sem, s.opts.Tuning.AcquireTimeout, observation, s.opts.CompleteLookup)
 }
 
 func (s *semanticCache) stage2Allowed(parent context.Context) bool {
@@ -2067,7 +2076,7 @@ func (s *semanticCache) acquireStage2Slot(parent context.Context, countBusy bool
 	return s.acquireStage2SlotObserved(parent, countBusy, slots, wait, nil)
 }
 
-func (s *semanticCache) acquireStage2SlotObserved(parent context.Context, countBusy bool, slots chan struct{}, wait time.Duration, observation *SemanticAdmissionObservation) (func(), bool) {
+func (s *semanticCache) acquireStage2SlotObserved(parent context.Context, countBusy bool, slots chan struct{}, wait time.Duration, observation *SemanticAdmissionObservation, untilCancel ...bool) (func(), bool) {
 	var observedStart time.Time
 	if observation != nil {
 		observedStart = time.Now()
@@ -2089,15 +2098,24 @@ func (s *semanticCache) acquireStage2SlotObserved(parent context.Context, countB
 		return release, true
 	default:
 	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
+	// An already admitted complete lookup may wait for its bounded vector
+	// worker without a new performance deadline. Its parent still cancels it.
+	var expired <-chan time.Time
+	var shutdown <-chan struct{}
+	if len(untilCancel) == 0 || !untilCancel[0] {
+		timer := time.NewTimer(wait)
+		defer timer.Stop()
+		expired = timer.C
+	} else {
+		shutdown = s.semanticQuiesceSignal()
+	}
 	select {
 	case slots <- struct{}{}:
 		s.recordStage2Activity()
 		release = semanticObservedContextSlotRelease(parent, release)
 		semanticObserveAdmission(observation, parent, "query_pool", "acquired", observedStart)
 		return release, true
-	case <-timer.C:
+	case <-expired:
 		if countBusy {
 			s.skips.busy.Add(1)
 		}
@@ -2106,6 +2124,9 @@ func (s *semanticCache) acquireStage2SlotObserved(parent context.Context, countB
 	case <-parent.Done():
 		s.skips.budget.Add(1)
 		semanticObserveAdmission(observation, parent, "query_pool", semanticObservedContext(parent), observedStart)
+		return nil, false
+	case <-shutdown:
+		semanticObserveAdmission(observation, parent, "query_pool", "shutdown", observedStart)
 		return nil, false
 	}
 }
@@ -2172,11 +2193,7 @@ func semanticReasonForEmptySearch(found semanticSearchOutcome) int {
 // different answers are equally relevant".  The first is a threshold problem,
 // the second is a knowledge-base duplication problem; they need different fixes.
 func semanticRejectReason(best semanticCandidate, margin float64, score SemanticScoreOptions) int {
-	// Same negated-`>=` form as the acceptance gate in the hit path.  With
-	// `<`, NaN passes this branch and the rejection is mislabelled as
-	// low_margin — sending diagnosis after a knowledge-base duplicate that
-	// does not exist instead of after a score that never became a number.
-	if !(best.semantic >= score.Threshold) || !(best.rerank >= score.Threshold) {
+	if semanticDecisionReason(best, margin, score, false) == "low_score" {
 		return semanticReasonLowScore
 	}
 	return semanticReasonLowMargin
@@ -2219,6 +2236,8 @@ func (s *semanticCache) reset() {
 	if s == nil {
 		return
 	}
+	resume := s.cancelCompleteWorkflows(false)
+	defer resume()
 	s.profileGate.Lock()
 	defer s.profileGate.Unlock()
 	if s.lifecycle != nil {
@@ -2345,14 +2364,14 @@ func (s *semanticCache) lookupFailure(ctx context.Context, err error, stage1 str
 
 type semanticCandidate struct {
 	entry semanticEntry
-	// score is the fused confidence (semantic × rerank) used for ranking and
+	// score is the fused normalized signal (semantic × rerank) used for ranking and
 	// for the top-1 / top-2 margin.
 	score float64
 	// semantic is the renormalised blend of the signals that are present.
 	semantic float64
 	// rerank is sigmoid(logit) of the cross-encoder score.
 	rerank float64
-	// logit keeps the raw reranker output for diagnosis.  It is never truncated.
+	// logit retains raw evidence for diagnosis and normalization-tie ordering.
 	logit float64
 }
 
@@ -2581,44 +2600,6 @@ func shortlistForRerank(candidates []semanticCandidate, k int) []semanticCandida
 	return candidates[:k]
 }
 
-// finalizeCandidates fuses the semantic probability with the reranker
-// probability and orders the candidate set by the result.
-func finalizeCandidates(candidates []semanticCandidate) {
-	for i := range candidates {
-		candidates[i].score = candidates[i].semantic * candidates[i].rerank
-	}
-	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].score > candidates[j].score })
-}
-
-// semanticMargin is top-1 minus the best candidate carrying a *different*
-// answer. Complete chat responses may differ only in recognized transport
-// metadata; unsupported formats retain their original byte identity. With no
-// competing answer the margin is the top-1 score itself.
-func semanticMargin(candidates []semanticCandidate) float64 {
-	if len(candidates) == 0 {
-		return 0
-	}
-	best := candidates[0].score
-	var bestIdentity []byte
-	var identified, attempted bool
-	for _, c := range candidates[1:] {
-		if bytes.Equal(c.entry.Value, candidates[0].entry.Value) {
-			continue
-		}
-		if !attempted {
-			bestIdentity, identified = semanticAnswerIdentity(candidates[0].entry.Value)
-			attempted = true
-		}
-		if identified {
-			if identity, ok := semanticAnswerIdentity(c.entry.Value); ok && bytes.Equal(identity, bestIdentity) {
-				continue
-			}
-		}
-		return best - c.score
-	}
-	return best
-}
-
 // rerank accepts the commonly used {results:[{index,relevance_score}]},
 // {data:[{index,score}]} and TEI's bare [{index,score}] contracts. A malformed
 // response is a dependency failure, never a reason to guess an answer.
@@ -2629,7 +2610,8 @@ func semanticMargin(candidates []semanticCandidate) float64 {
 // +1.04, -0.38 and -10.19.  The previous `clamp01` therefore mapped every
 // positive score to 1.0 and every negative one to 0.0 and destroyed the
 // separation between candidates.  The raw logit is kept unchanged and mapped
-// with a continuous, strictly monotone sigmoid.
+// with sigmoid. Finite-precision saturation is resolved by the raw-logit
+// ordering tiebreak; the normalized margin is never enlarged by that tiebreak.
 func rerank(ctx context.Context, service SemanticServiceOptions, query string, candidates []semanticCandidate) error {
 	return rerankWithClient(ctx, service, query, candidates, semanticHTTPClient(service))
 }
@@ -2665,63 +2647,26 @@ func rerankWithClient(ctx context.Context, service SemanticServiceOptions, query
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("reranker HTTP %d", resp.StatusCode)
 	}
-	var decoded struct {
-		Results []struct {
-			Index int     `json:"index"`
-			Score float64 `json:"relevance_score"`
-		} `json:"results"`
-		Data []struct {
-			Index int     `json:"index"`
-			Score float64 `json:"score"`
-		} `json:"data"`
-	}
 	raw, err := readSemanticResponse(resp, service.MaxResponseBytes)
 	if err != nil {
 		return err
 	}
-	var tei []struct {
-		Index int     `json:"index"`
-		Score float64 `json:"score"`
-	}
-	if bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
-		if err := json.Unmarshal(raw, &tei); err != nil {
-			return err
-		}
-	} else if err := json.Unmarshal(raw, &decoded); err != nil {
+	scores, err := decodeSemanticRerankScores(raw, len(candidates))
+	if err != nil {
 		return err
 	}
-	seen := 0
-	assign := func(index int, logit float64) {
-		if index < 0 || index >= len(candidates) {
-			return
-		}
+	for index, logit := range scores {
 		candidates[index].logit = logit
 		candidates[index].rerank = rerankProbability(logit)
-		seen++
 	}
-	for _, r := range decoded.Results {
-		assign(r.Index, r.Score)
-	}
-	for _, r := range decoded.Data {
-		assign(r.Index, r.Score)
-	}
-	for _, r := range tei {
-		assign(r.Index, r.Score)
-	}
-	if seen == 0 {
-		return errors.New("reranker 未返回候选分数")
-	}
-	// A candidate the service did not score keeps rerank == 0, which ranks it
-	// last and fails the absolute gate; a partial response never promotes an
-	// unscored candidate.
 	return nil
 }
 
-// rerankProbability maps a raw cross-encoder logit to (0,1) continuously.
-// Nothing is truncated, so candidate ordering and separation survive the
-// mapping; a NaN score is treated as "no evidence" rather than as a hit.
+// rerankProbability normalizes a finite logit. Float64 sigmoid can saturate;
+// raw logits therefore remain an ordering tiebreak, never an invented margin.
+// A normalized score is not calibrated answer-correctness probability.
 func rerankProbability(logit float64) float64 {
-	if math.IsNaN(logit) {
+	if math.IsNaN(logit) || math.IsInf(logit, 0) {
 		return 0
 	}
 	if logit >= 0 {

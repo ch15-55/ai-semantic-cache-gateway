@@ -108,7 +108,7 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 		return nil, err
 	}
 	query.Question = semanticEmbeddingModelQuestion(query)
-	budget := opts.QueryBudget
+	budget := opts.lookupQueryBudget()
 	if opts.Embedding.Timeout > 0 && (budget <= 0 || opts.Embedding.Timeout < budget) {
 		budget = opts.Embedding.Timeout
 	}
@@ -151,7 +151,7 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 	generation := f.generation
 	if call == nil {
 		var cancel context.CancelFunc
-		workCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), budget)
+		workCtx, cancel = opts.modelWorkContext(ctx, budget)
 		call = &semanticEmbeddingFlight{done: make(chan struct{}), cancel: cancel, waiters: make(map[*semanticEmbeddingWaiter]struct{})}
 		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if f.flights == nil {
@@ -200,7 +200,7 @@ func (f *semanticEmbeddingFlights) work(ctx context.Context, opts SemanticOption
 	defer call.cancel()
 	vector, err := directSemanticEmbedding(ctx, opts.Embedding, question, admission...)
 	f.mu.Lock()
-	err = semanticSharedBudgetError(ctx, err, opts.QueryBudget, opts.Embedding.Timeout)
+	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudget(), opts.Embedding.Timeout)
 	if generation != f.generation {
 		err = context.Canceled
 	}

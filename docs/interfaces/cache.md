@@ -49,6 +49,32 @@ embedding、reranker、Qdrant 共享 HTTP 客户端均禁止自动重定向，3x
 
 ## 对外接口
 
+### L3 可验证答案等价（2026-11-16）
+
+普通查询与 reuse enforce 的 margin 使用同一个请求内答案比较器。原字节相等、严格响应身份相等保持；新增仅适用于已严格识别的单个完整 `stop` assistant 纯文本响应：所有非正文语义字段一致时，解码后完全相同的正文不再因 JSON 字符串转义方式不同而竞争。未配对 UTF-16 surrogate 拒绝进入该等价路径，避免 JSON 解码替换字符制造相等。存储字节、`semanticAnswerIdentity` 原有 primitive-token 身份与实际返回正文均不改。
+
+正文确实不同，仅在当前查询和两条源问题均无 Evidence/Session、完整上下文元数据已证明且七围栏完整相同，并由既有矩形任务求值器对原问题、每条答案、物理单位和输出合同逐一验证后，允许不同正确数值表示属于同一答案。此证明当前只覆盖既有矩形面积/周长/对角线平方有限语法，不推断配置值、不移除 Mock 回显、不把模型相似度或 REPEAT 标签当证明。未知格式、额外正文、错误值/单位、不同响应模型或未知任务继续作为竞争者。
+
+比较器复用首条响应解析结果，不增加依赖 RPC；未评分候选的保守分数上界仍保留。绝对分数门、margin 阈值、目标/槽位/答案守卫、过期与版本终态复核保持。Diagnostic 的候选行增加 `answer_equivalence_basis`：`bytes/identity/decoded_text/verified_rectangle/distinct`，与实际判定使用同一依据；该有限数学证明不代表任意业务答案真值已验收。
+
+### L3 排序与分数完整性（2026-11-16）
+
+M8 将模型分数读取、确定性排序、答案竞争和复用授权分开。保留既有 semantic×sigmoid(raw logit) 融合分、绝对阈值、margin单位及目标/槽位/答案守卫。有效候选按融合分、归一化重排分、semantic、原始logit降序，同分按稳定候选ID及原有问题/证据/会话/答案字节排序；同分裁决仅选定候选，不制造分差，不允许跨过复用门。相同有效候选集合不再因返回顺序改变第一名；完全相同记录是同一逻辑候选。只有已返回并完成评分的候选参与排序，不承诺有限检索/重排集合包含全库最优。
+
+重排服务仍须提供原始logit；支持 results/relevance_score、data/score、TEI数组三种外形，不据外形或数值范围猜测概率尺度。每个提交的文档必须恰好有一个有效index和有限分数，零值合法；漏项、重复/越界index、缺失/null分数、混合外形和重复JSON成员均为依赖失败。完整批次校验通过前不写入任何候选分数；错误经既有failure-open处理，不把未评分竞争者当0分形成高margin，且不缓存失败结果。服务不支持完整批次时必须修正其响应契约，不能把截断响应当成功。
+
+归一化分不是已校准的业务答案正确率；Float64 sigmoid饱和时保留raw logit用于同分排序，原margin不放大。普通查询与reuse enforce使用同一有限范围/阈值判定，拒绝NaN、无穷及越界归一化分。默认关闭的Diagnostic保留top_two，并追加真正首个不同答案的完整脱敏证据first_different_answer和raw_logit；可能对应第三名及以后。答案身份仍只忽略已严格识别的传输元数据，保留未知格式和真实正文差异。
+
+### L3 完整判定（2026-11-16）
+
+v2：`SemanticOptions.CompleteLookupMaxWorkflows` 独立限制完整查询入口，0采用默认64。每个调用（含共享同key工作者的每个等待者）都占一张票据，覆盖生命周期读门等待至判定返回；满额非阻塞返回 `stage2_admission_rejected` 且 DecisionComplete=false。实际模型槽仍取 MaxConcurrentQueries，向量槽仍取原 SearchConcurrency，后台画像队列不被借用。票据内真实模型工作可等待槽位，不因入口模型pool_full/continuation_waiting或AcquireTimeout提前退出；可选投机仍不等待，后台不抢占。
+
+完整模式共享模型worker持有可取消且无性能截止的工作ctx，服务HTTP客户端原Timeout从实际RPC开始计时；每个waiter的父取消/后台预算仍独立有效，最后waiter离开取消共享工作。Reset先关闭完整入口并在锁外取消全部有界前台ctx，再等待profile/lifecycle写锁；并发Reset用暂停计数，全部结束才恢复。关闭永久禁止新完整工作并取消其ctx，不能被Reset重新打开。默认旧模式保持原准入与计时。L3新增等待中的原始请求字节受有限票据数K和M11原HTTP上限B共同约束（K×B，默认64×8MiB），不是进程RSS或整个HTTP服务器连接上界，解析副本、既有exact-singleflight、候选与缓存容量仍按各自契约计量。
+
+2026-11-16 完整判定候选：`SemanticOptions.CompleteLookup` 默认 false。开启后前台 `lookup`、生命周期发布等待、真实检索 refresh retry 与共享 embedding/rerank/search 工作者不再使用 QueryBudget/SyncBudget 作为性能截止；依赖自己的服务超时仍有效，Qdrant HTTP I/O 保护仍由构造时 QueryBudget 提供。共享工作始终保留最后等待者/Reset/关闭取消，已准入查询等待独立 vector 槽位时仍受父取消与有界 workflow 数约束。入口资源准入、背景画像/写入/索引/维护的预算保持。
+
+完整判定模式的普通查询路径在得到本地充分拒绝或真实检索/评分结论后设置 `SemanticLookupResult.DecisionComplete=true`；错误、取消、准入拒绝及未观测分支保持 false。false 不等于已完成 MISS；未启用完整模式时此字段未观测。调用方仍应分别读取 `Hit/Promoted/Shadow/Failed/TimedOut/Reason`。现有批次投机、实际检索、全部评分/答案/围栏门与可关闭 `SemanticObserver` 分段计时直接复用，未增加命中捷径或常驻诊断。
+
 ### 4030 对点实验与计算复用观测（2026-11-15）
 
 `SemanticOptions.CoalesceProfiles bool` 对应 `cache.l3.coalesce_profiles`，`CanonicalRerankOrder bool` 对应 `cache.l3.canonical_rerank_order`；均默认 false，由 M12 原样映射，独立启用/测试。前者只与最近一个实际成功入队且仍在排队的任务合并，完整请求 SHA-256、答案字节、ContentType 与 Reset 代须完全相同；任何其他成功入队结束旧合并资格，保留跨改写共享存储身份时的 A/B/A 顺序，内容、版本或上下文变化不得合并；出队立即解除，失败后重试不被已出队工作抑制。仍沿原容量、单 worker、前台优先、Reset 与停机所有权。`coalesced_profiles` 单独计数，随原 profile 统计 Reset，不冒充 dropped 或真实 stores；诊断标为 accepted:false/coalesced:true，未观测持久化/可见时间仍为空。后者必须先对实际 HTTP 文档及其七围栏稳定排序，再建立精确模型输入 memo/flight，并逆映射分数；保留重复文档与全部竞争项，文本、数字、单位、否定及阈值不改。不能只规范 memo key 后复用不同有序输入。
@@ -1066,6 +1092,14 @@ L3 调试 stage 字段 speculation_started 记录在第二阶段发起的预测�
 `stack_close.gateway_log_gzip` 记录 original/encoded 两组 bytes/SHA、独立 decoded bytes/SHA/CRC、原 writer 与父 actor 身份、写句柄关闭/文件稳定/明文删除证明、aggregate cap 与 CPU/wall。成功 `gateway_access_logs` 指向 `.log.gz`；source audit 必须按完整解码的原字节读取并核 SHA，不能过滤未知行、诊断、向量或失败。它不是性能优化或放宽来源规则。
 
 ## 变更记录
+
+2026-11-16 v4：普通查询、reuse enforce 与 margin 审计共享请求内答案等价比较器；支持严格单条完整响应的相同解码正文，以及既有有限矩形求值器独立验证的正确数值表示。拒绝未配对surrogate、未知答案/配置事实、真实冲突、上下文或围栏变化；保留非正文语义字段、候选分数、未评分竞争上界与全部最终放行门。新增脱敏等价依据，不改存储答案或返回字节。工程回归不等于原固定Mock命中率或40/30目标达成。
+
+2026-11-16：M8评分重构，集中排序/分差/授权判定；同分按原始logit及稳定身份确定第一名但不扩大margin。重排完整批次原子校验，漏分/重复序号/歧义JSON均按依赖失败，避免把未评分竞争者当零分。新增低margin真实竞争答案脱敏证据；有限数值边界统一。沿用全部既有M0配置、阈值、候选数与M11/M3契约，无新硬编码调参；排序可复现不等于业务复用已获证明。
+
+2026-11-16 v2：新增有限完整workflow票据和可取消实际槽等待；Reset/关闭先取消前台票据再等待生命周期写门，保留共享waiter及后台预算所有权。
+
+2026-11-16：新增缺省关闭的 L3 完整判定契约，细节见本页「L3 完整判定」；保留取消、依赖故障与有界资源保护。
 
 2026-11-15 4030 候选：补齐严格完整答案的对象成员排列等价，新增 opt-in low_margin 脱敏证据；后台画像复用完整身份相同且未过期的 completed embedding，增加计算 memo 命中/合并/驱逐/失效/最后等待者取消及驻留标量。默认关闭的 CoalesceProfiles 只合并完全相同的排队任务；CanonicalRerankOrder 对实际 HTTP 文档排序后精确复用并逆映射分数。保留重复文档、真实竞争答案、.92/.08 实验门槛、完整请求、TTL/版本/Reset/取消及单 worker 边界。对点回归与现有正确性/停机回归须由本轮统一执行；尚不声明命中率、CPU、数据新鲜度或 40/30 性能目标达标。
 

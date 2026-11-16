@@ -342,11 +342,8 @@ func TestSemanticRerankFlightPartialAndErrorAreSharedOnlyOnce(t *testing.T) {
 			request.respond(response)
 			for _, result := range []<-chan semanticFlightTestResult{a, b} {
 				got := awaitSemanticFlightTest(t, result)
-				if response == "invalid JSON" && got.err == nil {
-					t.Fatal("malformed response became a successful shared result")
-				}
-				if response != "invalid JSON" && (got.err != nil || got.candidates[0].logit != 2 || got.candidates[1].rerank != 0) {
-					t.Fatalf("partial-response contract changed: %+v", got)
+				if got.err == nil || got.candidates[0].rerank != 0 || got.candidates[1].rerank != 0 {
+					t.Fatalf("incomplete batch published confidence without every competitor: %+v", got)
 				}
 			}
 			if service.calls.Load() != 1 || semanticFlightMemoSize(&memo) != 0 {

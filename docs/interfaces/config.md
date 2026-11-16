@@ -22,6 +22,12 @@
 
 ## 对外接口
 
+### L3 完整判定（2026-11-16）
+
+v2 冻结：`cache.l3.complete_lookup_max_workflows` 为非负整数，0/缺省由 M8 采用默认64，正值为完整模式全部已接纳调用（包括同key共享等待者）的独立有限上限；不扩充 `max_concurrent_queries` 或向量槽，也不复用后台画像队列。入口满保留未完成 overload，票据内模型等待不因2ms准入预算退出。仅完整模式把共享模型服务故障计时放在实际RPC开始后，父取消、最后等待者、Reset及关闭仍可退出等待。旧模式行为不变。
+
+2026-11-16 完整判定候选：新增 `cache.l3.complete_lookup`（`SemanticCacheConfig.CompleteLookup`，默认 `false`）。开启时 M11 等待完整语义查询后决定回放/回源，覆盖 `execution_core`/`overlap_upstream` 的提前回源行为；M8/M11 不给前台查询添加 `sync_budget_ms` 或 `query_budget_ms` 性能截止。父请求取消、有限准入、依赖服务独立故障超时、后台画像/索引/维护预算保持。`query_budget_ms` 仍须是合法正值，用于后台和向量服务 I/O 保护；0 不表示完整判定模式。评分、围栏、TTL 与 HTTP 枚举不变。样例见 `config/config.l3-complete.example.yaml`。
+
 ### L3 成本控制实验开关（2026-11-15）
 
 `cache.l3.coalesce_profiles` 与 `cache.l3.canonical_rerank_order` 均为 bool，
@@ -747,6 +753,10 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 越界时应怎么办：如果发现需要一个 M0 没有的配置项，走铁律 4——在本文档「变更记录」登记需求，由 M0 增字段；不要在业务模块里硬编码，也不要新建一个旁路配置文件。
 
 ## 变更记录
+
+2026-11-16 v2：冻结完整查询容量字段及默认64；此前只读诊断中的“默认随MaxConcurrentQueries”是未采用的建议。
+
+2026-11-16：新增缺省关闭的 L3 完整判定契约，细节见本页「L3 完整判定」；保留取消、依赖故障与有界资源保护。
 
 2026-11-15：新增显式选择的 L3 首字延迟实验样例，复用 staged/overlap/sync_budget 配置；保留全局默认、查询并发与安全门槛，100ms 尚非已证明最优值。
 

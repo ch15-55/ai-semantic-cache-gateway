@@ -465,6 +465,9 @@ func (s *Server) l3LookupBudget(cfg *config.Config) time.Duration {
 	if s == nil || cfg == nil || cfg.Cache.L3 == nil || !cfg.Cache.L3.Enabled {
 		return 0
 	}
+	if cfg.Cache.L3.CompleteLookup {
+		return 0
+	}
 	if ms := cfg.Cache.L3.SyncBudgetMS; ms > 0 {
 		return time.Duration(ms) * time.Millisecond
 	}
@@ -786,9 +789,11 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 				// the ordinary L1/L2 miss path.
 				staged := cfg.Cache.L3 != nil && cfg.Cache.L3.ExecutionCore == "staged"
 				modular := cfg.Cache.L3 != nil && (cfg.Cache.L3.ExecutionCore == "modular" || staged)
-				overlapEligible := req.Stream && s.cache.SemanticEnabled() && cfg.Cache.L3 != nil &&
+				completeLookup := cfg.Cache.L3 != nil && cfg.Cache.L3.CompleteLookup
+				overlapEligible := !completeLookup && req.Stream && s.cache.SemanticEnabled() && cfg.Cache.L3 != nil &&
 					(cfg.Cache.L3.OverlapUpstream || modular) && cfg.Cache.SingleflightSettings().DeliveryMode != "live_fanout"
-				if overlapEligible {
+				joinBeforeLookup := overlapEligible || (completeLookup && req.Stream && s.cache.SemanticEnabled() && cfg.Cache.SingleflightSettings().DeliveryMode != "live_fanout")
+				if joinBeforeLookup {
 					var handled bool
 					joinHandle, handled = s.overlapJoin(ctx, lookup, fields, w, requestID, start)
 					if handled {
@@ -918,7 +923,16 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 					semanticLookup = semantic
 					l3cancel()
 					s.observeSemanticResult(fields, w, requestID, semantic, semanticStarted, time.Now(), l3Trace)
+					if completeLookup && r.Context().Err() != nil {
+						fields["cache_status"], fields["cache_outcome"] = cacheState, cacheState
+						fields["status"], fields["terminal"] = statusClientClosedRequest, "client_canceled"
+						s.logAccess(fields, start)
+						return
+					}
 					if semantic.Hit {
+						if joinHandle != nil {
+							joinHandle.Complete(semantic.Entry.Value, semantic.Entry.ContentType, bypassOnly)
+						}
 						s.recordCacheHit(fields, cache.LookupResult{Hit: true, Entry: semantic.Entry, Layer: semantic.Layer,
 							Key: cacheKey, Decision: lookup.Decision}, start, w, requestID, req.Stream, "STORED_HIT")
 						return

@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased] — 2026-11-16 L3 complete lookup candidate
+
+- 同步完整检索、候选排序与可验证答案等价实现、配置样例、测试及接口文档。
+- 保留分数、分差及来源安全门槛；配置问答与 Mock 回显不因文本相似而自动视为等价。
+- 本轮验证范围、M16 未通过项及性能限制见[候选说明](docs/experiments/l3-complete-20261116.md)。
+
 ## [Unreleased] — 2026-11-15 L3 latency isolation
 
 - M11 将客户端 TTFT 与实际回源首内容反馈分开，重试归属最终真实派发节点；并行查询遮挡首内容、非流式和取消不补造后端延迟样本。

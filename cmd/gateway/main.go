@@ -408,6 +408,8 @@ func run() error {
 				FusedCandidates:      l3.FusedCandidates,
 				RerankCandidates:     l3.RerankCandidates,
 				QueryBudget:          time.Duration(l3.QueryBudgetMS) * time.Millisecond,
+				CompleteLookup:       l3.CompleteLookup,
+				CompleteLookupMaxWorkflows: int(l3.CompleteLookupMaxWorkflows),
 				SyncBudget:           time.Duration(l3.SyncBudgetMS) * time.Millisecond,
 				ProfileQueueCapacity: l3.ProfileQueueCapacity,
 				MaxEntries:           l3.MaxEntries,
