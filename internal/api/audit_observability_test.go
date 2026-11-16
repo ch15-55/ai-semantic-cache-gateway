@@ -111,7 +111,7 @@ func TestNonStreamCacheWritePropagatesWriteError(t *testing.T) {
 }
 
 func TestTTFTPredictionResidualIsCompletionOnlyAndKeepsSign(t *testing.T) {
-	fields := map[string]any{"status": 200, "cache_status": "MISS", "predicted_ttft_ms": float64(100), "ttft_ns": int64(140 * time.Millisecond)}
+	fields := map[string]any{"status": 200, "stream": true, "backend_generation_complete": true, "cache_status": "MISS", "predicted_ttft_ms": float64(100), "upstream_first_visible_ttft_ns": int64(140 * time.Millisecond)}
 	addTTFTPredictionResidual(fields)
 	if fields["ttft_prediction_residual_valid"] != true || fields["ttft_prediction_residual_ms"] != float64(40) {
 		t.Fatalf("underprediction residual=%v valid=%v", fields["ttft_prediction_residual_ms"], fields["ttft_prediction_residual_valid"])
@@ -120,7 +120,8 @@ func TestTTFTPredictionResidualIsCompletionOnlyAndKeepsSign(t *testing.T) {
 		"status": 200, "stream": true, "backend_generation_complete": true,
 		"cache_status": "MISS", "ttft_metric_backend_id": "cache", "backend_id": "backend-a",
 		"predicted_ttft_ms": float64(100), "ttft_ns": int64(5 * time.Millisecond),
-		"first_visible_ttft_ns": int64(145 * time.Millisecond),
+		"first_visible_ttft_ns":          int64(345 * time.Millisecond),
+		"upstream_first_visible_ttft_ns": int64(145 * time.Millisecond),
 	}
 	addTTFTPredictionResidual(streaming)
 	if streaming["ttft_prediction_residual_ms"] != float64(45) {
@@ -128,7 +129,7 @@ func TestTTFTPredictionResidualIsCompletionOnlyAndKeepsSign(t *testing.T) {
 	}
 
 	for _, status := range []string{"HIT", "MERGED", "STORED_HIT", "MERGE_WAITER"} {
-		fields := map[string]any{"status": 200, "cache_status": status, "predicted_ttft_ms": float64(100), "ttft_ns": int64(140 * time.Millisecond)}
+		fields := map[string]any{"status": 200, "stream": true, "backend_generation_complete": true, "cache_status": status, "predicted_ttft_ms": float64(100), "upstream_first_visible_ttft_ns": int64(140 * time.Millisecond)}
 		addTTFTPredictionResidual(fields)
 		if _, ok := fields["ttft_prediction_residual_ms"]; ok {
 			t.Fatalf("cache replay %s must not create a backend prediction residual", status)
@@ -144,7 +145,7 @@ func TestTTFTPredictionResidualIsCompletionOnlyAndKeepsSign(t *testing.T) {
 
 func TestCacheWriteClockAloneDoesNotTrainBackendResidual(t *testing.T) {
 	fields := map[string]any{
-		"status":       200,
+		"status": 200, "stream": true, "backend_generation_complete": true,
 		"cache_status": "MISS", "ttft_metric_backend_id": "cache",
 		"predicted_ttft_ms": float64(100), "ttft_ns": int64(145 * time.Millisecond),
 	}
@@ -170,7 +171,7 @@ func TestTTFTResidualRejectsUnfinishedAndFailedGeneration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			fields := map[string]any{"status": tc.status, "terminal": tc.terminal,
 				"stream": true, "backend_generation_complete": tc.complete,
-				"predicted_ttft_ms": float64(100), "first_visible_ttft_ns": int64(80 * time.Millisecond)}
+				"predicted_ttft_ms": float64(100), "upstream_first_visible_ttft_ns": int64(80 * time.Millisecond)}
 			addTTFTPredictionResidual(fields)
 			if fields["ttft_prediction_residual_valid"] == true {
 				t.Fatalf("incomplete generation trained residual: %#v", fields)
@@ -178,7 +179,7 @@ func TestTTFTResidualRejectsUnfinishedAndFailedGeneration(t *testing.T) {
 		})
 	}
 	fields := map[string]any{"status": 200, "stream": true, "backend_generation_complete": true,
-		"predicted_ttft_ms": float64(100), "first_visible_ttft_ns": int64(80 * time.Millisecond)}
+		"predicted_ttft_ms": float64(100), "upstream_first_visible_ttft_ns": int64(80 * time.Millisecond)}
 	addTTFTPredictionResidual(fields)
 	if fields["ttft_prediction_residual_ms"] != float64(-20) {
 		t.Fatalf("signed successful residual lost: %#v", fields)

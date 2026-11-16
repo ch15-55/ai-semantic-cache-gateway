@@ -8,7 +8,47 @@ import (
 	"time"
 
 	"maas-smart-gateway/internal/backend"
+	"maas-smart-gateway/internal/cache"
 )
+
+func TestRequestExecutionCompletedHitNeverInvokesAdapter(t *testing.T) {
+	core := newRequestExecutionWithLookupPriority(context.Background(), func() cache.SemanticLookupResult {
+		return cache.SemanticLookupResult{Hit: true}
+	}, func() {}, true)
+	defer core.close()
+	if !core.wait().lookup.Hit {
+		t.Fatal("fixture did not complete a legal cache decision")
+	}
+	calls := 0
+	_, err, called := core.invoke(core.generationContext(), func() (*backend.Response, error) {
+		calls++
+		return nil, nil
+	})
+	if calls != 0 || called || !errors.Is(err, context.Canceled) || preAdapterSkipCause(core.generationContext(), context.Background()) != "cache_won" {
+		t.Fatalf("completed HIT dispatched: calls=%d called=%t err=%v", calls, called, err)
+	}
+}
+
+func TestRequestExecutionUnresolvedLookupDoesNotDelayInvocation(t *testing.T) {
+	release := make(chan struct{})
+	core := newRequestExecutionWithLookupPriority(context.Background(), func() cache.SemanticLookupResult {
+		<-release
+		return cache.SemanticLookupResult{Reason: "no_candidate"}
+	}, func() {}, true)
+	defer core.close()
+	defer close(release)
+	_, err, called := core.invoke(core.generationContext(), func() (*backend.Response, error) {
+		select {
+		case <-core.done:
+			t.Fatal("fixture unexpectedly completed lookup before dispatch")
+		default:
+		}
+		return nil, nil
+	})
+	if !called || err != nil {
+		t.Fatalf("unresolved ordinary lookup delayed dispatch: called=%t err=%v", called, err)
+	}
+}
 
 func TestRequestExecutionInvokeChecksFinalSendContext(t *testing.T) {
 	core := &requestExecution{ctx: context.Background()}

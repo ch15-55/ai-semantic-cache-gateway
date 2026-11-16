@@ -151,6 +151,8 @@ Pick/Explain 按同一次配置与调度预留/派发份额快照评分，准入
 
 `weighted_cost` 的并发因子使用本次完整模型快照的最大有效在途（`Concurrency + 未提交预留`，下限 1）作为所有候选共享的分母；不再以未触发的单实例硬上限稀释当前负载差。分子沿用实时在途加本次预留快照，归一化仍截顶到 1。`ScoreBreakdown.ConcurrencyScale` 与 `DecisionInputs.concurrency_scale` 记录实际分母。硬过滤、原子预留、租约与其他策略原有归一化保持不变；不把该相对负载因子解释为后端利用率或剩余工作预测。
 
+M4 `Signals.LastSampleAt` 只表示最近有效 TTFT 样本的时刻；TPOT、仅输出长度、首字不可观测的完结及取消均不刷新它。M7 的 TTFT 陈旧回退和 `first_token` 单次陈旧探测以此判断 TTFT 新鲜度；decode 与纯 Prefill 继续使用各自时间戳，不用其他阶段的流量证明 TTFT 仍然新鲜。
+
 ### TTFT 排队阶段模型（登记需求，2026-10-02）
 
 新增需求：在 `service_curve` 策略下，首字排队等待与纯 Prefill 分开预测。M11 只能在所选实例的响应结束阶段观测到后端返回的实际 queue/prefill 阶段毫秒，并通过 `ServiceObservation` 回传；该样本只允许更新后续请求的校准状态，严禁回写或影响产生该样本的当前请求决策。M7 线上输入仅限当前候选的有效等待压力、网关预留账本、已完成响应阶段样本和现有输入长度估计；不得读取 Mock 场景、seed、profile、未来 trace 或离线 stage 日志。
@@ -258,6 +260,21 @@ Cost(i) = w_gpu·GPU(i) + w_conc·Concurrency(i) + w_ttft·EWMA_TTFT(i)
 **缺失取 0.5 而不是 0，是这一组设计里最不能改的一条。** 取 0 会让「我们根本不了解的实例」看起来 decode 最空闲，从而把流量灌进去——这就是本仓库反复强调的「未知 ≠ 0」，在 decode 因子上的具体形态。
 
 `TPOTNorm` 的取值来源按优先级回退，来源记在 `ScoreBreakdown.TPOTSource`：
+
+仅 `weighted_cost` 且本次有效权重 `TPOT > 0` 时，先尝试 M4 的
+`InstantTPOTTokenMS`：样本数为正、值有限且为正、`InstantTPOTTokenDerived=false`，
+独立 `InstantTPOTTokenAt` 非零且年龄在 `[0, stalenessFull]` 内才可用。
+复用 `pickInstantTPOT` 的 Token 来源，但不接受其块口径 `instant` 或配置折算来源。
+合格时 `TPOTSource=instant_token`，按既有 `TPOTNormalizeMS` 归一化；否则继续下表
+原有 EWMA / backend / cluster / none 顺序，`TPOTTokenFallbackReason` 记录拒用原因。
+权重为零和其他策略沿用原评分、排序与诊断；不改变 ETA 的既有来源规则。
+
+该信号是块间隔 EWMA 经完成请求 usage 比值换算的输出单位估计，包含流式交付与
+平滑误差，不是独立 backend timing 或精确未来 decode 预测。Mock 的 usage 输出数
+表示 Mock 工作单位；不得据此声称真实模型 tokenizer TPOT 或纯后端计时收益。
+`DecisionInputs.effective_tpot_ms` 使用所选 Token 值及其独立样本时间，来源仍为
+`request_path_ewma`；`instant_tpot_token_ms.participated=true` 标明其实际参与。
+拒用时 effective 字段的 fallback 原因同时保留 Token 拒用原因和原回退来源。
 
 | 来源 | 条件 | 说明 |
 | --- | --- | --- |
@@ -429,7 +446,8 @@ type Decision struct {
 | `TPOTNorm` / `DecodeQueueNorm` / `DecodeTokensNorm` / `LongRequestNorm` | decode 负载四项的归一化取值（越高越差）；信号缺失时取 **0.5** |
 | `RawTPOTMS` / `RawDecodeQueue` / `RawDecodingTokens` / `RawLongRequest` | 对应的原始值，便于人工核对「这个归一化值是怎么来的」 |
 | `TPOTValid` / `DecodeQueueValid` / `DecodeTokensValid` / `LongRequestValid` | 该信号本次是否有效。**与数值同等重要**：false 表示按「不确定」参与打分 |
-| `TPOTSource` | TPOT 取值的来源：`ewma` / `backend` / `cluster` / `none`。只看一个数字无法判断「TPOT 项为什么没起作用」——是没开权重，还是没有信号 |
+| `TPOTSource` | TPOT 取值的来源：`instant_token` / `ewma` / `backend` / `cluster` / `none`。`instant_token` 仅用于显式非零 TPOT 权重的 weighted_cost，条件见上；来源不等于纯后端计时 |
+| `TPOTTokenFallbackReason` | 显式启用的 weighted_cost Token 来源被拒用的原因；权重零与其他策略为空；不改变原回退分数 |
 | `TopFactors(n int) []string` | 取贡献最大的 n 个因子，用于日志摘要 |
 
 `ScoreBreakdown` 在本次改动中新增的字段：
@@ -1828,7 +1846,7 @@ prefill_queue_wait = max(0, projected_active_streams − knee) × predicted_tpot
 predicted_decode_finish = (decode_backlog + expected_output_tokens) × predicted_tpot / parallelism
 ```
 
-`predicted_ttft` 的阶段定义是**请求到首个可见生成内容**。TTFT 服务曲线样本与后端 TTFT EWMA 必须使用该阶段；仅含 `delta.role` 等元数据的 SSE 帧不代表首内容，也不得开始 M7 TTFT/纯 decode 观测。访问日志中的兼容字段 `ttft_ms` 仍保留首 SSE 数据帧口径，比较预测时应使用 `first_visible_ttft_ms`。
+`predicted_ttft` 的阶段终点是**首个可见生成内容**；仅含 `delta.role` 等元数据的 SSE 帧不代表首内容，也不得开始 M7 TTFT/纯 decode 观测。M11 提供后端反馈时，起点为当前实际回源 attempt 的 adapter callback 派发，排除 L3、选点和网关准入等待，并设置 `ServiceObservation.TTFTFromUpstreamDispatch=true`。此时 `TTFTMS` 不包含独立的 `QueueWaitMS`，M7 不得再次相减。旧调用方未设置该标记时沿用含网关排队的兼容口径。后端首内容不可观测时不以零时延训练；客户端 `first_visible_ttft_ms` 仍为完整请求到可见内容，不能与后端反馈混称。访问日志中的兼容字段 `ttft_ms` 仍保留首 SSE 数据帧口径。
 
 四条不能改的语义：
 
@@ -1968,12 +1986,15 @@ prefix saving 只在第 ④ 步（同一集合内部）参与定序。
 | --- | --- |
 | `StrategyServiceCurve` | 策略名常量 `"service_curve"`。**开关就是这个值**，本结构没有 `Enabled` |
 | `ServiceObservation` | **M7 的窗口入参**（M11 在完整流结束时上报的事实）。服务曲线 TPOT 的字段不再复用交付窗口 `DecodeObservation`：M11 仅在后端 `timings.predicted_per_token_ms` 与 `predicted_n` 明确有效、且存在 usage 时计数一致时填入 `DecodeMS` / `CompletionTokens` / `TPOTPureMS` / `TPOTValid`；否则 `TPOTValid=false` 并保留排除原因于访问日志。SSE 聚合与 `GeneratedChunks` 不参与分母。 |
+| `ServiceObservation.TTFTFromUpstreamDispatch` | 布尔值，缺省 false 保留旧调用方的含网关排队 TTFT。true 表示 `TTFTMS` 是当前实际回源派发至首可见内容，`QueueWaitMS` 仍独立记录网关排队，纯 Prefill 兼容估计不得再次扣除它。`TTFTMS<=0` 仍表示没有首字样本；真实后端阶段头的独立校准不受影响。 |
 | `Scheduler.ObserveDecode(obs ServiceObservation)` | 写入 `{后端 × 输出档位}` 窗口。只写 M7 自己的状态；未启用本策略时也照常采集（窗口是观测面） |
 | `Scheduler.ServiceCurveConfig()` | 当前生效配置（只读快照） |
 | `Scheduler.ServiceCellFor(instanceID, class) (ServiceCell, bool)` | 单个单元格的实时汇总 |
 | `Scheduler.ServiceCurveSnapshot() map[string]ServiceCell` | 全部单元格，键为 `<实例>|<档位>` |
 | `ServiceCell` | 单元格读数（见下） |
 | `ViolationReasonForFilter(FilterReason) string` | 既有剔除原因 → `violation_reason` 的唯一映射 |
+
+服务曲线聚合缓存按最早有效样本的 `window_ttl_ms` 到期时间失效；即使该后端/输出档位没有新观测，再次读取也必须剔除超期样本。全部样本超期时 `ServiceCellFor` 返回 `ok=false`，由既有缺测回退处理，不把零值当作快速后端；原始环形样本保留到被覆盖。`window_ttl_ms: 0` 仍表示不按年龄过期。
 
 `ServiceCell` 字段：`TTFTMS` / `PurePrefillMSPerToken` / `PureDecodeTPOTMS`
 （窗口**均值**）/ `BaselinePureDecodeTPOTMS`（曲线**基准**）/ `QueueWaitMS` /
@@ -2214,6 +2235,18 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 候选成本的稳定排序先排列紧凑索引，再按置换环移动完整诊断行，保留等分实例原序和全部 `ScoreBreakdown` 证据。tie 抽签分两次按原候选次序累计同一权重，不再分配下标与权重切片；候选集合、随机数消耗次数、累计浮点运算次序及准入不变。
 
 ## 变更记录
+
+2026-11-16：仅在 weighted_cost 的有效 TPOT 权重非零时优先消费新鲜、有限、非配置
+折算的 Token 口径进度信号；拒绝无时刻/未来/陈旧/缺失/非法与块口径替代，保留
+原 EWMA/backend/cluster/none 回退。同步选用值的来源时刻、参与位与拒用原因；
+权重零及其他策略评分逐位不变。固定 Mock 的输出单位估计与纯 backend timing
+分别报告；配置键、默认权重、M4/M11 实现与 FilterReason 字符串不变。
+
+2026-11-15：同步 M4 `LastSampleAt` 为有效 TTFT 专属新鲜度；M7 沿现有时间戳读取，不新增评分或探测策略。
+
+2026-11-15：修复服务曲线聚合缓存无新写入时不执行 TTL 的缺陷；按最早有效样本到期时间重聚合，未到期读取复用缓存，原始样本与现有配置/评分策略保持。
+
+2026-11-15：增加 `ServiceObservation.TTFTFromUpstreamDispatch`，让 M11 显式区分后端派发到首可见内容与客户端完整 TTFT；新口径不再重复扣除网关排队。缺省 false 兼容旧调用方，不改评分、配置或显式后端阶段采样。
 
 2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
 

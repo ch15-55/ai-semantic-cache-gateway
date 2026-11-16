@@ -163,6 +163,8 @@ ticket.Advance(generatedTokens)            // 扣减剩余 + 更新瞬时 TPOT
 
 **`Finish` 必须覆盖全部结束路径，尤其是客户端断开。** 断开是最容易漏掉的一条：用户按一次停止按钮就取消连接，若不扣减，实例的 `tokens_inflight` 会永久保留这个请求的预计输出量，于是它越来越"像过载"，最终被调度器的三级过载门长期剔除——而它其实是健康的、甚至已经空闲。这是**自我维持的降级**（`TestWorkTicketDisconnectReleasesInflight` 守着这条）。
 
+`StartDecode` 的 ticket 状态与实例活跃解码增量在同一次 ticket 锁范围内交接；并发 `Finish` 不会在增量登记前完成结算。这里的 Finish、取消和计数归零只表示网关本地账本闭合，不能证明远端物理生成已经终止；缺少后端终态证据时远端状态仍为 UNKNOWN。
+
 **进度单位是「输出增量块」而不是精确 token**：OpenAI 兼容实现（含本仓库的 Mock）每个 chunk 携带一个 token 的增量文本，但网关不对输出做分词——在流式路径上跑分词器会给每个请求叠加毫秒级开销，直接冲击「未命中网关开销 P50 ≤10ms」。这个量用于进度扣减与区间 TPOT（比值），对常数偏移不敏感。**不得把它当作对外宣称的精确 token 数。**
 
 #### 瞬时 TPOT 与 prefill 样本
@@ -199,6 +201,11 @@ OnRequestEnd(alpha float64, ttftMS float64, failed bool)
 2. **`failed == true` 时仍然更新错误率**，仍然减在途计数。
 
 `ttftMS == 0` 表示「本次没有有效的延迟样本」，只更新错误率与在途数，不动延迟 EWMA。
+
+2026-11-15 调用口径：M11 仅将当前真实回源 attempt 的派发到首可见内容作为
+后端 TTFT 反馈，排除派发前 L3、选点和网关准入等待。若并行语义决策阻碍首内容
+观测、非流式仅有完整响应时间，或请求取消，不虚构首字样本；客户端完整 TTFT
+独立保留。M4 的方法签名、错误记账和无样本规则不变。
 
 #### `UpdateMetrics` 的「有效位」语义
 
@@ -269,7 +276,7 @@ OnRequestDecode(alpha float64, tpotMS float64, completionTokens int)
 - **可得性**。后端 TPOT 指标只在部分引擎上存在（vLLM 有直方图，llama.cpp 只有累计计数，Mock 没有），而「长输出请求优先发给 TPOT 低的实例」这条策略必须在所有后端上都能工作；
 - **不产生第二套口径**。网关本来就在请求结束时算出了 TPOT（用于 M2 的 `tpot_seconds` 直方图），再解析一遍同一物理量的后端指标只会让两条来源悄悄漂移。
 
-**TPOT 新鲜度必须与 TTFT 分开判断。** `LastDecodeSampleAt` 与 `LastSampleAt` 是两个字段：非流式请求会更新后者，却不产生任何 TPOT 样本。若共用一个时间戳，一批非流式流量就会把一个早已过期的 TPOT 观测刷成「新鲜」，于是按陈旧值做出的调度判断持续自我强化，而表面上一切正常。
+**TPOT 新鲜度必须与 TTFT 分开判断。** `LastDecodeSampleAt` 只在有效 TPOT 样本到达时刷新；`LastSampleAt` 只在 `OnRequestEnd` 收到有效 TTFT 样本时刷新。仅输出长度、TPOT、首字不可观测的成功完结或取消均不刷新 TTFT 时间戳；长度观测只刷新自身统计和 `UpdatedAt`。因此其他阶段的流量不能把过期 TTFT 刷成「新鲜」。纯 Prefill、瞬时 TPOT 继续各用自己的时间戳。
 
 ### `BreakerConfig` 与熔断状态机
 
@@ -366,7 +373,7 @@ type TopologyDiff struct {
 | `LastDecodeSampleAt` | 时刻 | 最近一次收到 **decode 阶段样本**的时刻。与 `LastSampleAt` 分开，理由见上文 |
 | `LongRequestRatio` | 0~1 | 长输出请求占比（EWMA）。阈值来自 `longOutputTokens` |
 | `LongRequestSamples` | 个 | 为 0 时占比无效 |
-| `LastSampleAt` | 时刻 | 用于识别「信号饥饿」：长时间没收到请求的实例，EWMA 停留在很久前的观测上 |
+| `LastSampleAt` | 时刻 | 最近有效 TTFT 样本时刻，用于识别该阶段信号饥饿；不由 decode/长度反馈刷新 |
 | `UpdatedAt` | 时刻 | 配合 `WithElapsed()` 判断数据是否过期 |
 
 **剩余 Token 工作量与 prefill（本次新增，全部来自网关请求路径）**：
@@ -483,6 +490,10 @@ func PureDecodeTPOTMS(pureTPOTMS float64, valid bool) (float64, bool)
 越界时应怎么办：需要一个新的负载信号（例如「KV cache 使用率」）→ 在本文档「变更记录」登记 → 由 M4 加字段（同步改 M5 的采集、M11 的快照转换、可能的 M7 打分），这是天然跨模块改动，按铁律 5 先报告。
 
 ## 变更记录
+
+2026-11-15：decode/长度反馈不再刷新 TTFT 的 `LastSampleAt`；修复 `StartDecode` 与并发 `Finish` 间活跃解码增量晚到而残留的计数竞态。新鲜度各阶段独立，取消只保证本地闭合，远端结束无证据仍为 UNKNOWN；不增加配置或改变熔断投票。
+
+2026-11-15：澄清 M11 的后端 TTFT 反馈起点与不可观测排除规则；M4 接口和统计有效性不变。
 
 2026-11-14 D01/C04：公开 entry 工厂/幂等与 opaque 前提，分开有效位和累计分母，限定实际 Go 1.27.4 熵失败为 fatal 的范围；不改变产品路径。v4 仅 config/registry 子集已测，M11/路由/采集/性能仍待独立票验证。
 

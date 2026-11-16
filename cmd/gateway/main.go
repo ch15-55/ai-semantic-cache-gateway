@@ -424,6 +424,8 @@ func run() error {
 				Tuning:      l3TuningOpts,
 
 				SuppressAmbiguousWriteback:   l3.SuppressAmbiguousWriteback,
+				CoalesceProfiles:             l3.CoalesceProfiles,
+				CanonicalRerankOrder:         l3.CanonicalRerankOrder,
 				GracefulProfileSearchRefresh: l3.GracefulProfileSearchRefresh,
 				GracefulIndexSearchRefresh:   l3.GracefulIndexSearchRefresh,
 				DisableVectorSnapshotWarm:    l3.DisableVectorSnapshotWarm,

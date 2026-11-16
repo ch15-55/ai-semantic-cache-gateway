@@ -323,6 +323,10 @@ func (s *semanticCache) lookupLifecycleDecision(ctx context.Context, in Semantic
 	if l == nil {
 		return s.lookup(ctx, in)
 	}
+	// Publication waiting is part of the same synchronous lookup budget. The
+	// inner lookup inherits this deadline instead of restarting it after the gate.
+	ctx, cancelSyncBudget := bindSyncBudget(ctx, s.opts.SyncBudget)
+	defer cancelSyncBudget()
 	if s.opts.QueryBudget > 0 {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, s.opts.QueryBudget)

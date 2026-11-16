@@ -1,5 +1,10 @@
 # 接口文档 · M12 进程装配
 
+2026-11-15 成本开关装配：M12 将 M0 `cache.l3.coalesce_profiles` 与
+`cache.l3.canonical_rerank_order` 原样传至 M8 `SemanticOptions.CoalesceProfiles`
+与 `CanonicalRerankOrder`。缺省 false 不变；组合根不合并任务、不重排文档，
+不改评分、安全围栏或服务线程数。
+
 2026-11-13 生命周期配置装配：新增 `semantic_lifecycle.go` 的 `semanticLifecycleOptions`，将 M0 的 eviction/query_memo 字段原样映射到 M8 同名 Options，仅将毫秒转为 time.Duration。零权重和关闭开关保持原样，不在组合根默认化、筛选候选或执行删除。所有后台维护仍由原 RunSemantic worker 拥有。
 
 同轮在 `semanticDependencyOptions` 中原样传递 `vector_store.scroll_page_size`；0 的后台分页默认值由 M8 收敛。保持三依赖响应预算、前台查询预算与停止预算的装配值。

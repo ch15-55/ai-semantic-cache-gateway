@@ -1702,6 +1702,10 @@ type SemanticCacheConfig struct {
 
 	// SuppressAmbiguousWriteback 仅阻止本请求最终 enforce low_margin MISS 的新语义记录/Profile 入队；缺省 false。
 	SuppressAmbiguousWriteback bool `yaml:"suppress_ambiguous_writeback"`
+	// CoalesceProfiles only merges identical queued profile work; default false.
+	CoalesceProfiles bool `yaml:"coalesce_profiles"`
+	// CanonicalRerankOrder canonicalizes actual reranker inputs before memoization; default false.
+	CanonicalRerankOrder bool `yaml:"canonical_rerank_order"`
 
 	// OverlapUpstream 允许 M11 将完整回放 leader 的流式语义判断与唯一上游请求并行；缺省 false。
 	OverlapUpstream bool `yaml:"overlap_upstream"`

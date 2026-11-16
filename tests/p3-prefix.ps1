@@ -20,6 +20,10 @@
 $ErrorActionPreference = 'Stop'
 $Base = if ($env:GATEWAY_BASE) { $env:GATEWAY_BASE } else { 'http://127.0.0.1:8080' }
 $Key = if ($env:GATEWAY_KEY) { $env:GATEWAY_KEY } else { 'sk-dev-local-only' }
+$AdminKey = $env:GATEWAY_ADMIN_KEY
+if ([string]::IsNullOrWhiteSpace($AdminKey) -or $AdminKey -eq $Key) {
+    throw 'GATEWAY_ADMIN_KEY must be set to a separate management key.'
+}
 $Model = 'qwen2.5-14b-instruct'
 
 $pass = 0
@@ -96,7 +100,7 @@ Start-Sleep -Seconds 2
 # --- 前置：确认亲和目录已启用 ---
 Write-Host "`n[0] 前置检查：亲和目录是否启用" -ForegroundColor Yellow
 try {
-    $aff = Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $Key" } -TimeoutSec 10
+    $aff = Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $AdminKey" } -TimeoutSec 10
     if ($aff.enabled) {
         Check "前缀亲和已启用" $true ""
         Write-Host ("       TTL={0}s  单前缀实例上限={1}" -f $aff.stats.ttl_seconds, $aff.stats.max_instances_per_prefix)
@@ -123,7 +127,7 @@ Write-Host ("       分布: " + (($baseline.GetEnumerator() | ForEach-Object { "
 # test. Verify successful requests here; directory reuse below proves affinity.
 $baselineTotal = ($baseline.Values | Measure-Object -Sum).Sum
 Check "基线阶段请求全部成功" ($baselineTotal -eq 20) "成功 $baselineTotal / 20"
-$affinityHitsBefore = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $Key" } -TimeoutSec 10).stats.hits
+$affinityHitsBefore = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $AdminKey" } -TimeoutSec 10).stats.hits
 
 # --- 阶段 2：固定一个长 System Prompt，反复请求不同问题 ---
 Write-Host "`n[阶段 2] 固定长 System Prompt，发送 30 个不同问题" -ForegroundColor Yellow
@@ -141,7 +145,7 @@ for ($i = 0; $i -lt 30; $i++) {
 }
 Write-Host ("       分布: " + (($dist.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', '))
 Write-Host ("       前 6 次选点: " + ($firstFew -join ' -> '))
-$affinityHitsAfter = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $Key" } -TimeoutSec 10).stats.hits
+$affinityHitsAfter = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $AdminKey" } -TimeoutSec 10).stats.hits
 Check "共享前缀实际触发亲和目录命中" ($affinityHitsAfter -gt $affinityHitsBefore) "hits: $affinityHitsBefore -> $affinityHitsAfter"
 
 # --- 阶段 3：判定 ---
@@ -173,7 +177,7 @@ try {
 }
 Start-Sleep -Seconds 3
 $multi = @{}
-$multiBefore = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $Key" } -TimeoutSec 10).stats
+$multiBefore = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $AdminKey" } -TimeoutSec 10).stats
 for ($p = 0; $p -lt 4; $p++) {
     $sysP = "多前缀均衡验证之第 $p 组系统提示词。" +
         ("这是用于构造足够长前缀的填充内容，确保超过短提示词阈值。" * 10)
@@ -187,7 +191,7 @@ $mTop = ($multi.Values | Measure-Object -Maximum).Maximum
 $mShare = if ($mTotal -gt 0) { $mTop / $mTotal } else { 0 }
 Write-Host ("       整体分布: " + (($multi.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', '))
 Write-Host ("       最大份额 = {0:P0}" -f $mShare)
-$multiAfter = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $Key" } -TimeoutSec 10).stats
+$multiAfter = (Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $AdminKey" } -TimeoutSec 10).stats
 Check "不同前缀的32次请求均成功" ($mTotal -eq 32) "成功 $mTotal / 32"
 Check "四个不同前缀有独立目录记录" ($multiAfter.prefixes -ge 4) "prefixes=$($multiAfter.prefixes)"
 Check "多个前缀实际产生目录复用" ($multiAfter.hits -gt $multiBefore.hits) "hits: $($multiBefore.hits) -> $($multiAfter.hits)"
@@ -195,7 +199,7 @@ Check "多个前缀实际产生目录复用" ($multiAfter.hits -gt $multiBefore.
 # --- 阶段 4：目录统计 ---
 Write-Host "`n[阶段 4] 亲和目录统计" -ForegroundColor Yellow
 try {
-    $aff = Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $Key" } -TimeoutSec 10
+    $aff = Invoke-RestMethod -Uri "$Base/debug/affinity" -Headers @{ Authorization = "Bearer $AdminKey" } -TimeoutSec 10
     $s = $aff.stats
     Write-Host ("       前缀数={0} 实例数={1} 记录数={2}" -f $s.prefixes, $s.instances, $s.records)
     Write-Host ("       查询={0} 命中={1} 命中率={2:P1} 已清理={3}" -f $s.lookups, $s.hits, $s.hit_rate, $s.pruned)

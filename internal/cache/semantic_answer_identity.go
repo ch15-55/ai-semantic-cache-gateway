@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -105,14 +106,62 @@ func semanticAnswerIdentity(value []byte) ([]byte, bool) {
 		if len(message) == 1 {
 			return nil, false
 		}
-		// These fields remain byte-for-byte JSON values in the identity. Do not
-		// normalize nested IDs, arguments, refusal text or structured content.
+		// Preserve every answer field, array order and primitive JSON token.
 	}
 	delete(response, "id")
 	delete(response, "created")
 	delete(response, "usage")
 	identity, err := json.Marshal(response)
-	return identity, err == nil
+	if err != nil {
+		return nil, false
+	}
+	return semanticAnswerObjectOrder(identity)
+}
+
+// JSON object member order has no answer meaning. Normalize only that order:
+// numbers never pass through float64, strings (including tool arguments) keep
+// their original JSON tokens, and arrays retain their positions. Unsupported
+// escaped object keys remain byte-identified rather than decoding lossily.
+func semanticAnswerObjectOrder(raw json.RawMessage) ([]byte, bool) {
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 {
+		return nil, false
+	}
+	switch raw[0] {
+	case '{':
+		var object map[string]json.RawMessage
+		if json.Unmarshal(raw, &object) != nil {
+			return nil, false
+		}
+		for key, value := range object {
+			if strings.ContainsRune(key, utf8.RuneError) {
+				return nil, false
+			}
+			ordered, ok := semanticAnswerObjectOrder(value)
+			if !ok {
+				return nil, false
+			}
+			object[key] = ordered
+		}
+		ordered, err := json.Marshal(object)
+		return ordered, err == nil
+	case '[':
+		var array []json.RawMessage
+		if json.Unmarshal(raw, &array) != nil {
+			return nil, false
+		}
+		for i, value := range array {
+			ordered, ok := semanticAnswerObjectOrder(value)
+			if !ok {
+				return nil, false
+			}
+			array[i] = ordered
+		}
+		ordered, err := json.Marshal(array)
+		return ordered, err == nil
+	default:
+		return raw, true
+	}
 }
 
 func semanticJSONString(raw json.RawMessage, expected string) bool {

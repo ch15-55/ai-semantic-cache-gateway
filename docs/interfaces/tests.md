@@ -431,6 +431,8 @@ pwsh -File tests/run-all.ps1 -IncludeBenchmark  # 外加压测资产（约 10 �
 
 **前提**：`deploy/start.ps1` 已在另一个终端启动服务（或手动启动 mock + gateway）。
 
+`p3-prefix.ps1` 与 `p4-reliability.ps1` 使用 `GATEWAY_KEY` 调用业务接口，管理 GET `/debug/affinity`、`/debug/ratelimit` 必须显式提供独立的 `GATEWAY_ADMIN_KEY`；缺失、空白或与业务密钥相同立即失败，不回落业务密钥。`tests/tail-opt/run_all_isolated.py` 仅在自有测试配置中注入独立的 `admin_api_keys` 并传递该环境变量，保留 `allow_admin_with_api_key=false` 的生产默认及全部原判据。
+
 **为什么压测资产默认不跑**：它们会重启网关、改后端参数、清空缓存，属于「有副作用的实验」而不是「功能回归」。混在一起会让「跑一遍确认没坏」变得又慢又不可预期。
 
 **退出码**：全部通过 → 0；任一失败 → 1。汇总表逐项打印 `[PASS]` / `[FAIL]`。
@@ -654,6 +656,8 @@ C 的原生八 keyword 由独占零 chat/零 fixture helper 经 Gateway 既有�
 越界时应怎么办：需要新增一个功能验证套件 → 在 `tests/` 加脚本**并**把它登记进 `run-all.ps1`（如果它无副作用、分钟级以内）或在本文档的「手工调用」表里登记（如果有副作用或耗时长）。需要给某模块补单元测试 → 那属于那个模块，读它的接口文档即可，不需要动本模块。
 
 ## 变更记录
+
+2026-11-16：修复 P3/P4 管理只读 GET 错用业务凭据；增加显式独立的 `GATEWAY_ADMIN_KEY`，自有 run-all fixture 配置单独测试管理密钥。M0/M11 实现、生产鉴权默认、run-all 退出码与原断言保持不变；仅属功能回归修复，不构成 C64 性能或事实答案质量验收。
 
 2026-11-12：三个独立候选验收工作流（L3、本地模型、桌面）的 Go 固定版本统一为 1.27.4，与 go.mod 的最低补丁版本一致；保留 GOTOOLCHAIN=local 及原触发、权限、验收、超时和产物逻辑。repository-hygiene 继续从 go.mod 读取版本。本次静态核对不代表 hosted CI 已运行通过。
 

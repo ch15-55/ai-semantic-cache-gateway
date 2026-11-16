@@ -49,6 +49,18 @@ embedding、reranker、Qdrant 共享 HTTP 客户端均禁止自动重定向，3x
 
 ## 对外接口
 
+### 4030 对点实验与计算复用观测（2026-11-15）
+
+`SemanticOptions.CoalesceProfiles bool` 对应 `cache.l3.coalesce_profiles`，`CanonicalRerankOrder bool` 对应 `cache.l3.canonical_rerank_order`；均默认 false，由 M12 原样映射，独立启用/测试。前者只与最近一个实际成功入队且仍在排队的任务合并，完整请求 SHA-256、答案字节、ContentType 与 Reset 代须完全相同；任何其他成功入队结束旧合并资格，保留跨改写共享存储身份时的 A/B/A 顺序，内容、版本或上下文变化不得合并；出队立即解除，失败后重试不被已出队工作抑制。仍沿原容量、单 worker、前台优先、Reset 与停机所有权。`coalesced_profiles` 单独计数，随原 profile 统计 Reset，不冒充 dropped 或真实 stores；诊断标为 accepted:false/coalesced:true，未观测持久化/可见时间仍为空。后者必须先对实际 HTTP 文档及其七围栏稳定排序，再建立精确模型输入 memo/flight，并逆映射分数；保留重复文档与全部竞争项，文本、数字、单位、否定及阈值不改。不能只规范 memo key 后复用不同有序输入。
+
+`SemanticStats.ComputationMemo`/JSON `computation_memo` 含 `embedding`、`profile_embedding`、`rerank`，分别导出累计 `hits/misses/joins/stores/ttl_evictions/capacity_evictions/reset_invalidations/last_waiter_cancels` 与当前 `entries/flights/waiters`。misses 为启用计算复用后的未命中 probe（含 join），joins 是其中共享已有任务的次数；驱逐按发生原因计数。旧前台到画像的独立 FIFO 向量 memo 计入 profile_embedding，其既有容量/Reset 失效语义保持，原实现无 TTL，不与 completed embedding 的分母及驻留量混合。计数跨 Reset 累计，驻留量按当前状态；last_waiter_cancels 仅证明最后等待者离开时发出本地取消，不证明远端物理停止，不等同答案缓存命中或节省的生成量。不记录正文、ID、URL，不新增 M2 指标。后台可复用已有、未过期且完整身份相同的 completed embedding；不在已持有依赖槽位时等待另一个 flight。
+
+`flights/waiters` 是当前可共享任务及其已登记 waiter，不是远端物理执行数，已取消后待远端关闭的请求可能已移出共享表。`margin_audit` 仅在既有 Diagnostic 非空且实际 low_margin 时记录 top2 的七围栏、任务事实摘要、原答案/规范答案摘要、分数及首个真实不同答案的 rank；独立业务答案真值始终标未观测。审计不增网络调用、不改排序/命中。严格识别的完整 chat.completion 答案身份进一步忽略 JSON 对象成员排列差异；数组次序、数字/字符串原 token、所有字段及真实答案冲突保留，重复键/未知封套/无效对象键仍回退原字节比较。
+
+### 同步查询总预算
+
+`SemanticOptions.SyncBudget > 0` 从 L3 生命周期决策入口开始计时，包含可选 publication read-gate 等待及后续本地规划、准入、embedding、向量检索和 rerank；进入实际查询不得重新获得一份总预算。既有父 deadline、`QueryBudget` 与同步总预算取较早截止，`SyncBudget=0` 保留原行为。等锁超时仍保留 `lifecycle_mutation` / read-wait-canceled 口径，不伪报依赖故障。子查询取消不取消请求父 context；共享依赖仍由存活 waiter/worker 的原所有权管理。
+
 ### 请求级不透明候选诊断 v13（默认关闭，2026-11-14）
 
 复用 `SemanticInput.Diagnostic` / `SemanticTrace`，不新增配置或网络请求。M11 既有 loopback 与测试命名空间门、默认环境开关关闭保持不变；未提供 Diagnostic 时不创建导出对象。`l3_diagnostic.stages` 新事件含 `diagnostic_version=2`，普通与 reuse_enforce 分支独立记录。
@@ -151,7 +163,7 @@ v4 Qdrant payload 增加可选 JSON boolean `closed_context_free`：true 只表�
 
 `SemanticVectorStoreOptions.HNSWEF int` 对应 `cache.l3.vector_store.hnsw_ef`：0 省略 Qdrant 查询 `params`，保留原生默认和原请求字节；正数经 `params.hnsw_ef` 传入全部普通/收窄原生查询，并进入检索共享身份；负数或非 Qdrant 的正数配置拒绝。它仅调节近似检索搜索广度，不改变候选数、过滤器、判分或安全阈值。collection 的 HNSW 建库参数不由该字段配置。
 
-2026-11-11 答案身份修正：`semanticMargin` 仍在原有完整重排候选批次内比较最佳项与首个不同答案的融合分差。原始 `Entry.Value` 相同先走原快路；只有严格识别的完整 `chat.completion` JSON 可忽略顶层 `id`、`created`、`usage` 后比较，其余字段（含 `model`、`system_fingerprint`、全部 choice/message/tool/refusal/finish/结构化内容）保留。顶层未知字段、重复 JSON 键、非法或非约定形态回退原字节；数字不经过 float64。实际回放正文、profile ID、候选批次、槽位/目标/七围栏和双分数阈值、margin 阈值不变。M11 传入原始完整 JSON；SSE 由 M11 重建成完整 JSON 再交 M8，详见 M11 缓存值契约。验证须包含真实 SSE 重建夹具，以及内容、数值、工具、拒绝、finish 和未知格式的反例；仅能消除可证的传输元数据差异，不能把相近含义当成相同答案。
+2026-11-11 答案身份修正（2026-11-15 补齐对象成员排列等价）：`semanticMargin` 仍在原有完整重排候选批次内比较最佳项与首个不同答案的融合分差。原始 `Entry.Value` 相同先走原快路；只有严格识别的完整 `chat.completion` JSON 可忽略顶层 `id`、`created`、`usage` 后比较，其余字段（含 `model`、`system_fingerprint`、全部 choice/message/tool/refusal/finish/结构化内容）保留。JSON 对象成员顺序规范化，数组次序和 primitive token 保留；顶层未知字段、重复 JSON 键、非法或非约定形态回退原字节；数字不经过 float64。实际回放正文、profile ID、候选批次、槽位/目标/七围栏和双分数阈值、margin 阈值不变。M11 传入原始完整 JSON；SSE 由 M11 重建成完整 JSON 再交 M8，详见 M11 缓存值契约。验证须包含真实 SSE 重建夹具，以及内容、数值、工具、拒绝、finish 和未知格式的反例；仅能消除可证的传输元数据差异，不能把相近含义当成相同答案。
 
 2026-11-11：`SemanticServiceOptions.MaxResponseBytes`（embedding/reranker）和 `SemanticVectorStoreOptions.MaxResponseBytes` 为单个依赖响应字节上限；0 为 `DefaultSemanticResponseMaxBytes = 64 << 20`，负数与 `MaxInt64` 非法。各依赖拒绝自动跳转，错误文本脱敏且保留错误链。内存 `Get` 返回元数据快照，正文只读共享；`ExtractParams` 错误类型返回错误，调用方须绕过缓存。细节及持久化缓存升级要求见文首审查记录。
 
@@ -1054,6 +1066,10 @@ L3 调试 stage 字段 speculation_started 记录在第二阶段发起的预测�
 `stack_close.gateway_log_gzip` 记录 original/encoded 两组 bytes/SHA、独立 decoded bytes/SHA/CRC、原 writer 与父 actor 身份、写句柄关闭/文件稳定/明文删除证明、aggregate cap 与 CPU/wall。成功 `gateway_access_logs` 指向 `.log.gz`；source audit 必须按完整解码的原字节读取并核 SHA，不能过滤未知行、诊断、向量或失败。它不是性能优化或放宽来源规则。
 
 ## 变更记录
+
+2026-11-15 4030 候选：补齐严格完整答案的对象成员排列等价，新增 opt-in low_margin 脱敏证据；后台画像复用完整身份相同且未过期的 completed embedding，增加计算 memo 命中/合并/驱逐/失效/最后等待者取消及驻留标量。默认关闭的 CoalesceProfiles 只合并完全相同的排队任务；CanonicalRerankOrder 对实际 HTTP 文档排序后精确复用并逆映射分数。保留重复文档、真实竞争答案、.92/.08 实验门槛、完整请求、TTL/版本/Reset/取消及单 worker 边界。对点回归与现有正确性/停机回归须由本轮统一执行；尚不声明命中率、CPU、数据新鲜度或 40/30 性能目标达标。
+
+2026-11-15：修复可选生命周期 publication 等锁只受 QueryBudget 限制、绕过较短 SyncBudget 的缺口；总预算前移且继承到后续实际查询。新增等锁、准入、慢依赖取消、预算不重置及本地提前 MISS 回归；默认配置与安全门槛不变。该生命周期选项未在本轮 C32 全开压测中启用，本修复不构成该慢尾的提速归因。
 
 2026-11-13 完整回放候选：Join/JoinLive 新增可选 KeyInput 请求绑定；封闭旧存储、并发回填、本地完成态及远端轮询的守卫/版本绕行。兼容旧合法条目与关闭守卫的旧调用；新增 M8/M11 定向回归。候选静态准备不等于已编译或运行验收。
 

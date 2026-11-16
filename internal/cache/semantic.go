@@ -75,6 +75,12 @@ type SemanticOptions struct {
 	// SuppressAmbiguousWriteback skips new profiles only for an explicitly
 	// supplied, input-bound final enforce low-margin MISS. False preserves learning.
 	SuppressAmbiguousWriteback bool
+	// CoalesceProfiles merges only equivalent pending profile writes. Disabled
+	// by default; changed answers, complete inputs or versions never merge.
+	CoalesceProfiles bool
+	// CanonicalRerankOrder sorts actual model documents before score memo/flight
+	// lookup, then maps scores back to each original candidate. Default false.
+	CanonicalRerankOrder bool
 	// ReuseShadow observes unproved task pairs without changing cache decisions.
 	ReuseShadow SemanticReuseShadowOptions
 }
@@ -492,6 +498,10 @@ type semanticCache struct {
 	profileGeneration atomic.Uint64
 	profileGate       sync.Mutex // Linearizes publication with Reset even without lifecycle.
 
+	pendingProfileKeys   map[[sha256.Size]byte]*semanticPendingProfile // Protected by quiesceMu; queued work only.
+	latestPendingProfile *semanticPendingProfile                      // Only adjacent enqueues merge; preserves A/B/A order across rewrites.
+	coalescedProfiles    atomic.Int64
+
 	lookups, hits, shadows, wouldHits, stores, dropped, failures, timeouts atomic.Int64
 	rejections                                                             semanticRejections
 	latencyMu                                                              sync.Mutex
@@ -528,6 +538,7 @@ type semanticCache struct {
 	// ProfileQueueCapacity：memo 需要服务的最大对象数就是可能同时待处理的 profile
 	// 数，不引入新的可调参数。
 	embedMu          sync.Mutex
+	profileMemoStats semanticMemoCounters
 	embedMemo        map[string][]float64
 	embedOrder       []string
 	rerankMemo       semanticRerankMemo
@@ -625,6 +636,7 @@ type semanticTask struct {
 	value       []byte
 	contentType string
 	generation  uint64
+	pending     *semanticPendingProfile
 }
 
 type semanticStore interface {
@@ -933,9 +945,11 @@ func (s *semanticCache) rememberEmbedding(query semanticEntry, v []float64) {
 		oldest := s.embedOrder[0]
 		s.embedOrder = s.embedOrder[1:]
 		delete(s.embedMemo, oldest)
+		s.profileMemoStats.capacityEvictions.Add(1)
 	}
 	s.embedMemo[key] = append([]float64(nil), v...)
 	s.embedOrder = append(s.embedOrder, key)
+	s.profileMemoStats.stores.Add(1)
 }
 
 // embedQuestion reuses only the same embedding computation identity for profile
@@ -951,10 +965,17 @@ func (s *semanticCache) embedQuestion(ctx context.Context, query semanticEntry) 
 	s.embedMu.Lock()
 	if v, ok := s.embedMemo[key]; ok {
 		out := append([]float64(nil), v...)
+		s.profileMemoStats.hits.Add(1)
 		s.embedMu.Unlock()
 		return out, nil
 	}
+	if s.opts.ProfileQueueCapacity > 0 {
+		s.profileMemoStats.misses.Add(1)
+	}
 	s.embedMu.Unlock()
+	if vector, ok := s.embeddingFlights.completed(ctx, s.opts, query); ok {
+		return vector, nil
+	}
 	return embed(ctx, s.opts.Embedding, question)
 }
 
@@ -982,28 +1003,58 @@ func (s *semanticCache) enqueue(in SemanticInput, value []byte, contentType stri
 	// 丢掉一次 self-check，而队列满恰恰是流量高峰——最需要这个信号的时候没有它。
 	s.checkAnswerDrift(in, value)
 	suppress := s.suppressAmbiguousWriteback(in, decisions)
+	generation := s.profileGeneration.Load()
+	var pendingKey [sha256.Size]byte
+	var pendingKeyOK bool
+	if s.opts.CoalesceProfiles && !suppress {
+		pendingKey, pendingKeyOK = semanticPendingProfileKey(in, value, contentType, generation)
+	}
 	accepted := false
 	suppressed := false
+	coalesced := false
 	s.quiesceMu.Lock()
 	if !s.quiescing && !s.draining {
 		if suppress {
 			suppressed = true
 		} else {
-			select {
-			case s.queue <- semanticTask{in: in, value: append([]byte(nil), value...), contentType: contentType, generation: s.profileGeneration.Load()}:
-				s.pendingProfiles++
-				accepted = true
-			default:
+			task := semanticTask{in: in, contentType: contentType, generation: s.profileGeneration.Load()}
+			if pendingKeyOK && generation == task.generation {
+				if latest := s.latestPendingProfile; latest != nil && latest.key == pendingKey && s.pendingProfileKeys[pendingKey] == latest {
+					coalesced = true
+					s.coalescedProfiles.Add(1)
+				} else {
+					task.pending = &semanticPendingProfile{key: pendingKey}
+				}
+			}
+			if !coalesced {
+				task.value = append([]byte(nil), value...)
+				select {
+				case s.queue <- task:
+					s.pendingProfiles++
+					accepted = true
+					s.latestPendingProfile = task.pending
+					if task.pending != nil {
+						if s.pendingProfileKeys == nil {
+							s.pendingProfileKeys = make(map[[sha256.Size]byte]*semanticPendingProfile)
+						}
+						s.pendingProfileKeys[pendingKey] = task.pending
+					}
+				default:
+				}
 			}
 		}
 	}
 	s.quiesceMu.Unlock()
-	if !accepted && !suppressed {
+	if !accepted && !suppressed && !coalesced {
 		s.dropped.Add(1)
 	}
 	if suppressed && evidence != nil {
 		evidence["suppressed"] = true
 		evidence["reason"] = "ambiguous_writeback_suppressed"
+	}
+	if coalesced && evidence != nil {
+		evidence["coalesced"] = true
+		evidence["reason"] = "identical_profile_pending"
 	}
 	recordSemanticProfileEnqueue(in.Diagnostic, evidence, accepted)
 }
@@ -1158,6 +1209,7 @@ func (s *semanticCache) drainQueuedProfiles(ctx context.Context) {
 		}
 		select {
 		case task := <-s.queue:
+			s.forgetPendingProfile(task)
 			s.trackPoppedPending(1)
 			release, ok := s.acquireProfileWorkForDrain(ctx, task.in.Observer != nil)
 			if !ok {
@@ -1234,6 +1286,7 @@ func (s *semanticCache) runWorker(ctx context.Context) {
 				return
 			}
 		case task := <-s.queue:
+			s.forgetPendingProfile(task)
 			s.trackPoppedPending(1)
 			if pendingSince.IsZero() {
 				pendingSince = time.Now()
@@ -1476,8 +1529,16 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	defer cancelBudget()
 	shadow := s.opts.Mode == "shadow"
 	trace := in.Diagnostic
-	if trace != nil && admission == nil { admission = &SemanticAdmissionObservation{}; workflow = &SemanticWorkflowObservation{}; workflowPool = &SemanticPoolObservation{} }
-	if trace != nil { defer func() { trace.Add("lookup_return", map[string]any{"observed": true, "hit": result.Hit, "reason": result.Reason, "failed": result.Failed, "timed_out": result.TimedOut}) }() }
+	if trace != nil && admission == nil {
+		admission = &SemanticAdmissionObservation{}
+		workflow = &SemanticWorkflowObservation{}
+		workflowPool = &SemanticPoolObservation{}
+	}
+	if trace != nil {
+		defer func() {
+			trace.Add("lookup_return", map[string]any{"observed": true, "hit": result.Hit, "reason": result.Reason, "failed": result.Failed, "timed_out": result.TimedOut})
+		}()
+	}
 	remaining := time.Duration(0)
 	if d, ok := parent.Deadline(); ok {
 		remaining = time.Until(d)
@@ -1502,7 +1563,9 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	s.lookups.Add(1)
 	q := semanticEntryFrom(in, s.opts.KnowledgeRevision, s.opts.ContextWindowTokens, s.opts.AnswerGuard.Enabled)
 	q.diagnostic = trace
-	if trace != nil { trace.Add("query_scopes", map[string]any{"query_scope_values": semanticEvidenceScopes(q), "slots_sha256": semanticDiagnosticDigest(q.Slots), "session_sha256": semanticDiagnosticDigest(q.Session), "evidence_sha256": semanticDiagnosticDigest(q.Evidence), "session_empty": q.Session == "", "evidence_empty": q.Evidence == "", "task_context_free": q.taskContextFree}) }
+	if trace != nil {
+		trace.Add("query_scopes", map[string]any{"query_scope_values": semanticEvidenceScopes(q), "slots_sha256": semanticDiagnosticDigest(q.Slots), "session_sha256": semanticDiagnosticDigest(q.Session), "evidence_sha256": semanticDiagnosticDigest(q.Evidence), "session_empty": q.Session == "", "evidence_empty": q.Evidence == "", "task_context_free": q.taskContextFree})
+	}
 	targets := semanticTargetMemo{query: q}
 	if s.reuseShadow != nil && s.reuseShadow.opts.Mode == "shadow" {
 		defer s.observeReuseShadow(parent, q)
@@ -1772,6 +1835,9 @@ func (s *semanticCache) lookup(parent context.Context, in SemanticInput) (result
 	}
 	if trace != nil {
 		trace.Add("scoring", map[string]any{"candidates": semanticScoreTrace(candidates), "top1_id": best.entry.ID, "top2_id": semanticSecondID(candidates), "top1_fused": best.score, "top1_semantic": best.semantic, "top1_rerank": best.rerank, "margin": margin, "threshold": s.opts.Score.Threshold, "margin_threshold": s.opts.Score.Margin, "threshold_unit": "probability", "target_mismatch": targetMismatch, "accepted": allowed})
+		if !allowed && !targetMismatch && semanticDecisionReason(best, margin, s.opts.Score, false) == "low_margin" {
+			trace.Add("margin_audit", semanticMarginAudit(q, candidates))
+		}
 	}
 	if shadow {
 		s.shadows.Add(1)
@@ -2180,6 +2246,7 @@ func (s *semanticCache) reset() {
 	s.wouldHits.Store(0)
 	s.stores.Store(0)
 	s.dropped.Store(0)
+	s.coalescedProfiles.Store(0)
 	s.failures.Store(0)
 	s.timeouts.Store(0)
 	for i := range s.rejections {
@@ -2190,6 +2257,7 @@ func (s *semanticCache) reset() {
 	s.latencyNext = 0
 	s.latencyMu.Unlock()
 	s.embedMu.Lock()
+	s.profileMemoStats.resetInvalidations.Add(int64(len(s.embedMemo)))
 	s.embedMemo = make(map[string][]float64)
 	s.embedOrder = nil
 	s.embedMu.Unlock()

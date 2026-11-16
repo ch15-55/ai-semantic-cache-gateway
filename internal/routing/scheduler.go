@@ -602,10 +602,12 @@ type ScoreBreakdown struct {
 	LongRequestValid  bool
 
 	// TPOTSource 说明本次 TPOT 取值来自哪条链路：
-	// "ewma"（网关请求路径）/ "backend"（后端指标）/ "cluster"（集群中位数）/ "none"。
+	// "instant_token"（新鲜且非折算的输出单位信号）/ "ewma"（网关请求路径）/
+	// "backend"（后端指标）/ "cluster"（集群中位数）/ "none"。
 	// 分开暴露的理由与前缀门控一致：只看一个数字无法判断
 	// "TPOT 项为什么没起作用"——是没开权重、还是没有信号。
 	TPOTSource                   string
+	TPOTTokenFallbackReason      string  `json:"tpot_token_fallback_reason,omitempty"`
 	TPOTSignalAgeMS              float64 `json:"tpot_signal_age_ms,omitempty"`
 	TPOTSignalValid              bool    `json:"tpot_signal_valid,omitempty"`
 	WeightedDecodeBudgetFallback bool    `json:"weighted_decode_budget_fallback,omitempty"`
@@ -4069,7 +4071,42 @@ func (s *Scheduler) scoreWith(v registry.InstanceView, requiredTokens int, stats
 	// 只用**新鲜**样本：与 applyStalenessDecay 解决的问题同源——
 	// 一个很久没被采样的实例，它的 EWMA 停在过去的观测上，
 	// 把它当作当前速度会让倾斜自我强化（详细分析见 applyStalenessDecay）。
+	// Only the explicitly enabled weighted TPOT term consumes token-unit
+	// progress observations. Never substitute the helper's chunk-unit fallback.
+	var tokenTPOT float64
+	var tokenTPOTValid bool
+	if scfg.Strategy == StrategyWeightedCost && w.TPOT > 0 {
+		sig := v.Signals
+		switch {
+		case sig.InstantTPOTTokenSamples <= 0:
+			b.TPOTTokenFallbackReason = "no token-unit TPOT sample"
+		case sig.InstantTPOTTokenDerived:
+			b.TPOTTokenFallbackReason = "token-unit TPOT uses configured chunk conversion"
+		case sig.InstantTPOTTokenMS <= 0 || math.IsNaN(sig.InstantTPOTTokenMS) || math.IsInf(sig.InstantTPOTTokenMS, 0):
+			b.TPOTTokenFallbackReason = "invalid token-unit TPOT value"
+		case sig.InstantTPOTTokenAt.IsZero():
+			b.TPOTTokenFallbackReason = "token-unit TPOT timestamp missing"
+		case time.Since(sig.InstantTPOTTokenAt) < 0 || time.Since(sig.InstantTPOTTokenAt) > stalenessFull:
+			b.TPOTTokenFallbackReason = "token-unit TPOT timestamp outside freshness window"
+		default:
+			value, valid, source := s.pickInstantTPOT(v, stats)
+			if valid && source == "instant_token" {
+				tokenTPOT, tokenTPOTValid = value, true
+			} else {
+				b.TPOTTokenFallbackReason = "token-unit TPOT expired before selection"
+			}
+		}
+	}
 	switch {
+	case tokenTPOTValid:
+		b.RawTPOTMS = tokenTPOT
+		b.TPOTSource = "instant_token"
+		b.TPOTValid = true
+		b.TPOTNorm = clamp01(tokenTPOT / tpotNormMS)
+		if scfg.TPOTSignalEvidence {
+			b.TPOTSignalValid = true
+			b.TPOTSignalAgeMS = math.Max(0, time.Since(v.Signals.InstantTPOTTokenAt).Seconds()*1000)
+		}
 	case v.Signals.EWMATPOTSamples > 0:
 		tpot := s.applyDecodeStalenessDecay(v.Signals.EWMATPOTMS, stats.MedianTPOTMS, v.Signals)
 		b.RawTPOTMS = tpot
@@ -4426,6 +4463,8 @@ func decisionInputsFor(v registry.InstanceView, b ScoreBreakdown) []DecisionInpu
 	add("ewma_ttft_ms", b.RawTTFTMS, s.EWMASamples > 0, true, ttftSource, ttftAt, ttftFallback)
 	tpotSource, tpotAt, tpotFallback := "request_path_ewma", s.LastDecodeSampleAt, ""
 	switch b.TPOTSource {
+	case "instant_token":
+		tpotAt = s.InstantTPOTTokenAt
 	case "backend":
 		tpotSource = "backend_scrape"
 		tpotAt = backendAt
@@ -4439,6 +4478,12 @@ func decisionInputsFor(v registry.InstanceView, b ScoreBreakdown) []DecisionInpu
 		tpotAt = time.Time{}
 		tpotFallback = "no TPOT source available"
 	}
+	if b.TPOTTokenFallbackReason != "" {
+		if tpotFallback != "" {
+			tpotFallback += "; "
+		}
+		tpotFallback += b.TPOTTokenFallbackReason
+	}
 	add("effective_tpot_ms", b.RawTPOTMS, b.TPOTSource != "none", true, tpotSource, tpotAt, tpotFallback)
 	longUsed := b.LongRequestValid || b.Contribution["long_request"] != 0
 	longFallback := ""
@@ -4447,7 +4492,7 @@ func decisionInputsFor(v registry.InstanceView, b ScoreBreakdown) []DecisionInpu
 	}
 	add("long_request_ratio", s.LongRequestRatio, s.LongRequestSamples > 0, longUsed, "request_path_ewma", s.LastDecodeSampleAt, longFallback)
 	add("prefill_ms_per_token", s.EWMAPrefillMSPerToken, s.PrefillSamples > 0, b.ServiceCurveSource == "request_path_ewma", "request_path_ewma", s.LastPrefillSampleAt, "")
-	add("instant_tpot_token_ms", s.InstantTPOTTokenMS, s.InstantTPOTTokenSamples > 0, b.ServiceCurveSource == "request_path_ewma", "request_path_ewma", s.InstantTPOTTokenAt, "")
+	add("instant_tpot_token_ms", s.InstantTPOTTokenMS, s.InstantTPOTTokenSamples > 0, b.ServiceCurveSource == "request_path_ewma" || b.TPOTSource == "instant_token", "request_path_ewma", s.InstantTPOTTokenAt, "")
 	curveSource := "fallback"
 	curveAt := time.Time{}
 	curveFallback := "service-curve source is recorded on the candidate score; no underlying sample timestamp is exposed by this source"
