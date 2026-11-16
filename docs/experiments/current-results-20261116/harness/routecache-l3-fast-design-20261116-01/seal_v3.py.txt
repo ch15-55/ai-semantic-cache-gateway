@@ -1,0 +1,44 @@
+"""Create a new immutable source receipt after the implementation agent freezes."""
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import time
+import zipfile
+
+ROOT = Path(__file__).resolve().parent
+SOURCE = ROOT / "candidate"
+OUT = ROOT / "source-seal-03"
+BINARY = SOURCE / "bin/gateway-l3-scoring-v3.exe"
+
+
+def git(*args):
+    return subprocess.check_output(["git", "-C", str(SOURCE), *args])
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+assert BINARY.is_file()
+paths = sorted(set(p.decode("utf-8") for p in git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split(b"\0") if p))
+paths = [p for p in paths if (SOURCE / p).is_file()]
+before = {p: sha(SOURCE / p) for p in paths}
+OUT.mkdir(exist_ok=False)
+(OUT / "changes.patch").write_bytes(git("diff", "HEAD", "--binary"))
+(OUT / "status.txt").write_bytes(git("status", "--short"))
+with zipfile.ZipFile(OUT / "source.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    for path in paths:
+        archive.write(SOURCE / path, path)
+after = {p: sha(SOURCE / p) for p in paths}
+assert before == after, "Source changed during seal"
+receipt = {"schema": "l3-fast-complete-source-seal-v3", "created_unix": time.time(),
+    "source": str(SOURCE), "baseline_commit": git("rev-parse", "HEAD").decode().strip(),
+    "binary": str(BINARY), "binary_sha256": sha(BINARY),
+    "source_archive": str(OUT / "source.zip"), "source_archive_sha256": sha(OUT / "source.zip"),
+    "patch_sha256": sha(OUT / "changes.patch"), "files": before,
+    "source_frozen_during_seal": True,
+    "scope": "Private M8 scoring refactor v3; original tree and lfc01/lfc02 evidence unchanged"}
+(OUT / "receipt.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print(json.dumps({"receipt": str(OUT / "receipt.json"), "files": len(paths), "binary_sha256": receipt["binary_sha256"]}, ensure_ascii=False))

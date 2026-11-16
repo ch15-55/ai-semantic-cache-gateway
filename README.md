@@ -1,5 +1,7 @@
 # AI智能语义缓存网关（RouteCache Gateway）
 
+> 2026-11-16：已同步 L3 完整检索、评分与有限答案等价、独立真值 Mock 和历轮证据。[最新源码与长测结果](docs/experiments/current-results-20261116/README.md)：AIPerf 十组各 10 分钟、198104 个请求；C64 的 TTFT P99 降低 49.64%、全请求平均 TPOT 降低 57.73%，达到本轮固定 Mock 的 40/30 数值目标。每档仅一对长窗，真实生成模型和跨轮稳定性未验证；M16 历史全开回归 9/10 的限制保留。
+
 > 2026-11-14：已同步封存联合候选的源码、测试和接口说明。[当前成果与验证范围](docs/experiments/current-results-20261114/README.md)：包含流式缓存守卫、L3 生命周期与排空、请求级诊断；正式性能目标尚未达成，真实模型性能未验证。以下历史结果保留其原有范围。
 
 > 2026-11-12: executable sources include the qualified L3 semantic proof/reuse repairs. [Current Mock verification and limits](docs/experiments/l3-semantic-hit-20261112.md): 68.14% of REPEAT / 34.07% of all requests are correct L3 HITs; this is not contemporaneous formal performance acceptance. Older results below retain their historical scope.
@@ -84,7 +86,7 @@ RouteCache Gateway 位于业务调用方与大模型推理服务（vLLM / Tensor
 
 ## 当前进度
 
-核心接入、调度、多级缓存、前缀亲和、可观测与压测工具已有实现。下表汇总各功能及其历史验证记录；当前性能结论以上方 C32 验收为准，各项历史数字不代表同一候选、同一负载下的联合验收。
+核心接入、调度、多级缓存、前缀亲和、可观测与压测工具已有实现。下表汇总各功能及其历史验证记录；当前性能结论以顶部 2026-11-16 分轮证据为准，各项历史数字不代表同一候选、同一负载下的联合验收。
 
 | 能力 | 状态 | 说明 |
 |---|---|---|

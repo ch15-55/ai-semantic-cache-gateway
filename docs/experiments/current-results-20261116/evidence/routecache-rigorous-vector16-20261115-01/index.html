@@ -1,0 +1,43 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>严格分块压测交付</title><style>body{font:16px system-ui;max-width:1500px;margin:2em auto;padding:0 1em}table{border-collapse:collapse;display:block;overflow:auto}th,td{padding:.5em;border-bottom:1px solid #aaa;text-align:right}th:first-child,td:first-child{text-align:left}p{line-height:1.6}</style><h1>严格分块压测交付索引</h1>
+<p>完成 <strong>72 个主比较窗口 + 4 个独立诊断窗口</strong>。主比较业务请求 <strong>91947</strong>，补充诊断 <strong>5208</strong>，合计 <strong>97155</strong>；均无业务错误、无 NEW 缓存复用。</p>
+<p><strong>结论：完整网关相对直连轮询基线，两档并发均获得四对窗口支持的性能改善；缓存本身没有在全部场景达到整体稳定收益。</strong></p>
+<p>生成后端为固定 Mock，两快两慢；L3 使用本机真实 Qdrant 与 CPU 模型。并发 32/128，每个发压窗口 60 秒，输入设计 50% 语义 REPEAT / 50% NEW，4 次种子预热排除。真实生成模型/GPU性能 NOT_RUN，业务语义答案正确性 UNKNOWN；NEW 复用为零不等于全部 REPEAT 答案正确。</p>
+<h2>整体：直连轮询基线 → 网关全开</h2>
+<p>以下为合并原始请求重算的 nearest-rank TTFT，TPOT 单位为 ms/Mock 输出工作单元，含单帧缓存回放零值。基线是既有四后端轮询代理，不是单个后端。</p>
+<table>
+<tr><th>并发</th><th>N 基线 / 全开</th><th>TTFT P99 ms</th><th>TTFT P95 ms</th><th>TTFT P55 ms</th><th>平均 TPOT</th><th>RPS</th></tr>
+<tr><td>32</td><td>3578 / 4593</td><td>465.203 → 410.792</td><td>448.718 → 396.626</td><td>423.133 → 201.771</td><td>14.652 → 11.264</td><td>14.389 → 18.541</td></tr>
+<tr><td>128</td><td>5952 / 6607</td><td>2257.961 → 1563.163</td><td>2242.439 → 1376.215</td><td>1607.488 → 1085.363</td><td>33.540 → 29.738</td><td>22.559 → 25.818</td></tr>
+</table>
+<table>
+<tr><th>并发</th><th>P99 提升率均值 [95%区间]</th><th>TPOT 提升率均值 [95%区间]</th><th>RPS 提升率均值 [95%区间]</th></tr>
+<tr><td>32</td><td>10.112% [4.594, 15.630]</td><td>23.120% [19.532, 26.709]</td><td>28.931% [22.929, 34.933]</td></tr>
+<tr><td>128</td><td>30.283% [21.741, 38.825]</td><td>11.337% [10.196, 12.478]</td><td>14.460% [12.090, 16.830]</td></tr>
+</table>
+<p>上述提升率按四对独立窗口计算，不能与合并分布的提升百分比混称。ABBA+BAAB 控制顺序，n=4、df=3 的 t 区间样本小且六场景未作多重比较校正，只支持本次固定 Mock 的探索性判断。</p>
+<h2>缓存：关闭 → 开启（其他模块固定）</h2>
+<table>
+<tr><th>并发 / 场景</th><th>P99 ms</th><th>平均 TPOT</th><th>RPS</th><th>HIT / REPEAT</th><th>整体稳定收益</th></tr>
+<tr><td>32 / ISO_CACHE</td><td>472.065 → 471.519</td><td>14.818 → 13.157</td><td>14.225 → 15.929</td><td>219/1981</td><td>NOT_DEMONSTRATED</td></tr>
+<tr><td>32 / FULL_CACHE</td><td>433.101 → 409.513</td><td>12.720 → 11.225</td><td>16.467 → 18.585</td><td>178/2297</td><td>STABLE_GAIN</td></tr>
+<tr><td>128 / ISO_CACHE</td><td>2263.746 → 2220.935</td><td>33.612 → 31.154</td><td>22.505 → 24.032</td><td>134/3172</td><td>STABLE_GAIN</td></tr>
+<tr><td>128 / FULL_CACHE</td><td>1571.008 → 1700.789</td><td>31.539 → 29.465</td><td>24.530 → 26.023</td><td>159/3338</td><td>NOT_DEMONSTRATED</td></tr>
+</table>
+<p>ISO_CACHE 是其他可选模块关闭、RR；FULL_CACHE 是其他主模块固定开启、weighted_cost。32 并发 ISO 的 P99 提升未稳定；128 并发 FULL_CACHE 合并 P99 增加 129.781ms，配对提升率均值为 -11.979%、区间 [-33.384%, +9.426%]，不能宣称稳定改善，也不足以宣称已证明确定退化。</p>
+<p>各模块独测与相对基线的全部主口径提升见 <a href="module-improvements-primary.csv">模块提升 CSV</a> 和 <a href="report.html">完整主报告</a>。单窗口消融仅作描述，M9 是依赖 M7 的对照，不能将各模块差值直接相加为网关总收益。</p>
+<h2>当前主要耗时与解决方向</h2>
+<p>1. 128 并发全开缓存对照中，同一批最慢约 1% 请求的后端排队均值为关闭时约 960ms、开启时约 1260ms。尾部主要落在后端排队；是否由取消后的在途工作、调度反馈或其他负载状态变化造成，仍需单变量诊断，不凭阶段归属直接断言根因。</p>
+<p>2. 补充观察窗口中的已观测鉴权、JSON解析为百分之几毫秒量级；这不等于后端 Prefill。固定 Mock 的 120/260ms 预填充设定不能验证真实模型的输入计算优化。</p>
+<p>3. 向量查询服务 P95 仍是几毫秒；全开高并发重排 P95 接近 100ms 总预算，且存在超时和大量分差不足拒绝。优先核对重排完成/超时、已有结果缓存复用、重复候选是否挤占前两名；保持 0.92/0.08 安全校验，不靠放宽门槛换命中。具体证据及分步方案见 <a href="conclusions.md">耗时归因与方案</a>。</p>
+<h2>补充分段与观测边界</h2>
+<p>直连代理阶段头预检失败，尚未启动 AIPerf；失败及4次预热均保留，主比较数据不受影响。原直连内部时钟无法补回，继续标为未观测。补充4窗口使用网关全关RR观察基线 / 全开观察窗口；打开阶段观察和访问/调度日志，不加入 Mock 阶段头，避免额外路由校准，性能结果不混入主表。</p>
+<p><a href="../../evidence-index.json">4窗口完整阶段表</a> · <a href="diagnostic-gateway-phases.csv">网关阶段CSV</a> · <a href="diagnostic-semantic-components.csv">语义查询内部计时CSV</a> · <a href="diagnostic-reasons.csv">请求级拒绝原因CSV</a></p>
+<p>阶段有嵌套和并行，不能简单求和；语义内部 work 包含连接、远端排队、读体和计算，不等于 CPU 纯计算。按完成/取消/超时状态分组，未观测为 null 或样本数0，不填成零耗时。</p>
+<h2>每一部分的耗时与运行配置</h2>
+<p>主72窗口执行及原始分析：<strong>7603.371 秒</strong>；补充4窗口：<strong>433.607 秒</strong>。配置发压共 76 分钟；进程启动注册、预热、排空、清理另计。失败预检耗时 11.928 秒、发压0。准备及阶段间人工核查未统一计时，不冒充精确总用时。</p>
+<p><a href="timing-accounting.csv">72组无重复计时CSV</a> · <a href="phase-times.csv">原始逐组计时CSV</a> · <a href="../../evidence-index.json">补充窗口原始计时</a> · <a href="conclusions.md">主报告分阶段累计</a></p>
+<p>运行参数：向量请求池16、L3模型准入16、重排16槽/CPU16线程/批处理16线程；重排总上下文4096、每槽256。Embedding保持4线程/8槽，Qdrant服务检索工作线程上限8。Mock两快两慢参数、种子、输入和输出工作单位数均已逐进程复核。</p>
+<h2>验证与交付边界</h2>
+<p>主原始数据 1,239 项检查 PASS、216 个原始分位数核验 PASS；额外复核 304 个 Mock 进程参数及 28 个重排服务的实际线程/槽位初始化。补充 5208 个请求全部阶段关联成功，零错误、零 NEW 复用。</p>
+<p>没有遗留的任务环境标记进程，测试端口已释放；未操作其他应用进程。四个缓存场景尚未全部支持整体稳定收益，保持缓存门槛，不进入后续 Prefill/新调度优化。</p>
+<p><a href="../../evidence-index.json">主协议</a> · <a href="manifest.json">主哈希清单</a> · <a href="../../evidence-index.json">原始主验收</a> · <a href="../../evidence-index.json">补充协议与恢复映射</a> · <a href="delivery-verification.json">最终复核</a></p></html>

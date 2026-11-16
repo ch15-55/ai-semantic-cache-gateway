@@ -140,6 +140,11 @@ func (s *Server) observeSemanticResult(fields map[string]any, w http.ResponseWri
 	l3MS := l3LatencyMS(finished.Sub(started))
 	fields["semantic_query_ms"] = int64(l3MS)
 	fields["semantic_query_observed"] = true
+	if cfg := s.cfg.Load(); cfg != nil && cfg.Cache.L3 != nil && cfg.Cache.L3.CompleteLookup {
+		fields["semantic_complete_lookup"] = true
+		fields["semantic_decision_complete"] = semantic.DecisionComplete || semantic.Hit
+		fields["semantic_performance_budget_ms"] = 0
+	}
 	if semantic.Reason != "" {
 		fields["semantic_reason"] = semantic.Reason
 	}
@@ -149,7 +154,7 @@ func (s *Server) observeSemanticResult(fields map[string]any, w http.ResponseWri
 	if semantic.Reason == "stage2_admission_rejected" {
 		fields["semantic_busy_skip"] = true
 	}
-	if cfg := s.cfg.Load(); cfg != nil && cfg.Cache.L3 != nil && cfg.Cache.L3.SyncBudgetMS > 0 {
+	if cfg := s.cfg.Load(); cfg != nil && cfg.Cache.L3 != nil && !cfg.Cache.L3.CompleteLookup && cfg.Cache.L3.SyncBudgetMS > 0 {
 		fields["semantic_sync_budget_ms"] = cfg.Cache.L3.SyncBudgetMS
 	}
 	w.Header().Set(headerSemanticQueryMS, itoa64(int64(l3MS)))

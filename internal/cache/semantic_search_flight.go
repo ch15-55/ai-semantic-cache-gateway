@@ -121,7 +121,7 @@ func (f *semanticSearchFlights) runObserved(ctx context.Context, opts SemanticOp
 	var workCtx context.Context
 	if call == nil {
 		var cancel context.CancelFunc
-		workCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), opts.QueryBudget)
+		workCtx, cancel = semanticWorkContext(context.WithoutCancel(ctx), opts.lookupQueryBudget())
 		call = &semanticSearchFlight{done: make(chan struct{}), cancel: cancel, resetGeneration: f.resetGeneration}
 		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if f.flights == nil {
@@ -139,7 +139,7 @@ func (f *semanticSearchFlights) runObserved(ctx context.Context, opts SemanticOp
 		q = cloneSemanticEntry(q)
 		vector = append([]float64(nil), vector...)
 		ids = append([]string(nil), ids...)
-		go f.work(workCtx, store, q, vector, limit, ids, key, call, opts.QueryBudget, admission...)
+		go f.work(workCtx, store, q, vector, limit, ids, key, call, opts.lookupQueryBudget(), admission...)
 	} else if observation != nil {
 		observation.Mode = "join"
 	}

@@ -1,0 +1,27 @@
+name,repeat,new,repeat_hits,new_hits,repeat_reasons,service_counter_scope,embed_p95_ms,vector_p95_ms,rerank_p95_ms,embed_samples,vector_samples,rerank_samples,timeouts,busy
+C32_M8_L3,495,495,48,0,"{""UNOBSERVED"": 495}",includes 4 primes,20,3,57,485,485,385,17,0
+C128_M8_L3,799,799,34,0,"{""UNOBSERVED"": 799}",includes 4 primes,18,3,93,745,738,621,56,49
+C32_ISO_CACHE_ABBA_W2_B,490,491,49,0,"{""UNOBSERVED"": 490}",includes 4 primes,18,3,70,480,480,383,21,0
+C32_ISO_CACHE_ABBA_W3_B,489,490,47,0,"{""UNOBSERVED"": 489}",includes 4 primes,17,3,60,479,477,372,14,2
+C32_ISO_CACHE_BAAB_W1_B,499,499,54,0,"{""UNOBSERVED"": 499}",includes 4 primes,18,3,77,488,488,386,27,0
+C32_ISO_CACHE_BAAB_W4_B,503,503,69,0,"{""UNOBSERVED"": 503}",includes 4 primes,18,3,71,492,492,392,13,0
+C128_ISO_CACHE_ABBA_W2_B,795,796,32,0,"{""UNOBSERVED"": 795}",includes 4 primes,18,4,94,736,735,618,80,43
+C128_ISO_CACHE_ABBA_W3_B,793,793,33,0,"{""UNOBSERVED"": 793}",includes 4 primes,18,5,94,746,739,621,127,41
+C128_ISO_CACHE_BAAB_W1_B,789,789,33,0,"{""UNOBSERVED"": 789}",includes 4 primes,18,4,93,732,729,614,94,44
+C128_ISO_CACHE_BAAB_W4_B,795,795,36,0,"{""UNOBSERVED"": 795}",includes 4 primes,19,4,94,735,735,618,96,44
+C32_FULL_CACHE_ABBA_W2_B,563,563,16,0,"{""accepted"": 16, ""timeout"": 198, ""target_mismatch"": 24, ""low_score"": 94, ""missing_slot"": 6, ""low_margin"": 217, ""slot_conflict"": 6, ""stage2_admission_rejected"": 2}",includes 4 primes,26,5,95,551,549,440,198,2
+C32_FULL_CACHE_ABBA_W3_B,579,579,57,0,"{""accepted"": 57, ""timeout"": 37, ""target_mismatch"": 37, ""low_score"": 98, ""low_margin"": 340, ""missing_slot"": 6, ""slot_conflict"": 4}",includes 4 primes,19,3,90,569,569,453,37,0
+C32_FULL_CACHE_BAAB_W1_B,579,580,58,0,"{""accepted"": 58, ""target_mismatch"": 37, ""timeout"": 48, ""low_margin"": 329, ""low_score"": 95, ""missing_slot"": 6, ""slot_conflict"": 5, ""stage2_admission_rejected"": 1}",includes 4 primes,19,4,93,568,567,450,48,1
+C32_FULL_CACHE_BAAB_W4_B,576,576,47,0,"{""accepted"": 47, ""timeout"": 57, ""target_mismatch"": 37, ""low_margin"": 330, ""low_score"": 95, ""missing_slot"": 6, ""slot_conflict"": 4}",includes 4 primes,19,4,91,566,566,447,57,0
+C128_FULL_CACHE_ABBA_W2_B,838,838,43,0,"{""timeout"": 200, ""accepted"": 43, ""target_mismatch"": 27, ""stage2_admission_rejected"": 45, ""low_score"": 101, ""low_margin"": 404, ""missing_slot"": 4, ""slot_conflict"": 13, ""no_key_overlap"": 1}",includes 4 primes,19,5,94,781,778,663,200,45
+C128_FULL_CACHE_ABBA_W3_B,834,834,42,0,"{""stage2_admission_rejected"": 45, ""accepted"": 42, ""timeout"": 156, ""target_mismatch"": 28, ""low_score"": 102, ""missing_slot"": 6, ""low_margin"": 445, ""no_key_overlap"": 2, ""slot_conflict"": 8}",includes 4 primes,17,4,95,784,778,669,156,45
+C128_FULL_CACHE_BAAB_W1_B,828,828,25,0,"{""target_mismatch"": 32, ""stage2_admission_rejected"": 42, ""accepted"": 25, ""timeout"": 245, ""low_score"": 100, ""missing_slot"": 6, ""low_margin"": 366, ""slot_conflict"": 11, ""no_key_overlap"": 1}",includes 4 primes,20,6,94,768,768,653,245,42
+C128_FULL_CACHE_BAAB_W4_B,838,839,49,0,"{""timeout"": 173, ""stage2_admission_rejected"": 45, ""accepted"": 49, ""target_mismatch"": 33, ""low_score"": 106, ""low_margin"": 416, ""slot_conflict"": 10, ""missing_slot"": 4, ""no_key_overlap"": 2}",includes 4 primes,19,5,93,790,779,664,173,45
+C32_OVERALL_ABBA_W2_B,577,578,52,0,"{""accepted"": 52, ""timeout"": 53, ""target_mismatch"": 36, ""stage2_admission_rejected"": 1, ""low_score"": 103, ""low_margin"": 322, ""slot_conflict"": 4, ""missing_slot"": 6}",includes 4 primes,18,3,93,567,566,441,53,1
+C32_OVERALL_ABBA_W3_B,584,584,62,0,"{""accepted"": 62, ""target_mismatch"": 36, ""timeout"": 49, ""low_score"": 100, ""low_margin"": 326, ""slot_conflict"": 5, ""missing_slot"": 6}",includes 4 primes,20,4,91,573,573,462,49,0
+C32_OVERALL_BAAB_W1_B,567,568,39,0,"{""accepted"": 39, ""timeout"": 53, ""target_mismatch"": 35, ""low_margin"": 328, ""low_score"": 101, ""slot_conflict"": 4, ""missing_slot"": 6, ""stage2_admission_rejected"": 1}",includes 4 primes,18,4,93,557,556,434,53,1
+C32_OVERALL_BAAB_W4_B,567,568,36,0,"{""accepted"": 36, ""timeout"": 105, ""target_mismatch"": 30, ""low_margin"": 289, ""low_score"": 96, ""missing_slot"": 6, ""slot_conflict"": 4, ""stage2_admission_rejected"": 1}",includes 4 primes,21,4,94,557,557,441,105,1
+C128_OVERALL_ABBA_W2_B,831,831,44,0,"{""accepted"": 44, ""timeout"": 155, ""stage2_admission_rejected"": 40, ""target_mismatch"": 30, ""low_score"": 103, ""slot_conflict"": 10, ""low_margin"": 443, ""no_key_overlap"": 2, ""missing_slot"": 4}",includes 4 primes,20,5,94,776,775,660,155,40
+C128_OVERALL_ABBA_W3_B,829,830,34,0,"{""timeout"": 266, ""accepted"": 34, ""stage2_admission_rejected"": 45, ""target_mismatch"": 21, ""low_score"": 103, ""slot_conflict"": 11, ""low_margin"": 343, ""missing_slot"": 4, ""no_key_overlap"": 2}",includes 4 primes,17,5,95,770,769,655,266,45
+C128_OVERALL_BAAB_W1_B,814,814,13,0,"{""timeout"": 294, ""accepted"": 13, ""stage2_admission_rejected"": 47, ""target_mismatch"": 21, ""low_margin"": 321, ""slot_conflict"": 8, ""low_score"": 105, ""no_key_overlap"": 1, ""missing_slot"": 4}",includes 4 primes,18,5,95,759,757,651,294,47
+C128_OVERALL_BAAB_W4_B,829,829,40,0,"{""timeout"": 194, ""accepted"": 40, ""target_mismatch"": 28, ""stage2_admission_rejected"": 44, ""low_score"": 102, ""slot_conflict"": 11, ""low_margin"": 404, ""missing_slot"": 4, ""no_key_overlap"": 2}",includes 4 primes,21,6,94,768,768,658,194,44

@@ -39,6 +39,10 @@ func (s *semanticCache) admitSemanticLookupWorkflowObserved(ctx context.Context,
 			// search/reranker workers still use the unchanged dependency gate.
 			capacity = max(capacity, s.opts.ProfileQueueCapacity)
 		}
+		if s.opts.CompleteLookup {
+			// The outer complete-workflow tickets already count every caller.
+			capacity = s.opts.completeWorkflowLimit()
+		}
 		release, ok := s.workflowAdmission.acquireObserved(ctx, query[0], capacity, observation, workflow)
 		if pool != nil {
 			*pool = semanticPoolObservation(s.sem, s.dependencyContinuations.Load())
@@ -70,13 +74,16 @@ func (s *semanticCache) vectorSearchAdmission() semanticDependencyAdmission {
 	}
 	return func(ctx context.Context) (func(), error) {
 		s.observeSlotCall(ctx, semanticSlotVector)
-		release, ok := s.acquireStage2Slot(ctx, false, s.vectorSem, s.opts.QueryBudget)
+		release, ok := s.acquireStage2SlotObserved(ctx, false, s.vectorSem, s.opts.QueryBudget, nil, s.opts.CompleteLookup)
 		if ok {
 			return release, nil
 		}
 		if err := ctx.Err(); err != nil {
 			semanticObserveGate(ctx, semanticObservedContext(ctx))
 			return nil, err
+		}
+		if s.opts.CompleteLookup {
+			return nil, context.Canceled // shutdown ended the bounded wait
 		}
 		semanticObserveGate(ctx, "acquire_timeout")
 		return nil, errSemanticDependencyBusy
@@ -109,7 +116,20 @@ func (s *semanticCache) foregroundDependencyAdmission(continuation bool) semanti
 			s.dependencyContinuations.Add(1)
 			defer s.dependencyContinuations.Add(-1)
 			defer func() { semanticObservePool(ctx, s.sem, s.dependencyContinuations.Load()) }()
-		} else {
+		}
+		if s.opts.CompleteLookup {
+			release, ok := s.acquireStage2SlotObserved(ctx, false, s.sem, 0, nil, true)
+			if ok {
+				return release, nil
+			}
+			if err := ctx.Err(); err != nil {
+				semanticObserveGate(ctx, semanticObservedContext(ctx))
+				return nil, err
+			}
+			semanticObserveGate(ctx, "shutdown")
+			return nil, context.Canceled
+		}
+		if !continuation {
 			// Never enqueue new embedding ahead of a retrieval continuation.
 			// Shared waiters reuse the existing worker without entering here.
 			if s.dependencyContinuations.Load() > 0 {

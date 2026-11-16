@@ -1702,6 +1702,10 @@ type SemanticCacheConfig struct {
 
 	// SuppressAmbiguousWriteback 仅阻止本请求最终 enforce low_margin MISS 的新语义记录/Profile 入队；缺省 false。
 	SuppressAmbiguousWriteback bool `yaml:"suppress_ambiguous_writeback"`
+	// CoalesceProfiles only merges identical queued profile work; default false.
+	CoalesceProfiles bool `yaml:"coalesce_profiles"`
+	// CanonicalRerankOrder canonicalizes actual reranker inputs before memoization; default false.
+	CanonicalRerankOrder bool `yaml:"canonical_rerank_order"`
 
 	// OverlapUpstream 允许 M11 将完整回放 leader 的流式语义判断与唯一上游请求并行；缺省 false。
 	OverlapUpstream bool `yaml:"overlap_upstream"`
@@ -1728,6 +1732,13 @@ type SemanticCacheConfig struct {
 	FusedCandidates     int `yaml:"fused_candidates"`
 	RerankCandidates    int `yaml:"rerank_candidates"`
 	QueryBudgetMS       int `yaml:"query_budget_ms"`
+	// CompleteLookup waits for the complete semantic decision before origin.
+	// It disables foreground query/sync performance deadlines, not caller
+	// cancellation, bounded admission, dependency timeouts or background budgets.
+	CompleteLookup      bool `yaml:"complete_lookup"`
+	// CompleteLookupMaxWorkflows bounds all admitted complete lookups, including
+	// shared waiters. Zero uses M8's documented default of 64; model slots do not change.
+	CompleteLookupMaxWorkflows CompleteWorkflowLimit `yaml:"complete_lookup_max_workflows"`
 	// SyncBudgetMS 是整条同步查询的可选总预算（毫秒），覆盖等槽、stage1、embedding、
 	// 向量检索和 rerank。0 = 不启用，继续只使用 query_budget_ms。它是实验候选，不是最优值。
 	SyncBudgetMS         int                       `yaml:"sync_budget_ms"`
@@ -2088,6 +2099,7 @@ func (c *Config) Validate() error {
 			{"cache.l3.stage1.repeat_miss_ttl_ms", l3.Stage1.RepeatMissTTLMS},
 			{"cache.l3.stage1.repeat_miss_capacity", l3.Stage1.RepeatMissCapacity},
 			{"cache.l3.max_concurrent_queries", l3.MaxConcurrentQueries},
+			{"cache.l3.complete_lookup_max_workflows", int(l3.CompleteLookupMaxWorkflows)},
 			{"cache.l3.vector_store.search_concurrency", l3.VectorStore.SearchConcurrency},
 			{"cache.l3.vector_store.hnsw_ef", l3.VectorStore.HNSWEF},
 			{"cache.l3.vector_store.scroll_page_size", l3.VectorStore.ScrollPageSize},

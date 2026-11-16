@@ -1,0 +1,129 @@
+"""Derive requested metrics, equal-prefix comparisons and per-minute trends."""
+import collections,csv,hashlib,html,json,math,statistics,time
+from pathlib import Path
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parent
+CAMPAIGN=ROOT.parent/'rc4030-perf/long01'
+def read(p):return json.loads(p.read_text('utf-8-sig'))
+def sha(p):
+    with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+def q(values,fraction):
+    a=sorted(v for v in values if isinstance(v,(float,int)) and math.isfinite(v))
+    return a[max(0,math.ceil(fraction*len(a))-1)] if a else None
+def avg(values):
+    a=[v for v in values if isinstance(v,(float,int)) and math.isfinite(v)]
+    return statistics.mean(a) if a else None
+def metrics(rows):
+    good=[r for r in rows if r['success']];origins=[r for r in good if not r['cached']];repeat=[r for r in rows if r['cohort']=='REPEAT'];new=[r for r in rows if r['cohort']=='NEW']
+    correct_hits=[r for r in good if r['cached'] and r['truth_correct']]
+    return dict(requests=len(rows),successes=len(good),errors=len(rows)-len(good),error_rate=(len(rows)-len(good))/len(rows) if rows else None,
+        tpot_mean_ms=avg(r['raw_first_last_tpot_ms'] for r in good),tpot_p99_ms=q([r['raw_first_last_tpot_ms'] for r in good],.99),
+        origin_tpot_mean_ms=avg(r['raw_first_last_tpot_ms'] for r in origins),origin_tpot_p99_ms=q([r['raw_first_last_tpot_ms'] for r in origins],.99),
+        ttft_p50_ms=q([r['raw_ttft_ms'] for r in good],.5),ttft_p95_ms=q([r['raw_ttft_ms'] for r in good],.95),ttft_p99_ms=q([r['raw_ttft_ms'] for r in good],.99),
+        repeat_requests=len(repeat),new_requests=len(new),cache_hits=sum(r['cached'] for r in rows),correct_hits=len(correct_hits),
+        correct_hit_rate=len(correct_hits)/len(rows) if rows else None,
+        correct_repeat_hits=sum(r['cohort']=='REPEAT' for r in correct_hits),
+        correct_repeat_hit_rate=sum(r['cohort']=='REPEAT' for r in correct_hits)/len(repeat) if repeat else None,
+        new_reuse=sum(r['cached'] for r in new),wrong_output=sum(not r['truth_correct'] for r in good),wrong_reuse=sum(r['cached'] and not r['truth_correct'] for r in rows),
+        cache_paths=dict(collections.Counter(r['cache_status']+'/'+r['cache_layer'] for r in rows)),
+        repeat_reasons=dict(collections.Counter((r.get('gateway_observation') or {}).get('semantic_reason') for r in repeat)),
+        incomplete_repeat_decisions=sum((r.get('gateway_observation') or {}).get('semantic_decision_complete') is False for r in repeat),
+        extended_requests=sum(r['sequence']>=65536 for r in rows))
+def pct_change(a,b):return 100*(1-b/a) if a and b is not None else None
+def csv_write(path,rows,fields):
+    with path.open('w',encoding='utf-8-sig',newline='') as f:
+        w=csv.DictWriter(f,fields,extrasaction='ignore');w.writeheader();w.writerows(rows)
+def fmt(v,digits=2):return '—' if v is None else f'{v:.{digits}f}'
+def percent(v):return '—' if v is None else f'{v:.2%}'
+
+def html_table(headers,rows):
+    escape=lambda v:html.escape(str(v))
+    return '<div class="scroll"><table><thead><tr>'+''.join('<th>'+escape(v)+'</th>' for v in headers)+'</tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+escape(v)+'</td>' for v in row)+'</tr>' for row in rows)+'</tbody></table></div>'
+
+def main():
+    manifest=read(CAMPAIGN/'manifest.json');ended=read(CAMPAIGN/'runtime-ended.json')
+    assert ended['complete'],'Do not label an unfinished grid complete'
+    all_rows={};windows=[];minutes=[];halves=[]
+    for arm in manifest['arms']:
+        folder=CAMPAIGN/'runs'/arm['name'];s=read(folder/'analysis.json');rows=read(folder/'requests-audited.json');all_rows[arm['name']]=rows
+        m=dict(name=arm['name'],concurrency=arm['concurrency'],version='baseline' if arm['arm']=='A' else 'gateway_full',**metrics(rows),
+               rps=s['native_request_rps'],success_rps=s['success_rps_native_benchmark'],benchmark_seconds=s['native_benchmark_seconds'],
+               dispatch_seconds=s['timings']['request_dispatch_span_seconds'],audit_status=s['status'],measurement_integrity=s.get('measurement_integrity'),
+               native_audit=s['audit'],resources=s['resources'],timings=s['timings'],raw_sha256=s['raw_sha256'])
+        windows.append(m);start=min(r['start_perf_ns'] for r in rows)
+        for i in range(10):
+            selected=[r for r in rows if min(9,int((r['start_perf_ns']-start)/1e9//60))==i]
+            minutes.append(dict(name=arm['name'],concurrency=arm['concurrency'],version=m['version'],minute=i+1,**metrics(selected)))
+        for name,low,high in [('first_5_min',0,300),('last_5_min',300,math.inf)]:
+            selected=[r for r in rows if low<=(r['start_perf_ns']-start)/1e9<high]
+            halves.append(dict(name=arm['name'],part=name,**metrics(selected)))
+    by_name={w['name']:w for w in windows};comparisons=[];matched=[]
+    for c in (16,32,64,128,256):
+        a,b=by_name[f'C{c}A'],by_name[f'C{c}B']
+        comparisons.append(dict(concurrency=c,tpot_mean_reduction_pct=pct_change(a['tpot_mean_ms'],b['tpot_mean_ms']),tpot_p99_reduction_pct=pct_change(a['tpot_p99_ms'],b['tpot_p99_ms']),
+            ttft_p99_reduction_pct=pct_change(a['ttft_p99_ms'],b['ttft_p99_ms']),ttft_p50_reduction_pct=pct_change(a['ttft_p50_ms'],b['ttft_p50_ms']),ttft_p95_reduction_pct=pct_change(a['ttft_p95_ms'],b['ttft_p95_ms']),
+            rps_increase_pct=100*(b['rps']/a['rps']-1),point_40_30=b['ttft_p99_ms']<=a['ttft_p99_ms']*.6 and b['tpot_mean_ms']<=a['tpot_mean_ms']*.7))
+        common={r['session_id'] for r in all_rows[f'C{c}A']} & {r['session_id'] for r in all_rows[f'C{c}B']}
+        matched.append(dict(concurrency=c,common_requests=len(common),baseline=metrics([r for r in all_rows[f'C{c}A'] if r['session_id'] in common]),gateway_full=metrics([r for r in all_rows[f'C{c}B'] if r['session_id'] in common])))
+    result=dict(schema='long-truth-grid-result-v1',created_unix=time.time(),manifest_sha256=sha(CAMPAIGN/'manifest.json'),windows=windows,comparisons=comparisons,matched_input_prefix=matched,
+        total_main_requests=sum(w['requests'] for w in windows),excluded_primes=40,measurement_seconds_configured=6000,
+        wall_seconds=ended['elapsed_seconds'],all_measurements_valid=all(w['measurement_integrity']=='PASS' for w in windows),
+        total_errors=sum(w['errors'] for w in windows),total_wrong_output=sum(w['wrong_output'] for w in windows),total_wrong_reuse=sum(w['wrong_reuse'] for w in windows),total_new_reuse=sum(w['new_reuse'] for w in windows),
+        minutes=minutes,halves=halves,scope='Frozen truth Mock; actual local CUDA embedding/reranker; no real generation-model or two-GPU deployment claim',
+        tpot_contract='ms/mock output work unit; first-last content / (128-1); request mean includes replay zeros; origin-only metrics separate',
+        inference='One 600s pair per concurrency; no cross-run confidence interval or broad semantic recall guarantee')
+    (HERE/'results.json').write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding='utf-8')
+    metric_fields=['name','concurrency','version','requests','tpot_mean_ms','tpot_p99_ms','ttft_p99_ms','rps','success_rps','correct_hit_rate','correct_repeat_hit_rate','errors','error_rate','ttft_p50_ms','ttft_p95_ms','origin_tpot_mean_ms','origin_tpot_p99_ms','correct_hits','repeat_requests','correct_repeat_hits','new_requests','new_reuse','wrong_output','wrong_reuse','dispatch_seconds','audit_status','measurement_integrity','extended_requests']
+    csv_write(HERE/'metrics.csv',windows,metric_fields)
+    csv_write(HERE/'minute-metrics.csv',minutes,['name','concurrency','version','minute']+[k for k in metric_fields if k not in ('name','concurrency','version')])
+    csv_write(HERE/'comparisons.csv',comparisons,list(comparisons[0]))
+    lines=['# 10分钟长测：基线与网关全开','',f"完成10组，每组600秒，主测共 **{result['total_main_requests']:,}** 个请求，另有40个预热请求。纯测量100分钟，活动墙钟{ended['elapsed_seconds']/60:.1f}分钟。",'',
+        'AIPerf 0.13.0；并发16/32/64/128/256；50%语义重复、50%新请求交替派发。基线为直连轮询，全开网关为封存v4。每组使用新缓存和相同4条种子预热。',
+        '沿用独立配置真值Mock，生成模型未运行；embedding和reranker使用本机GPU。输出128个模拟单位、16个正文SSE事件，短答案尾部补空格。','',
+        '**TPOT为ms/模拟输出单位，全请求平均含HIT回放零值。分位数用最近秩；TTFT取首个非空正文。RPS为AIPerf请求吞吐，成功RPS另存CSV。错误率包含HTTP/SSE/取消；语义错误单列。**','',
+        '| 并发 | 版本 | TPOT平均 | TPOT P99 | TTFT P99 | RPS | 正确命中率（全部/REPEAT） | 错误率 | TTFT P50 | TTFT P95 |',
+        '| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for c in (16,32,64,128,256):
+        for v in 'AB':
+            w=by_name[f'C{c}{v}'];lines.append(f"| {c} | {'基线' if v=='A' else '全开'} | {fmt(w['tpot_mean_ms'])} | {fmt(w['tpot_p99_ms'])} | {fmt(w['ttft_p99_ms'])} | {fmt(w['rps'])} | {percent(w['correct_hit_rate'])}/{percent(w['correct_repeat_hit_rate'])} | {percent(w['error_rate'])} | {fmt(w['ttft_p50_ms'])} | {fmt(w['ttft_p95_ms'])} |")
+    lines+=['','## 相对基线变化','', '| 并发 | TPOT平均降低 | TPOT P99降低 | TTFT P99降低 | RPS增加 | 40/30数值门槛 |','| ---: | ---: | ---: | ---: | ---: | --- |']
+    for c in comparisons:lines.append(f"| {c['concurrency']} | {fmt(c['tpot_mean_reduction_pct'])}% | {fmt(c['tpot_p99_reduction_pct'])}% | {fmt(c['ttft_p99_reduction_pct'])}% | {fmt(c['rps_increase_pct'])}% | {'达到' if c['point_40_30'] else '未达到'} |")
+    lines+=['','## 回源TPOT','', '下表排除缓存回放，避免把交付加速当成生成加速。','', '| 并发 | 基线平均/P99 | 全开回源平均/P99 |','| ---: | ---: | ---: |']
+    for c in (16,32,64,128,256):
+        a,b=by_name[f'C{c}A'],by_name[f'C{c}B'];lines.append(f"| {c} | {fmt(a['origin_tpot_mean_ms'])}/{fmt(a['origin_tpot_p99_ms'])} | {fmt(b['origin_tpot_mean_ms'])}/{fmt(b['origin_tpot_p99_ms'])} |")
+    half_by={(h['name'],h['part']):h for h in halves}
+    trend_rows=[]
+    for c in (16,32,64,128,256):
+        first,last=(half_by[(f'C{c}B',part)] for part in ('first_5_min','last_5_min'))
+        trend_rows.append([c,fmt(first['tpot_mean_ms'])+' → '+fmt(last['tpot_mean_ms']),fmt(first['tpot_p99_ms'])+' → '+fmt(last['tpot_p99_ms']),fmt(first['ttft_p99_ms'])+' → '+fmt(last['ttft_p99_ms']),percent(first['correct_repeat_hit_rate'])+' → '+percent(last['correct_repeat_hit_rate'])])
+    trend_headers=['并发','TPOT平均','TPOT P99','TTFT P99','重复请求正确命中率']
+    lines+=['','## 全开组前五分钟 → 后五分钟','', '| '+' | '.join(trend_headers)+' |','| ---: | ---: | ---: | ---: | ---: |']
+    lines+=['| '+' | '.join(str(v) for v in row)+' |' for row in trend_rows]
+    config_note='实际冻结配置：动态加权路由，L1/L2/L3、前缀亲和、限流开启；L2使用memory驱动；complete_lookup=true，工作流容量64，rerank并行16。五档网关配置哈希相同。'
+    mock_note='Mock条件：2快节点（基础120ms、TPOT 8ms）+2慢节点（260ms、14ms）；队列阈值16、斜率40ms、上限1500ms，每节点max-inflight=200，后端前缀缓存关闭。legacy批量TPOT曲线：阈值6、斜率0.08、最大放大4倍；属于实验设定。'
+    protocol_note='protocol.json保留了旧筛选模板的screen_order/activation/quality文字；本轮实际运行以manifest.arms、configs、effective-runner及逐请求真值审计为准。冻结文件保持原样，未为改善成绩而调整。'
+    lines+=['','## 实验配置','',config_note,'',mock_note,'',protocol_note,'','## 完整性与限制','',f"HTTP/SSE错误{result['total_errors']}，错误答案{result['total_wrong_output']}，错误复用{result['total_wrong_reuse']}，NEW复用{result['total_new_reuse']}；测量完整性全部通过：{result['all_measurements_valid']}。",'',
+        '每档一对长窗，不能据此声称跨轮统计稳定性。每分钟与前后五分钟数据保存在results.json/minute-metrics.csv；相同输入前缀的对照单列，未混入历史短测。',
+        '请求池为131072条，原65536条前缀逐字节保留，额外NEW独立计算，REPEAT采用同一配置事实的不同问法；不循环输入。真实业务语义泛化和双GPU模型性能仍需独立测试。','',
+        '## 文件','', '- [汇总指标CSV](metrics.csv) · [逐分钟CSV](minute-metrics.csv) · [对比CSV](comparisons.csv) · [完整结果](results.json)',
+        '- [冻结协议](../../rc4030-perf/long01/protocol.json) · [原始记录清单](../../rc4030-perf/long01/manifest.json) · [结束记录](../../rc4030-perf/long01/runtime-ended.json)',
+        '- [输入与真值来源](fixture-receipt.json) · [上一轮短测](../truth-round-05/report.md)']
+    (HERE/'report.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
+    table_rows=[]
+    for c in (16,32,64,128,256):
+        for v in 'AB':
+            w=by_name[f'C{c}{v}'];values=[c,'基线' if v=='A' else '全开',fmt(w['tpot_mean_ms']),fmt(w['tpot_p99_ms']),fmt(w['ttft_p99_ms']),fmt(w['rps']),percent(w['correct_hit_rate'])+'/'+percent(w['correct_repeat_hit_rate']),percent(w['error_rate']),fmt(w['ttft_p50_ms']),fmt(w['ttft_p95_ms'])]
+            table_rows.append('<tr>'+''.join('<td>'+html.escape(str(x))+'</td>' for x in values)+'</tr>')
+    page='<!doctype html><meta charset="utf-8"><title>RouteCache 10分钟长测</title><style>body{font:16px system-ui,sans-serif;max-width:1400px;margin:40px auto;padding:0 20px;color:#172033}table{border-collapse:collapse;width:100%}th,td{padding:10px;border:1px solid #d8dfeb;text-align:right}tr:nth-child(even){background:#f0f6ff}th{background:#142e50;color:white}.scroll{overflow:auto}</style><h1>RouteCache：10分钟长测</h1><p>每组600秒；AIPerf；50%语义重复、50%NEW；基线与网关全开。TPOT单位为ms/模拟输出单位，含缓存回放零值。仅固定真值Mock。</p><div class="scroll"><table><thead><tr>'+''.join('<th>'+x+'</th>' for x in ['并发','版本','TPOT平均','TPOT P99','TTFT P99','RPS','正确命中率 全部/REPEAT','错误率','TTFT P50','TTFT P95'])+'</tr></thead><tbody>'+''.join(table_rows)+'</tbody></table></div><p><a href="report.md">完整报告与边界</a> · <a href="metrics.csv">下载指标CSV</a> · <a href="minute-metrics.csv">逐分钟指标</a></p>'
+    change_rows=[[c['concurrency'],fmt(c['tpot_mean_reduction_pct'])+'%',fmt(c['tpot_p99_reduction_pct'])+'%',fmt(c['ttft_p99_reduction_pct'])+'%',fmt(c['rps_increase_pct'])+'%','达到' if c['point_40_30'] else '未达到'] for c in comparisons]
+    origin_rows=[[c,fmt(by_name[f'C{c}A']['origin_tpot_mean_ms'])+'/'+fmt(by_name[f'C{c}A']['origin_tpot_p99_ms']),fmt(by_name[f'C{c}B']['origin_tpot_mean_ms'])+'/'+fmt(by_name[f'C{c}B']['origin_tpot_p99_ms'])] for c in (16,32,64,128,256)]
+    page+='<h2>相对基线变化</h2>'+html_table(['并发','TPOT平均降低','TPOT P99降低','TTFT P99降低','RPS增加','40/30数值门槛'],change_rows)
+    page+='<h2>回源TPOT（排除缓存回放）</h2>'+html_table(['并发','基线平均/P99','全开回源平均/P99'],origin_rows)
+    page+='<h2>全开组前五分钟 → 后五分钟</h2>'+html_table(trend_headers,trend_rows)
+    page+='<h2>配置与结论边界</h2>'+''.join('<p>'+html.escape(note)+'</p>' for note in (config_note,mock_note,protocol_note))
+    page+=f'<p>10组主测共{result["total_main_requests"]:,}个请求，另有40个预热请求。HTTP/SSE错误{result["total_errors"]}，错误答案{result["total_wrong_output"]}，错误复用{result["total_wrong_reuse"]}，NEW复用{result["total_new_reuse"]}；测量完整性全部通过：{result["all_measurements_valid"]}。</p>'
+    page+='<p>每档仅一对600秒窗口；窗内趋势不能证明跨轮统计稳定性。生成端为独立真值Mock，embedding/reranker使用本机GPU；未验证真实生成模型、双GPU部署或业务语义泛化。</p><p><a href="results.json">完整结果</a> · <a href="../../rc4030-perf/long01/manifest.json">原始证据清单</a> · <a href="fixture-receipt.json">输入真值来源</a> · <a href="final-check.json">结束核验</a></p>'
+    (HERE/'INDEX.html').write_text(page,encoding='utf-8')
+    print(json.dumps(dict(total_requests=result['total_main_requests'],errors=result['total_errors'],wrong_reuse=result['total_wrong_reuse'],comparisons=comparisons),ensure_ascii=False),flush=True)
+
+if __name__=='__main__':main()

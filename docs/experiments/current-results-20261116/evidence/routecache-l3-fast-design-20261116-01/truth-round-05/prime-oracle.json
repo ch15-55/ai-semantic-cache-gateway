@@ -1,0 +1,22 @@
+[
+  {
+    "request_sha256": "d28ea92ced4e54355a8371b4b9381de510bce969cff3b59a160f74d79ea568ed",
+    "intent_id": "S1",
+    "answer": "1800秒"
+  },
+  {
+    "request_sha256": "fc07757673d018377e5bb3e849b664591163b4ccaafcd97c8ce8d1dbc181bab4",
+    "intent_id": "S2",
+    "answer": "512维"
+  },
+  {
+    "request_sha256": "79cda853be8ca7e6b9cd90b89fd272d4b602ea368a14a12893cdef6ddeef450a",
+    "intent_id": "S3",
+    "answer": "2条"
+  },
+  {
+    "request_sha256": "bbf89bd49eca857e09c6d020e06cb050175297849488facc22b9567e86b8cb70",
+    "intent_id": "S4",
+    "answer": "10000条"
+  }
+]

@@ -1,0 +1,152 @@
+"""Close out scoring v3 with separate engineering and performance outcomes."""
+from pathlib import Path
+import collections
+import hashlib
+import importlib.util
+import json
+import sys
+import time
+
+sys.dont_write_bytecode = True
+OUT = Path(__file__).resolve().parent
+ROOT = OUT.parent
+RUN = ROOT.parent / "rc4030-perf/lfc03"
+read = lambda path: json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+spec = importlib.util.spec_from_file_location("scoring_comparison", ROOT / "compare_v3.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+manifest = read(RUN / "manifest.json")
+module.base.base.screen.verify_frozen(RUN, manifest)
+seal = read(ROOT / "source-seal-03/receipt.json")
+assert all(sha(ROOT / "candidate" / name) == digest for name, digest in seal["files"].items())
+assert sha(ROOT / "candidate/bin/gateway-l3-scoring-v3.exe") == seal["binary_sha256"]
+closed = read(RUN / "runtime-ended.json")
+assert closed["complete"]
+arms, evidence = [], {}
+for letter in "AB":
+    folder = RUN / "runs" / ("C64_" + letter)
+    a = read(folder / "analysis.json")
+    rows = read(folder / "requests-audited.json")
+    repeats = [r for r in rows if r["cohort"] == "REPEAT"]
+    hits = sum(bool(r["cached"]) for r in rows)
+    obs = lambda r: r.get("gateway_observation") or {}
+    assert len(rows) == a["successes"] and not a["errors"] and not a["audit"]["new_reused"]
+    arm = {"arm": letter, "n": len(rows), "repeat_n": len(repeats), "hits": hits,
+        "repeat_hit_rate": hits / len(repeats), "all_hit_rate": hits / len(rows),
+        "p99_ms": a["all"]["ttft_ms"]["p99"], "tpot_ms": a["all"]["tpot_ms"]["mean"],
+        "origin_tpot_ms": a["origin"]["tpot_ms"]["mean"], "native_rps": a["native_request_rps"],
+        "repeat_reasons": dict(collections.Counter(obs(r).get("semantic_reason") for r in repeats)),
+        "complete": dict(collections.Counter(str(obs(r).get("semantic_decision_complete")) for r in repeats)),
+        "cache_upstream_started": a["audit"]["cache_upstream_started"]}
+    if letter == "B":
+        arm.update(p99_reduction=1-arm["p99_ms"]/arms[0]["p99_ms"],
+                   tpot_reduction=1-arm["tpot_ms"]/arms[0]["tpot_ms"])
+        assert not arm["cache_upstream_started"]
+    arms.append(arm)
+    assert all(not c.get("forced") for c in read(folder / "closures.json"))
+    for name in ("analysis.json", "requests-audited.json", "closures.json"):
+        evidence[str((folder / name).relative_to(RUN))] = sha(folder / name)
+a, b = arms
+checks = read(OUT / "full-01/checks.json")
+assert all(c["exit_code"] == 0 for c in checks)
+m16_path = ROOT / "candidate/output/scoring-v3-m16/validation.json"
+m16 = read(m16_path)
+result = {"schema": "l3-scoring-v3-closeout", "created_unix": time.time(), "arms": arms,
+    "measured_requests": sum(x["n"] for x in arms), "excluded_primes": 8,
+    "candidate_sha256": seal["binary_sha256"], "source_files_verified": len(seal["files"]),
+    "protocol_sha256": sha(RUN / "protocol.json"), "evidence_sha256": evidence,
+    "engineering_checks": "PASS", "m16_status": m16.get("remaining_validation_status", "PENDING"),
+    "point_40_30": b["p99_reduction"] >= .4 and b["tpot_reduction"] >= .3,
+    "point_repeat_one_third": b["repeat_hit_rate"] >= 1/3,
+    "formal_acceptance": False, "independent_factual_quality": "UNQUALIFIED_ORIGINAL_FIXED_MOCK",
+    "real_generation_model": "NOT_TESTED", "scope": "One C64 60s AB pair; no pooling or causal attribution to a module"}
+probe_dir = OUT / "candidate-diagnostic-01"
+probe = read(probe_dir / "candidates.json")
+probe_receipt = read(probe_dir / "receipt.json")
+assert probe_receipt["exit_code"] == 0 and probe_receipt["original_snapshot_unchanged"]
+assert probe_receipt["ports_free"] and probe_receipt["lease_released"]
+assert all(not c["forced"] and c["exit_code"] is not None for c in read(probe_dir / "closures.json"))
+probes = probe["results"]
+ambiguous = [r for r in probes if r.get("score_reason") == "low_margin"]
+diagnosis = {
+    "scope": probe["scope"], "queries": len(probes), "metadata_entries": probe["metadata_entries"],
+    "reason_counts": dict(collections.Counter(r.get("score_reason") for r in probes)),
+    "wider_top1_unchanged": sum(r.get("wider_top1_same", False) for r in probes),
+    "low_margin_distinct_answer_identities": sum(r["shortlist"][0]["answer_identity_sha256"] != r["shortlist"][1]["answer_identity_sha256"] for r in ambiguous),
+    "low_margin_mock_echo_pairs": sum(all(c["answer_content"].startswith("[mock:") and "针对「" in c["answer_content"] for c in r["shortlist"]) for r in ambiguous),
+    "low_margin_max": max(r["margin"] for r in ambiguous),
+    "historical_low_margin_still_low_margin": sum(r["original_reason"] == "low_margin" for r in ambiguous),
+    "historical_low_margin_selected": sum(r["original_reason"] == "low_margin" for r in probes),
+    "extra_scope": "explicitly copied from original single-scope prime; other six derived scopes asserted equal",
+    "independent_truth": False, "acceptance": False,
+    "evidence_sha256": {name: sha(probe_dir / name) for name in ["candidates.json", "fixture.json", "snapshot-copy.json", "checks.json", "receipt.json", "closures.json"]},
+    "overlay_sha256": sha(OUT / "candidate_probe_test.go"), "runner_sha256": sha(OUT / "probe.py")}
+result["candidate_diagnostic"] = diagnosis
+(OUT / "results.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+lines = ["# L3评分系统重构与验证", "",
+    "M8评分重构已实现：完整分数批次校验、确定性第一名、统一复用授权、真实竞争答案诊断。有效候选的第一名可以稳定确定；第一名并不自动满足业务复用条件。", "",
+    "## 本轮实现", "",
+    "- 分数读取要求每个提交候选恰好一个有效index和有限原始分数；缺失、重复、越界或歧义响应不再制造高分差。全部校验通过后原子发布，不缓存失败。",
+    "- 按融合分、重排归一化分、semantic、原始logit和稳定身份排序。raw logit仅解决归一化同分，ID裁决不放大margin；NaN/无穷/越界归一化分拒绝。",
+    "- 普通查询和reuse enforce共用分数授权判断。诊断补真正首个不同答案，避免把第二条同答案记录误当margin竞争者。",
+    "- 原模型、.92/.08、候选数、任务/槽位/围栏/答案约束与原固定负载保持。仅M8及其单测、接口文档变更；原工作树和旧证据保留。", "",
+    "## C64 AIPerf", "",
+    "| 模式 | 请求数 | TTFT P99 ms | 全请求TPOT ms | RPS | REPEAT命中 |",
+    "| --- | ---: | ---: | ---: | ---: | ---: |"]
+for x, label in [(a,"本批直连RR"),(b,"评分v3＋完整GPU")]:
+    lines.append(f'| {label} | {x["n"]} | {x["p99_ms"]:.2f} | {x["tpot_ms"]:.2f} | {x["native_rps"]:.2f} | {x["hits"]}/{x["repeat_n"]} ({x["repeat_hit_rate"]:.2%}) |')
+lines += ["", f'相对本批基线：P99降低 **{b["p99_reduction"]:.2%}**，TPOT降低 **{b["tpot_reduction"]:.2%}**；40/30点估计={result["point_40_30"]}，REPEAT至少1/3点估计={result["point_repeat_one_third"]}。',
+    "", f'REPEAT原因：`{json.dumps(b["repeat_reasons"],ensure_ascii=False)}`。完整判定：`{json.dumps(b["complete"],ensure_ascii=False)}`。',
+    "", f'本批{result["measured_requests"]}个计量请求，错误0、NEW复用0，缓存命中提前启动上游0。结束时运行端口已释放，未强杀自有进程。',
+    "", "这是固定生成Mock，真实GPU仅用于embedding/reranker。TPOT含回放零值，单位ms/模拟输出单位。单组AB不证明稳定收益，不证明独立业务正确性，不是双卡真实模型结果。未把上一轮命中率或基线与本轮拼接。", "",
+    "## 工程验证", "",
+    "旧实现baseline-02复现同分排序漂移、无限大分数通过、漏分/重复序号等缺陷；baseline-01只是测试语法错误，保留但不当作产品缺陷。narrow-01通过。", ""]
+for c in checks:
+    lines.append(f'- `{" ".join(c["command"])}`：PASS，{c["ended_unix"]-c["started_unix"]:.3f}秒。')
+lines += ["", f'M16：{result["m16_status"]}，见[独立收据](../candidate/output/scoring-v3-m16/validation.json)。本机race不可用，未宣称通过。',
+    "", "## 交付与边界", "",
+    "重排服务现在必须返回完整提交批次；只返回top-n的服务需匹配该契约，不能将缺少的竞争者当零分。没有独立可复用标签与校准证据，未重新解释.08的单位或人为扩大分差。真实相互竞争的答案仍可能MISS；本轮不承诺通过排序规则实现1/3命中或40/30。", "",
+    f'二进制：`candidate/bin/gateway-l3-scoring-v3.exe`，SHA256 `{seal["binary_sha256"]}`。源码{len(seal["files"])}文件及运行清单已离线复核。', "",
+    "- [设计与官方模型依据](design.md)",
+    "- [机器可读结果](results.json)",
+    "- [源码封存](../source-seal-03/receipt.json)",
+    "- [集中排序与授权](../candidate/internal/cache/semantic_ranking.go)",
+    "- [完整评分响应校验](../candidate/internal/cache/semantic_rerank_scores.go)",
+    "- [模块契约](../candidate/docs/interfaces/cache.md)", ""]
+lines += ["## 实际候选诊断", "",
+    "本轮保存的Qdrant停机数据逐文件校验后复制到独立目录，以同一GPU embedding/reranker检查23条分层样本；源存储不变、无写回，诊断覆盖1035条期末元数据。Go overlay复用M8实际检索、排序和授权函数，未修改封存源码。",
+    "", "- 23/23扩大重排范围后第一名未变；这里的候选仅覆盖本地规划及原融合池，不宣称全库最优。",
+    "- 期末快照下20/23为low_margin、3/23通过分数门。20对冲突候选全部为不同答案身份，全部含Mock节点/原问句回显。分差最高也只有0.02148，低于原门槛0.08。",
+    "- 例：第一名原始logit 6.6783、归一化融合分0.998744；第二名4.6744、0.990755，分差0.007989。两者问题都与共享缓存TTL相关，正文分别回显不同问句，没有提供TTL事实值。不能用人为放大分差证明第一条答案正确。",
+    "- 抽取的12条原low_margin中，11条在期末仍如此。其他原low_score/target_mismatch/accepted也有变化，说明期末缓存不能还原每个历史请求的候选状态；这些样本不能直接归因全部486次拒绝。",
+    "- 此诊断明确从原预热条目复制Extra围栏，其他六个围栏由原请求构造并断言相同；不作为HTTP隔离或独立业务正确性验收。",
+    "", "后续优化重点是可验证的答案等价与输入来源证据，以及基于独立正负样本校准授权分数。仅扩大候选数在本次样本中没有改变第一名；放宽阈值、删除Mock正文或把REPEAT标签当答案真值均不构成本轮修复。",
+    "", "[完整候选、分数与答案证据](candidate-diagnostic-01/candidates.json) · [进程和存储闭环](candidate-diagnostic-01/receipt.json)", "",
+    "## 连续轮次交接", "",
+    "| 轮次 | 主要新增 | 本轮REPEAT命中 | 说明 |", "| --- | --- | --- | --- |",
+    "| v1 | 完整检索模式与GPU依赖实测 | 83/799，10.39% | 与其四臂单轮独立记账 |",
+    "| v2 | 64工作流与16实际计算槽解耦，消除准入漏检 | 178/846，21.04% | 对本轮基线P99降低48.55%，TPOT降低25.80% |",
+    f'| v3 | 评分完整性、稳定首位、统一授权、真实竞争答案诊断 | {b["hits"]}/{b["repeat_n"]}，{b["repeat_hit_rate"]:.2%} | 对本轮基线P99降低{b["p99_reduction"]:.2%}，TPOT降低{b["tpot_reduction"]:.2%} |',
+    "", "各轮独立基线、源码和数据均保留；不把不同轮次的百分点相加，也不将v2/v3的小幅差异归功于本轮代码。整体40/30及至少1/3命中目标仍未通过。", ""]
+(OUT / "report.md").write_text("\n".join(lines), encoding="utf-8")
+status = read(ROOT / "STATUS.json")
+status.update(status="SCORING_V3_VERIFIED", updated_unix=time.time(),
+    candidate_binary=str(ROOT / "candidate/bin/gateway-l3-scoring-v3.exe"), candidate_sha256=seal["binary_sha256"],
+    report=str(OUT / "report.md"), result=str(OUT / "results.json"), repeat_hit_target=1/3,
+    measured_repeat_hit_rate=b["repeat_hit_rate"], measured_p99_reduction=b["p99_reduction"], measured_tpot_reduction=b["tpot_reduction"],
+    goal_status="POINT_ESTIMATE_ONLY" if result["point_40_30"] and result["point_repeat_one_third"] else "NOT_REACHED",
+    formal_acceptance=False, external_runtime="OWNED_RUN_CLOSED",
+    next_change="Snapshot diagnostic confirms high-score different Mock answer bodies; implement proof-backed answer equivalence and calibrate with independent truth before changing authorization",
+    candidate_diagnostic=str(probe_dir / "candidates.json"),
+    scoring_round_history=[{"round":"v1","result":"RESULTS.json","seal":"source-seal-01/receipt.json"},
+        {"round":"v2","result":"RESULTS-V2.json","seal":"source-seal-02/receipt.json"},
+        {"round":"v3","result":"scoring-round-03/results.json","seal":"source-seal-03/receipt.json"}])
+(ROOT / "STATUS.json").write_text(json.dumps(status, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+print(json.dumps({"arm_b":b,"m16":result["m16_status"],"formal_acceptance":False},ensure_ascii=False))

@@ -1,0 +1,84 @@
+{
+  "schema": "l3-scoring-c64-two-window-v3",
+  "stage": "l3-fast-complete",
+  "cells": [
+    [
+      64,
+      "OVERALL"
+    ]
+  ],
+  "windows": 2,
+  "window_seconds": 60,
+  "grace_seconds": 120,
+  "prime_per_window": 4,
+  "order": [
+    "C64_A",
+    "C64_B"
+  ],
+  "cache_pairs_per_cell": 0,
+  "screen_order": [
+    [
+      16,
+      16
+    ]
+  ],
+  "mock": {
+    "fast_nodes": 2,
+    "slow_nodes": 2,
+    "fast_base_ms": 120,
+    "slow_base_ms": 260,
+    "fast_tpot_ms": 8,
+    "slow_tpot_ms": 14,
+    "queue_threshold": 16,
+    "queue_slope_ms": 40,
+    "max_queue_delay_ms": 1500,
+    "max_inflight": 200,
+    "prefix_cache_capacity": 0,
+    "deterministic_request_seed": true,
+    "model_name": "Qwen3.8-27B",
+    "tokens_min": 128,
+    "tokens_max": 128,
+    "rng_seeds": [
+      20261114,
+      20261115,
+      20261116,
+      20261117
+    ],
+    "ports": [
+      19401,
+      19402,
+      19403,
+      19404
+    ],
+    "stage_timing_header": false
+  },
+  "input_contract": "original frozen 50% semantic REPEAT/50% NEW; full payloads and output-unit contract unchanged",
+  "safety": {
+    "threshold": 0.92,
+    "margin": 0.08,
+    "query_concurrency": 16,
+    "vector_concurrency": 16,
+    "timed_sync_budget_ms": 100,
+    "complete_mode_performance_deadline": null,
+    "dependency_fault_timeouts_preserved": true,
+    "complete_lookup_max_workflows": 64,
+    "actual_model_workers": 16,
+    "admitted_model_slot_performance_deadline": null,
+    "overload_is_incomplete": true
+  },
+  "measurement": "same raw-wire nearest-rank P99/P95/P55, mean per-request TPOT including replay zeros; origin TPOT separate; native RPS",
+  "inference": "One AB pair; no confidence interval or formal 40/30 acceptance claim",
+  "quality": "Protocol/source/NEW reuse audits retained; independent factual truth remains unqualified",
+  "scope": "M8 deterministic ranking and complete rerank-score batches; C64 direct RR vs complete GPU; fixed generation Mock",
+  "activation": "Private opt-in complete_lookup; no original workspace/deployment changes",
+  "failure": "stop at first failure, preserve all attempts; no --only/resume/overwrite; explicit new campaign for recovery",
+  "pairs": 1,
+  "authorization": "${REDACTED_CREDENTIAL}",
+  "owner": "l3-fast-complete-parent",
+  "final_acceptance": false,
+  "comparisons": {
+    "A": "true direct RR baseline",
+    "B": "v3 scoring, bounded complete lookup, unchanged CUDA services"
+  },
+  "repeat_hit_target": 0.3333333333333333
+}

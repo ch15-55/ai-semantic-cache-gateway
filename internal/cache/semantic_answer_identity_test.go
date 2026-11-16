@@ -108,3 +108,42 @@ func TestSemanticAnswerIdentityFallsBackOnUnsupportedResponses(t *testing.T) {
 		}
 	}
 }
+
+func TestSemanticAnswerIdentityObjectOrderOnly(t *testing.T) {
+	first := semanticIdentityTestResponse(`[{"index":0,"message":{"role":"assistant","content":[{"type":"text","value":9007199254740993},{"type":"text","value":"否定条件不变"}]},"finish_reason":"stop"}]`)
+	second := semanticIdentityTestResponse(`[{"finish_reason":"stop","message":{"content":[{"value":9007199254740993,"type":"text"},{"value":"否定条件不变","type":"text"}],"role":"assistant"},"index":0}]`)
+	left, leftOK := semanticAnswerIdentity(first)
+	right, rightOK := semanticAnswerIdentity(second)
+	if !leftOK || !rightOK || !bytes.Equal(left, right) {
+		t.Fatal("equivalent object member order still creates an answer competitor")
+	}
+	for _, changed := range [][]byte{
+		bytes.Replace(second, []byte("9007199254740993"), []byte("9007199254740992"), 1),
+		bytes.Replace(second, []byte("9007199254740993"), []byte("9007199254740993.0"), 1),
+		bytes.Replace(second, []byte("否定条件不变"), []byte("否定条件已变"), 1),
+		semanticIdentityTestResponse(`[{"index":0,"message":{"role":"assistant","content":[{"type":"text","value":"否定条件不变"},{"type":"text","value":9007199254740993}]},"finish_reason":"stop"}]`),
+	} {
+		identity, ok := semanticAnswerIdentity(changed)
+		if !ok || bytes.Equal(left, identity) {
+			t.Fatal("object ordering discarded answer data or array position")
+		}
+	}
+	candidates := []semanticCandidate{{score: .98, entry: semanticEntry{Value: first}}, {score: .97, entry: semanticEntry{Value: second}}, {score: .80, entry: semanticEntry{Value: []byte("different answer")}}}
+	if margin := semanticMargin(candidates); margin < .17 || margin > .19 {
+		t.Fatalf("different answer competitor disappeared: %v", margin)
+	}
+}
+
+func TestSemanticAnswerIdentityKeepsPrimitiveTokensAndInvalidKeys(t *testing.T) {
+	message := func(content string) []byte {
+		return semanticIdentityTestResponse(`[{"index":0,"message":{"role":"assistant","content":` + content + `},"finish_reason":"stop"}]`)
+	}
+	first, ok := semanticAnswerIdentity(message(`"A"`))
+	second, otherOK := semanticAnswerIdentity(message(`"\u0041"`))
+	if !ok || !otherOK || bytes.Equal(first, second) {
+		t.Fatal("primitive token normalization went beyond member ordering")
+	}
+	if _, ok := semanticAnswerIdentity(message(`[{"\ud800":1}]`)); ok {
+		t.Fatal("lossy object key decoding must retain raw answer identity")
+	}
+}

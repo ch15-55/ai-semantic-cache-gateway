@@ -59,6 +59,8 @@ type Engine struct {
 	diagnosticTimings        bool
 	stageTimingHeader        bool
 	deterministicRequestSeed bool
+	answerFixture            *answerFixture
+	answerFixtureMiss        string
 	unavailableRate          float64
 
 	// modelName 是 vllm:* 指标上 model_name 标签的取值。
@@ -303,6 +305,7 @@ type streamDelta struct {
 }
 
 type chatRequest struct {
+	fixtureAnswer *string
 	Model       string        `json:"model"`
 	Messages    []chatMessage `json:"messages"`
 	Stream      bool          `json:"stream"`
@@ -346,6 +349,9 @@ type mockDecodeDiagnostic struct {
 // requestStageLog uses durations relative to Mock receipt so its values share
 // one process-local monotonic clock. It intentionally contains no request body.
 type requestStageLog struct {
+	AnswerFixtureMatched *bool  `json:"answer_fixture_matched,omitempty"`
+	AnswerFixtureSHA256 string  `json:"answer_fixture_sha256,omitempty"`
+	AnswerFixtureRequestSHA256 string `json:"answer_fixture_request_sha256,omitempty"`
 	Event                   string  `json:"event"`
 	RequestID               string  `json:"request_id,omitempty"`
 	BackendID               string  `json:"backend_id"`
@@ -553,8 +559,17 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(e.requestReadTimeout))
 	var req chatRequest
+	var fixtureRequest json.RawMessage
 	decoder := json.NewDecoder(r.Body)
-	err := decoder.Decode(&req)
+	var err error
+	if e.answerFixture != nil {
+		err = decoder.Decode(&fixtureRequest)
+		if err == nil {
+			err = json.Unmarshal(fixtureRequest, &req)
+		}
+	} else {
+		err = decoder.Decode(&req)
+	}
 	if err == nil {
 		var extra any
 		if tailErr := decoder.Decode(&extra); tailErr != io.EOF {
@@ -606,6 +621,23 @@ func (e *Engine) handleChat(w http.ResponseWriter, r *http.Request) {
 		}
 		logRequestStages(stage)
 	}()
+	if e.answerFixture != nil {
+		key, err := fixtureRequestKey(fixtureRequest)
+		if err != nil {
+			stage.Status = "answer_fixture_invalid_request"
+			writeJSONError(w, http.StatusBadRequest, "invalid fixture request identity")
+			return
+		}
+		answer, matched := e.answerFixture.answers[key]
+		stage.AnswerFixtureMatched, stage.AnswerFixtureSHA256, stage.AnswerFixtureRequestSHA256 = &matched, e.answerFixture.sha256, key
+		if matched {
+			req.fixtureAnswer = &answer
+		} else if e.answerFixtureMiss != "legacy" {
+			stage.Status = "answer_fixture_unmatched"
+			writeJSONError(w, http.StatusUnprocessableEntity, "request not registered in answer fixture")
+			return
+		}
+	}
 
 	// 概率性故障注入。
 	//
@@ -905,6 +937,9 @@ func (e *Engine) streamResponse(w http.ResponseWriter, r *http.Request, req *cha
 // units. These units are not tokenizer output and must not be presented as
 // real model tokens. They define this Mock's usage and decode-step semantics.
 func (e *Engine) makeOutputTokens(req *chatRequest, completionTokens int) []string {
+	if req.fixtureAnswer != nil {
+		return answerFixtureTokens(*req.fixtureAnswer, completionTokens)
+	}
 	if completionTokens <= 0 {
 		return nil
 	}
@@ -1270,6 +1305,9 @@ func main() {
 		showVersion              = flag.Bool("version", false, "print program version and exit")
 		addr                     = flag.String("addr", "127.0.0.1:9001", "监听地址")
 		maxRequestBodyBytes      = flag.Int64("max-request-body-bytes", defaultMaxRequestBodyBytes, "maximum chat request body bytes; must be positive")
+		answerFixturePath       = flag.String("answer-fixture", "", "optional exact-request answer fixture; disabled by default")
+		answerFixtureMaxBytes   = flag.Int64("answer-fixture-max-bytes", defaultAnswerFixtureMaxBytes, "maximum answer fixture file bytes")
+		answerFixtureMiss       = flag.String("answer-fixture-miss", "reject", "unregistered fixture requests: reject or explicit legacy fallback")
 		requestReadTimeout       = flag.Duration("request-read-timeout", defaultRequestReadTimeout, "maximum request body read time; must be positive and does not limit generation")
 		nodeID                   = flag.String("node-id", "mock-1", "节点标识，会写入日志与指标标签")
 		// model-name 决定 vllm:* 指标上 model_name 标签的值。
@@ -1343,6 +1381,17 @@ func main() {
 	}
 	e.maxRequestBodyBytes, e.requestReadTimeout = *maxRequestBodyBytes, *requestReadTimeout
 	e.deterministicRequestSeed = *deterministicRequestSeed
+	if *answerFixtureMiss != "reject" && *answerFixtureMiss != "legacy" {
+		log.Fatal("answer-fixture-miss must be reject or legacy")
+	}
+	if *answerFixturePath != "" {
+		e.answerFixture, err = loadAnswerFixture(*answerFixturePath, *answerFixtureMaxBytes)
+		if err != nil {
+			log.Fatal(err)
+		}
+		e.answerFixtureMiss = *answerFixtureMiss
+		log.Printf("answer fixture enabled: entries=%d sha256=%s unmatched=%s", len(e.answerFixture.answers), e.answerFixture.sha256, e.answerFixtureMiss)
+	}
 	if explicitBatchArgs["seed"] {
 		e.seed = *seed
 		e.rngSeed = *seed

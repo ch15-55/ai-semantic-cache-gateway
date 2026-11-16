@@ -1,0 +1,109 @@
+{
+  "schema": "truth-control-c64-abc-cba-v1",
+  "stage": "l3-fast-complete",
+  "cells": [
+    [
+      64,
+      "OVERALL"
+    ]
+  ],
+  "windows": 6,
+  "window_seconds": 60,
+  "grace_seconds": 120,
+  "prime_per_window": 4,
+  "order": [
+    "T1A",
+    "T1B",
+    "T1C",
+    "T2C",
+    "T2B",
+    "T2A"
+  ],
+  "cache_pairs_per_cell": 0,
+  "screen_order": [
+    [
+      16,
+      16
+    ]
+  ],
+  "mock": {
+    "fast_nodes": 2,
+    "slow_nodes": 2,
+    "fast_base_ms": 120,
+    "slow_base_ms": 260,
+    "fast_tpot_ms": 8,
+    "slow_tpot_ms": 14,
+    "queue_threshold": 16,
+    "queue_slope_ms": 40,
+    "max_queue_delay_ms": 1500,
+    "max_inflight": 200,
+    "prefix_cache_capacity": 0,
+    "deterministic_request_seed": true,
+    "model_name": "Qwen3.8-27B",
+    "tokens_min": 128,
+    "tokens_max": 128,
+    "rng_seeds": [
+      20261114,
+      20261115,
+      20261116,
+      20261117
+    ],
+    "ports": [
+      19401,
+      19402,
+      19403,
+      19404
+    ],
+    "stage_timing_header": false,
+    "binary": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\mock-truth-v1.exe",
+    "answer_fixture": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\truth-round-05\\answers.json",
+    "answer_fixture_miss": "reject"
+  },
+  "input_contract": "Original 65536 full request payloads, ordering and labels unchanged; NEW arithmetic independently recomputed; repeat answers derived from active frozen config",
+  "safety": {
+    "threshold": 0.92,
+    "margin": 0.08,
+    "query_concurrency": 16,
+    "vector_concurrency": 16,
+    "timed_sync_budget_ms": 100,
+    "complete_mode_performance_deadline": null,
+    "dependency_fault_timeouts_preserved": true,
+    "complete_lookup_max_workflows": 64,
+    "actual_model_workers": 16,
+    "admitted_model_slot_performance_deadline": null,
+    "overload_is_incomplete": true
+  },
+  "measurement": "same raw-wire nearest-rank P99/P95/P55, mean per-request TPOT including replay zeros; origin TPOT separate; native RPS",
+  "inference": "Two mirrored descriptive repetitions; no confidence interval or stable formal 40/30 qualification",
+  "quality": "Every output exact-hash checked against frozen independent oracle; every origin fixture match/decode count checked; separate fresh-cache 36-case neighboring controls for each variant",
+  "scope": "Independent deterministic configuration truth fixture; original 50/50 input; frozen v3/v4 gateway comparison",
+  "activation": "Private opt-in complete_lookup; no original workspace/deployment changes",
+  "failure": "stop at first failure, preserve all attempts; no --only/resume/overwrite; explicit new campaign for recovery",
+  "pairs": 2,
+  "authorization": "${REDACTED_CREDENTIAL}",
+  "owner": "l3-fast-complete-parent",
+  "final_acceptance": false,
+  "comparisons": {
+    "A": "true direct RR",
+    "B": "frozen v3 gateway",
+    "C": "frozen v4 gateway"
+  },
+  "response_contract": "Exact UTF-8 answer plus right-padding spaces to at least 128 runes; 128 modeled decode units, 16 SSE content events; oracle compares exact concatenated body bytes",
+  "repeat_hit_target": 0.3333333333333333,
+  "targets": {
+    "ttft_p99_reduction": 0.4,
+    "tpot_all_mean_reduction": 0.3
+  },
+  "supplemental_controls": {
+    "count": 36,
+    "concurrency": 4,
+    "fresh_cache": true,
+    "prime_count": 4,
+    "included_in_performance": false,
+    "order": [
+      "QA",
+      "QB",
+      "QC"
+    ]
+  }
+}

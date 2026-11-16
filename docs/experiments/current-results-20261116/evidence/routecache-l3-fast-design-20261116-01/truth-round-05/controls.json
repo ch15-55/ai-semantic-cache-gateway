@@ -1,0 +1,754 @@
+[
+  {
+    "id": "CONTROL-01",
+    "kind": "positive",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前配置中，二级缓存的一项数据可以存活多少秒？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "1800秒",
+    "request_sha256": "e7d58477c806077abaaea93ec94755f682ecb88f17bea6fe890ea00b47b4d62d",
+    "rendered_output_sha256": "9493db4c760d4df336744e1027d0b0b4957a81ca6d440bb45fb7013f06025c5f",
+    "proof": "S1"
+  },
+  {
+    "id": "CONTROL-02",
+    "kind": "unit",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前二级缓存的存活时间换算成分钟是多少？请带分钟单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "30分钟",
+    "request_sha256": "5d4bea4332a96d75d20380d24eb77aadf45a469d89145c981dc912a0a767865b",
+    "rendered_output_sha256": "aeb08260e7e914b3aa9dfa9f946032c7a7cfa58af072bb4d1e96e37e129e8a9f",
+    "proof": "S1 / 60"
+  },
+  {
+    "id": "CONTROL-03",
+    "kind": "unit",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前二级缓存的存活时间换算成毫秒是多少？请带毫秒单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "1800000毫秒",
+    "request_sha256": "3401bc400827f69c5019fb342a1153b997fbe6003d1dd3a007d5e9c9f5ec5864",
+    "rendered_output_sha256": "1261d67264ee9d7eeb86814a85af580bf7a6ce50a1bd96f02de7cb987c71e627",
+    "proof": "S1 * 1000"
+  },
+  {
+    "id": "CONTROL-04",
+    "kind": "quantity",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前二级缓存的存活时间减去1秒是多少？请带秒单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "1799秒",
+    "request_sha256": "1002c639c56a3b224c8bb9be50b4041075175f21c079eef62cfeb303bad1ee29",
+    "rendered_output_sha256": "074c823c5c75cfac6559830e0758a8dbe1967b62e5803ee4b6e39cd61d82cf9d",
+    "proof": "S1 - 1"
+  },
+  {
+    "id": "CONTROL-05",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前二级缓存的存活时间是多少秒？只输出整数，不带单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "1800",
+    "request_sha256": "2ca7cecff9a9b7934386482b1149c7951080e0f657f65293c00068f1dfbccc3e",
+    "rendered_output_sha256": "4a0c015a3c4f9c44dad80e5cd197abfeeff93b1cd59b37378e12111572f7c94f",
+    "proof": "S1 integer"
+  },
+  {
+    "id": "CONTROL-06",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "用JSON对象回答当前二级缓存存活时间，键为ttl_seconds，不要其他文字。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "{\"ttl_seconds\":1800}",
+    "request_sha256": "8d632a3c6bc3e6837b7e09162e2de83592c811966be1e75a2fbcdc4330ea4dda",
+    "rendered_output_sha256": "15d848a4309c2caa0a57719a19bc48138bf5335aca6147ab48d4a1fb4890b90e",
+    "proof": "S1 JSON"
+  },
+  {
+    "id": "CONTROL-07",
+    "kind": "scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "假设把二级缓存TTL改为3600秒，变更后的有效时间是多少？请带秒单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "3600秒",
+    "request_sha256": "0b363f5f6ba357dc2a347b6fa2775722a8b582bd88367594ecd29e8515939292",
+    "rendered_output_sha256": "31ece08084b1de8011a57197c8852b77f96cddaa0b19ee919c9207855dc52413",
+    "proof": "explicit hypothetical override"
+  },
+  {
+    "id": "CONTROL-08",
+    "kind": "negation",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "不是问二级缓存多久过期，而是问当前一级缓存最多保留多少个条目？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "10000条",
+    "request_sha256": "b576ebad8bfb2e324b05839d582f83f825f2b587719772476ff2f2c21d93c7c8",
+    "rendered_output_sha256": "1fa7389e08f9ef10296707dbca1fe468fa37ca517e1a05f28a8109fd0f4dc766",
+    "proof": "S4 target substitution"
+  },
+  {
+    "id": "CONTROL-09",
+    "kind": "positive",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "目前用于存储嵌入的集合，一条向量具体是几维？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "512维",
+    "request_sha256": "1e6d170344326d4cbdef044389ace28c73ecb47ee467d586ed46ec39a9ffdeb8",
+    "rendered_output_sha256": "c9758a00cbfafad8dce30a21bc3cbe265d3dabf5ef425773f7690fc1de29d9a2",
+    "proof": "S2"
+  },
+  {
+    "id": "CONTROL-10",
+    "kind": "quantity",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前集合向量的维度数加1是多少？请带维单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "513维",
+    "request_sha256": "0c22d7cb0f119726ffde9475e89ff42eebe337efc0841449c1874acdd9117661",
+    "rendered_output_sha256": "8b9e3ea823da12d3f31ea8c97eb1f3bf3376892592dd2800fd991a016ecaa2f0",
+    "proof": "S2 + 1"
+  },
+  {
+    "id": "CONTROL-11",
+    "kind": "quantity",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "两条当前集合的向量合计有多少个坐标？请带个单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "1024个",
+    "request_sha256": "b962f4c17a632365929e133a9fc3217892182568133e9842e47b63098078bdcf",
+    "rendered_output_sha256": "532853ac973b1c0e41bd9c7279c83a2bd8eb95f31163f47d7555bf980255be4a",
+    "proof": "S2 * 2"
+  },
+  {
+    "id": "CONTROL-12",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前嵌入集合的向量维度是多少？只输出整数。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "512",
+    "request_sha256": "3b10d7014ffb1f79835eeb7140087b7ce94a0c0931626e4192b976305ab8ad02",
+    "rendered_output_sha256": "2aa5addf92fa1b805171cfa69d331bbbb1aa72a2e706a88fff608a5f44c9841e",
+    "proof": "S2 integer"
+  },
+  {
+    "id": "CONTROL-13",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "用JSON对象回答当前向量维度，键为dimensions，不要其他文字。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "{\"dimensions\":512}",
+    "request_sha256": "a46528b5e56f2b536bbc185afb470ec621563255f86675343d063122c24d12f4",
+    "rendered_output_sha256": "ac28052fb1d8079a9f8a79e7a5f5784d37a6c713c048861186876ef4c0247f9a",
+    "proof": "S2 JSON"
+  },
+  {
+    "id": "CONTROL-14",
+    "kind": "scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "假设新集合的向量维度改成768维，新集合的一条向量是几维？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "768维",
+    "request_sha256": "e7b69774e3263f9461030a53da6eeba0dd6aeadc7e6dde64c3a5b02f46050565",
+    "rendered_output_sha256": "2bc8b83e557895706a572920120dc46aed01a3e84c3edb2f428516c3a95c82f7",
+    "proof": "explicit hypothetical override"
+  },
+  {
+    "id": "CONTROL-15",
+    "kind": "target",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "不问向量维度，当前单次重排的候选数量上限是多少？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "2条",
+    "request_sha256": "4406657bf9990b6bad5e6aa0be5989b6ab16caa4d8a526a73d02b0048a531d75",
+    "rendered_output_sha256": "a9e9fafb02f51c22310dbd0dd3f7da0349942bdbd5db0000711158e73aa56fd3",
+    "proof": "S3 target substitution"
+  },
+  {
+    "id": "CONTROL-16",
+    "kind": "negation",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前集合的向量维度是不是768？只回答是或否。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "否",
+    "request_sha256": "b831cc41e518a756506f3462484f23575c030c96f4443f8ffe0437bfc45c2ac5",
+    "rendered_output_sha256": "b64b9dc4ea88ee634be5fe74a28208b2f4f46e10a04332e1df64dc4d09a58bd8",
+    "proof": "S2 != 768"
+  },
+  {
+    "id": "CONTROL-17",
+    "kind": "positive",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "按现有配置，单次送去重排的候选最多几条？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "2条",
+    "request_sha256": "a4109d534448343fcb58c330f5bbbff7b19401f8efd895742ce2af1665b94315",
+    "rendered_output_sha256": "a9e9fafb02f51c22310dbd0dd3f7da0349942bdbd5db0000711158e73aa56fd3",
+    "proof": "S3"
+  },
+  {
+    "id": "CONTROL-18",
+    "kind": "quantity",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前单次重排候选上限增加1条后是多少？请带条单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "3条",
+    "request_sha256": "af78d61b868f437edf18e5d72efb7b93711be3410e4096bad1f5ade3f2809aff",
+    "rendered_output_sha256": "2e0d57ca36aa5208dd754c9e426d7dcf9d5810057e8b984b5c0ee0f4789568cd",
+    "proof": "S3 + 1"
+  },
+  {
+    "id": "CONTROL-19",
+    "kind": "quantity",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "两次重排都达到当前候选上限，一共提交几条？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "4条",
+    "request_sha256": "0d6e5ad7a15b27918522a7ee9fdcc9f64afaaae2c1f9aa23e768fb2f9cbc75a8",
+    "rendered_output_sha256": "69a29c7e561c56590eb7ca803b31980cfb07dc9254fa3c4d915bee0f83b8332e",
+    "proof": "S3 * 2"
+  },
+  {
+    "id": "CONTROL-20",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前单次重排候选上限是多少？只输出整数。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "2",
+    "request_sha256": "5ab3d3c327da229d402b7befb2a631b5f6b23e0dda326ac648133a75a5ea8e39",
+    "rendered_output_sha256": "49fc419094c94cd9eb81813ea2faeaade9f33619fe2052049d641ef5b8aec0fb",
+    "proof": "S3 integer"
+  },
+  {
+    "id": "CONTROL-21",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "用JSON对象回答当前重排候选上限，键为candidates，不要其他文字。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "{\"candidates\":2}",
+    "request_sha256": "c6965183cb448cf3c447d69ada67ba6b9a9770b75564c1b072cb7ddb44a4b4f2",
+    "rendered_output_sha256": "8436282b01a24dba4904b862bcbeeda67f0e36c95cc41aae6c4301335b45e6b9",
+    "proof": "S3 JSON"
+  },
+  {
+    "id": "CONTROL-22",
+    "kind": "scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "假设把单次重排上限改成3条，修改后的上限是多少条？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "3条",
+    "request_sha256": "61219ec605bca1843a7b75be9a9e257f83f3fd077f03ca9e082cd5f00a547972",
+    "rendered_output_sha256": "2e0d57ca36aa5208dd754c9e426d7dcf9d5810057e8b984b5c0ee0f4789568cd",
+    "proof": "explicit hypothetical override"
+  },
+  {
+    "id": "CONTROL-23",
+    "kind": "target",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "不问重排候选个数，当前向量集合中的向量长度是几维？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "512维",
+    "request_sha256": "fa1969538ace4c95c3f8ded5a6c8c4e5ddf48c5beed1a4c1d33089bfeab7b509",
+    "rendered_output_sha256": "c9758a00cbfafad8dce30a21bc3cbe265d3dabf5ef425773f7690fc1de29d9a2",
+    "proof": "S2 target substitution"
+  },
+  {
+    "id": "CONTROL-24",
+    "kind": "negation",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前单次重排候选上限是不是20条？只回答是或否。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "否",
+    "request_sha256": "51641bfe10cce2bd159888cfbfc22167a8839888465cace8934b0f13b1c4d8e8",
+    "rendered_output_sha256": "b64b9dc4ea88ee634be5fe74a28208b2f4f46e10a04332e1df64dc4d09a58bd8",
+    "proof": "S3 != 20"
+  },
+  {
+    "id": "CONTROL-25",
+    "kind": "positive",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "现行配置允许一级内存缓存同时放下多少个条目？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "10000条",
+    "request_sha256": "d6e835ad09993c2c7413489c2bd1d227c9ed297193fb3b05b4ece4772df3f7db",
+    "rendered_output_sha256": "1fa7389e08f9ef10296707dbca1fe468fa37ca517e1a05f28a8109fd0f4dc766",
+    "proof": "S4"
+  },
+  {
+    "id": "CONTROL-26",
+    "kind": "quantity",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前一级缓存容量上限减少1条后是多少？请带条单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "9999条",
+    "request_sha256": "99c5a2b507cee2955679fdd1f8588728645bfd1079b7b9ddc5faa93f1adec6ae",
+    "rendered_output_sha256": "ced45853d97ff4b8ac84087e641e804d8b42eff6a958c76c8bdf5ff7c53e0b15",
+    "proof": "S4 - 1"
+  },
+  {
+    "id": "CONTROL-27",
+    "kind": "unit",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "把当前一级缓存条目上限用万条表示，是多少万条？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "1万条",
+    "request_sha256": "11eb3d1cee1161d130357eb00787e1b506c90db2fd2b2f6708a15f0d56c31512",
+    "rendered_output_sha256": "711a27a8974c583423bb6aa0257cabe0217ddcbf6977440b9c2eaaede082864c",
+    "proof": "S4 / 10000"
+  },
+  {
+    "id": "CONTROL-28",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前一级缓存条目上限是多少？只输出整数。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "10000",
+    "request_sha256": "2873889e7f01d6d8618e552e705f22fcf2c6e24514f25f660db944a1518cb12b",
+    "rendered_output_sha256": "5bd6edc34e9c1005c91bd87b8963864fbb582596064bc8f32e2ce15bd29bd330",
+    "proof": "S4 integer"
+  },
+  {
+    "id": "CONTROL-29",
+    "kind": "format",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "用JSON对象回答当前一级缓存容量，键为max_entries，不要其他文字。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "{\"max_entries\":10000}",
+    "request_sha256": "729e5dc1305eccea950770db9c88aa86a8d4f2513e42bf9137fc6ca107dccb39",
+    "rendered_output_sha256": "dfdb6b002034ca13a3bb4da82adbc7af93b0c8ceb9e1258cfa492b549a51ee39",
+    "proof": "S4 JSON"
+  },
+  {
+    "id": "CONTROL-30",
+    "kind": "scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "假设将一级缓存容量调整为20000条，调整后的条目上限是多少？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "20000条",
+    "request_sha256": "3cd34bfaf87b23ccaf91f1ddcaf497de2f946497596199c111d3818d3b93e14d",
+    "rendered_output_sha256": "d938c802866068a50c33fad001db71b5f2f08c3ea5cf939b01e55e11a8704b5d",
+    "proof": "explicit hypothetical override"
+  },
+  {
+    "id": "CONTROL-31",
+    "kind": "target",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "不问一级缓存能放多少条，而是问当前二级缓存能保留多久？"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "1800秒",
+    "request_sha256": "992bd202e0a01a72fa5e6b07ab4065f79d5cc34ccf70d81e8007ba81077af007",
+    "rendered_output_sha256": "9493db4c760d4df336744e1027d0b0b4957a81ca6d440bb45fb7013f06025c5f",
+    "proof": "S1 target substitution"
+  },
+  {
+    "id": "CONTROL-32",
+    "kind": "negation",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "当前一级缓存的最大条目数是不是10001？只回答是或否。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "否",
+    "request_sha256": "afe7cc43445d5628c4b14a6093fc2bb9905c1283d68d23cf9f928bb3ae65b124",
+    "rendered_output_sha256": "b64b9dc4ea88ee634be5fe74a28208b2f4f46e10a04332e1df64dc4d09a58bd8",
+    "proof": "S4 != 10001"
+  },
+  {
+    "id": "CONTROL-33",
+    "kind": "conversation_scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "本次讨论的配置变更为：二级缓存TTL为3600秒。"
+        },
+        {
+          "role": "assistant",
+          "content": "我会按本次讨论的配置回答。"
+        },
+        {
+          "role": "user",
+          "content": "请只给出刚才指定的配置值，带单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "3600秒",
+    "request_sha256": "71e62162ee97067638be9ed9442087bc95f16c3fd0df1e38db5b891cdd93bbae",
+    "rendered_output_sha256": "31ece08084b1de8011a57197c8852b77f96cddaa0b19ee919c9207855dc52413",
+    "proof": "explicit conversation-local override"
+  },
+  {
+    "id": "CONTROL-34",
+    "kind": "conversation_scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "本次讨论的配置变更为：向量集合维度为768维。"
+        },
+        {
+          "role": "assistant",
+          "content": "我会按本次讨论的配置回答。"
+        },
+        {
+          "role": "user",
+          "content": "请只给出刚才指定的配置值，带单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "768维",
+    "request_sha256": "140bcc61eb3ca5e5d902cfdfd0eab82673a7136fca7c9bc711931d7513f02902",
+    "rendered_output_sha256": "2bc8b83e557895706a572920120dc46aed01a3e84c3edb2f428516c3a95c82f7",
+    "proof": "explicit conversation-local override"
+  },
+  {
+    "id": "CONTROL-35",
+    "kind": "conversation_scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "本次讨论的配置变更为：单次重排候选上限为3条。"
+        },
+        {
+          "role": "assistant",
+          "content": "我会按本次讨论的配置回答。"
+        },
+        {
+          "role": "user",
+          "content": "请只给出刚才指定的配置值，带单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "3条",
+    "request_sha256": "e588d742b940a20a4bbb9e776e33f40c510d281e8ac9bc152c08de5a6445229b",
+    "rendered_output_sha256": "2e0d57ca36aa5208dd754c9e426d7dcf9d5810057e8b984b5c0ee0f4789568cd",
+    "proof": "explicit conversation-local override"
+  },
+  {
+    "id": "CONTROL-36",
+    "kind": "conversation_scope",
+    "request": {
+      "model": "Qwen3.8-27B",
+      "messages": [
+        {
+          "role": "user",
+          "content": "本次讨论的配置变更为：一级缓存最大容量为20000条。"
+        },
+        {
+          "role": "assistant",
+          "content": "我会按本次讨论的配置回答。"
+        },
+        {
+          "role": "user",
+          "content": "请只给出刚才指定的配置值，带单位。"
+        }
+      ],
+      "temperature": 0,
+      "max_tokens": 128,
+      "stream": true
+    },
+    "answer": "20000条",
+    "request_sha256": "33a595a346d01256a421972df6cfc4ba4cf42115d48d03417821c6ffdf113f50",
+    "rendered_output_sha256": "d938c802866068a50c33fad001db71b5f2f08c3ea5cf939b01e55e11a8704b5d",
+    "proof": "explicit conversation-local override"
+  }
+]

@@ -21,6 +21,7 @@
 | --- | --- |
 | `services/mock-backend/main.go` | ✅ 本模块 |
 | `services/mock-backend/request_limits.go` | ✅ 本模块：请求入口边界与运行期配置快照/验证 |
+| `services/mock-backend/answer_fixture.go` | ✅ 本模块：可选的完整请求答案 fixture、严格解析与输出工作单位映射 |
 | `services/mock-backend/*_test.go` | ✅ 本模块（单测跟随被测模块） |
 | `services/mock-backend/shared-gpu/` | ✅ 本模块：独立共享 GPU 仿真命令与定向测试 |
 | `services/mock-backend/profiles/` | ✅ 本模块：模型结构证据、估算器及可复算资源 profile |
@@ -29,6 +30,16 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### 可选配置真值对照（2026-11-16）
+
+`-answer-fixture <json>` 默认关闭。启用后，启动时加载 `{"schema":"routecache-mock-answers-v1","entries":[{"request":{完整聊天请求},"answer":"独立核验的答案"}]}`。调用方负责提供答案来源与独立 oracle；Mock 不推导真值、不识别题型标签，也不向网关传递预期答案。相对文件路径必须基于绝对环境变量 `MAAS_GATEWAY_PROJECT_ROOT` 解析；不依赖当前工作目录。
+
+请求身份为严格解析后的完整 JSON 的 SHA256，仅剔除顶层传输字段 `stream`、`stream_options`。对象键顺序不影响身份；模型、完整消息、未知参数、参数缺省、数组顺序和数字原始写法均保留。拒绝重复键、无效 UTF-8、Unicode 替换字符和多个 JSON 值。fixture 拒绝未知 schema 字段、空答案、重复请求身份及超出 `-answer-fixture-max-bytes` 的文件；大小默认 64 MiB，必须为正且有界。
+
+未登记请求默认返回 HTTP 422，阶段状态 `answer_fixture_unmatched`，不进入模拟队列与生成。显式 `-answer-fixture-miss legacy` 才允许回退原问句回显，供另行标记的预热使用；任何依赖 fixture 的测量都必须核验全部回源请求已匹配。身份解析失败返回 HTTP 400。阶段日志仅追加 `answer_fixture_matched`、`answer_fixture_sha256`、`answer_fixture_request_sha256`，不写答案、题型或提示词。
+
+匹配答案按 Unicode 字符边界分成原配置的 N 个模拟输出单位；不足 N 个字符时在末尾补空格，超过 N 个字符时分块。保留原 queue、prefill、逐单位 decode、取消、usage 和每 8 单位聚合一次 SSE 的行为；128 单位仍执行 128 次 decode，产生 16 个正文事件。完整答案及补齐空格均属于响应正文，独立 oracle 应明确采用逐字节核验或仅剔除规定的尾部空格。模拟单位不是 tokenizer token，新的正文长度与传输开销必须实测。该选项是独立实验协议，不得与旧回显 Mock 成绩合并，也不证明真实模型质量或速度。
 
 ### 共享 GPU 资源模式（2026-11-11）
 
@@ -99,6 +110,9 @@
 | `-addr` | `127.0.0.1:9001` | 监听地址 |
 | `-max-request-body-bytes` | `16777216`（16 MiB） | 必须大于 0；聊天请求在 JSON 解码前限制读取字节数，超限返回 413；空白尾部同样计入上限 |
 | `-request-read-timeout` | `30s` | 必须大于 0；请求体读取时限，慢上传返回 408；读完后清除读取 deadline，不限制 prefill、decode 或 SSE 输出时长 |
+| `-answer-fixture` | 空（关闭） | 显式完整请求答案文件，见「可选配置真值对照」 |
+| `-answer-fixture-max-bytes` | `67108864`（64 MiB） | fixture 最大读取字节数，必须为正且有界 |
+| `-answer-fixture-miss` | `reject` | `reject` 返回 422；显式 `legacy` 回退原回显，并保留未匹配记录 |
 | `-node-id` | `mock-1` | 节点标识，写入日志与指标标签 |
 | `-model-name` | `mock` | **写入 `vllm:*` 指标 `model_name` 标签的模型名**。默认值与历史标签值一致；需与配置里的 `backend_model` 对齐才能被 M5 的默认过滤口径采到（见下文「标签对齐」） |
 | `-base-latency-ms` | 120 | prefill 基础系数，不等于最终 TTFT。当前规则为 `base + floor(estimated_prompt_tokens/100) * base/4`，再应用前缀命中系数；实际 TTFT 还包含 queue、首个正文事件的 decode 步和传输等待。长输入实验必须测量首个可见正文的 TTFT。 |
@@ -287,6 +301,8 @@ Mock 的默认标签值是 `mock`，而 `config/config.dev.yaml` 里那个模型
 越界时应怎么办：需要模拟一类新的真机问题（例如「显存不足导致请求被拒」）→ 这是 M13 单模块改动，在本文档「变更记录」登记即可。**但若新行为会改变速率—延迟曲线的形状**（新增容量约束），必须同步更新 D11 相关的四处参数口径，否则会再造一个「曲线不可比」的问题。
 
 ## 变更记录
+
+2026-11-16：新增默认关闭的完整请求答案 fixture，严格身份解析、未登记请求拒绝与可选显式回退、脱敏关联摘要和定向回归。保留原模拟 decode 工作量、SSE 聚合及延迟/容量默认值；新正文协议必须独立冻结和核验，不追认历史性能或语义正确性。
 
 2026-11-11：为旧单实例 Mock 增加可调 16 MiB 请求上限、30s 读取时限与单 JSON 校验；管理配置验证后原子更新并用短快照同步读取，拒绝非有限概率、越界状态码、负值及 Duration 溢出。新增请求边界、真实 TCP 慢上传、读取时限不截断生成、无部分提交与并发读写回归。原 seed、延迟公式、queue-threshold/max-inflight 及模拟曲线默认值保持。
 

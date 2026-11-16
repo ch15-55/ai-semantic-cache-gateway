@@ -1,0 +1,7 @@
+concurrency,scenario,tpot_total_improvement_ms,origin_mean_difference_ms,cached_zero_mix_at_B_origin_mean_ms,hit_fraction,interpretation
+32,ISO_CACHE,1.6617246107204409,0.892349817582355,0.7693747931380851,0.05524722502522705,"arithmetic composition, not independent causal compute savings"
+32,FULL_CACHE,1.4954300633323587,1.0430759617242895,0.45235410160806916,0.03873775843307944,"arithmetic composition, not independent causal compute savings"
+32,OVERALL,3.387939029989525,2.9045308086880013,0.4834082213015236,0.041149575440888306,"arithmetic composition, not independent causal compute savings"
+128,ISO_CACHE,2.4578392244616296,1.785701663953592,0.6721375605080392,0.02111899133175729,"arithmetic composition, not independent causal compute savings"
+128,FULL_CACHE,2.073728647902527,1.354961567787143,0.7187670801153866,0.023813089710948032,"arithmetic composition, not independent causal compute savings"
+128,OVERALL,3.8019061214270202,3.2003509956297265,0.6015551257972915,0.019827455728772515,"arithmetic composition, not independent causal compute savings"

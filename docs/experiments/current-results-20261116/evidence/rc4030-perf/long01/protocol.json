@@ -1,0 +1,121 @@
+{
+  "schema": "aiperf-long-truth-grid-v1",
+  "stage": "user-long-truth-grid",
+  "cells": [
+    [
+      16,
+      "OVERALL"
+    ],
+    [
+      32,
+      "OVERALL"
+    ],
+    [
+      64,
+      "OVERALL"
+    ],
+    [
+      128,
+      "OVERALL"
+    ],
+    [
+      256,
+      "OVERALL"
+    ]
+  ],
+  "windows": 10,
+  "window_seconds": 600,
+  "grace_seconds": 120,
+  "prime_per_window": 4,
+  "order": [
+    "C16A",
+    "C16B",
+    "C32B",
+    "C32A",
+    "C64A",
+    "C64B",
+    "C128B",
+    "C128A",
+    "C256A",
+    "C256B"
+  ],
+  "cache_pairs_per_cell": 0,
+  "screen_order": [
+    [
+      16,
+      16
+    ]
+  ],
+  "mock": {
+    "fast_nodes": 2,
+    "slow_nodes": 2,
+    "fast_base_ms": 120,
+    "slow_base_ms": 260,
+    "fast_tpot_ms": 8,
+    "slow_tpot_ms": 14,
+    "queue_threshold": 16,
+    "queue_slope_ms": 40,
+    "max_queue_delay_ms": 1500,
+    "max_inflight": 200,
+    "prefix_cache_capacity": 0,
+    "deterministic_request_seed": true,
+    "model_name": "Qwen3.8-27B",
+    "tokens_min": 128,
+    "tokens_max": 128,
+    "rng_seeds": [
+      20261114,
+      20261115,
+      20261116,
+      20261117
+    ],
+    "ports": [
+      19401,
+      19402,
+      19403,
+      19404
+    ],
+    "stage_timing_header": false,
+    "binary": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\mock-truth-v1.exe",
+    "answer_fixture": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\answers.json",
+    "answer_fixture_miss": "reject"
+  },
+  "input_contract": "131072 unique requests; 50/50 alternating; original 65536-request prefix byte-identical; no cycling; fresh cache and four primes for every window",
+  "safety": {
+    "threshold": 0.92,
+    "margin": 0.08,
+    "query_concurrency": 16,
+    "vector_concurrency": 16,
+    "sync_budget_ms": 100
+  },
+  "measurement": "Raw first/last nonempty content and usage 128, cross-checked with AIPerf native metrics; nearest-rank percentiles; TPOT ms/mock work unit",
+  "inference": "One long pair per concurrency, alternate AB/BA; within-window minute drift reported; no cross-run statistical qualification or real generation-model claim",
+  "quality": "original complete request/output/source auditor; semantic truth UNKNOWN except independently admitted oracle evidence",
+  "scope": "fixed generation Mock; no real generation-model performance claim; no CPU isolation or route-policy experiment",
+  "activation": "no stage auto-start or automatic winner; flags default OFF; features enable only one flag in B with both cache arms ON",
+  "failure": "Infrastructure or workload-integrity failure stops and preserves evidence. Completed windows with request errors or wrong cache outputs are reported as failed quality without hiding their measured error rate.",
+  "request_count_cap": 131072,
+  "measurement_seconds_total": 6000,
+  "concurrencies": [
+    16,
+    32,
+    64,
+    128,
+    256
+  ],
+  "pairs_per_concurrency": 1,
+  "authorization": "${REDACTED_CREDENTIAL}",
+  "baseline": "True direct RR proxy; no gateway",
+  "gateway": "Frozen v4 full configuration, CUDA embedding and reranker; 64 complete workflows and unchanged gates",
+  "source_scope": "No production code or defaults changed; separate frozen private runtime and dataset extension",
+  "response_contract": "Exact UTF-8 answer plus right-padding spaces to at least 128 runes; 128 modeled decode units, 16 SSE content events; oracle compares exact concatenated body bytes",
+  "metrics": [
+    "TPOT mean and P99 including replay zeros",
+    "origin-only TPOT mean and P99",
+    "TTFT P50/P95/P99",
+    "native request and success RPS",
+    "total and REPEAT correct hit rates",
+    "HTTP/SSE error rate",
+    "wrong reuse and NEW reuse"
+  ],
+  "final_acceptance": false
+}

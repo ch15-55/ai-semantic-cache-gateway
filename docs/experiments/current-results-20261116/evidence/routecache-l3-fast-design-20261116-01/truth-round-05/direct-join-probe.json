@@ -1,0 +1,8 @@
+{
+  "profiling_requests": 1210,
+  "unique_complete_origin_matches": 1210,
+  "method": "full exact fixture request SHA256, independently recomputed from raw wire payload",
+  "original_attempt": "truth01",
+  "original_audit_status_preserved": "AUDIT_FAILED",
+  "scope": "read-only diagnosis; not a replacement result"
+}

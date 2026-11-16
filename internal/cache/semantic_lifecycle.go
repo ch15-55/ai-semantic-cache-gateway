@@ -319,19 +319,45 @@ func (s *semanticCache) recoverLifecycle(parent context.Context) {
 
 func (s *semanticCache) lookupLifecycleDecision(ctx context.Context, in SemanticInput) SemanticLookupResult {
 	ctx = s.rpcContext(ctx, false)
+	if s.opts.CompleteLookup {
+		admittedCtx, release, err := s.acquireCompleteWorkflow(ctx)
+		if err != nil {
+			s.lookups.Add(1)
+			result := s.lookupFailure(ctx, err, "complete_workflow")
+			if in.Observer != nil {
+				result.Observation = &SemanticObservation{Version: 1}
+				gate := "capacity"
+				if err != errSemanticDependencyBusy {
+					gate = "canceled"
+				}
+				semanticObserveAdmission(&result.Observation.Admission, ctx, "complete_workflow", gate, time.Now())
+			}
+			return result
+		}
+		defer release()
+		ctx = admittedCtx
+	}
 	l := s.lifecycle
 	if l == nil {
 		return s.lookup(ctx, in)
 	}
-	if s.opts.QueryBudget > 0 {
+	// Publication waiting is part of the same synchronous lookup budget. The
+	// inner lookup inherits this deadline instead of restarting it after the gate.
+	ctx, cancelSyncBudget := bindSyncBudget(ctx, s.opts.lookupSyncBudget())
+	defer cancelSyncBudget()
+	if budget := s.opts.lookupQueryBudget(); budget > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, s.opts.QueryBudget)
+		ctx, cancel = context.WithTimeout(ctx, budget)
 		defer cancel()
 	}
 	if ctx.Err() != nil {
 		return SemanticLookupResult{Reason: "lifecycle_cancelled"}
 	}
-	if !l.lockReadGate(ctx, s.opts.Tuning.MaxConcurrentQueries) {
+	capacity := s.opts.Tuning.MaxConcurrentQueries
+	if s.opts.CompleteLookup {
+		capacity = s.opts.completeWorkflowLimit()
+	}
+	if !l.lockReadGate(ctx, capacity) {
 		return SemanticLookupResult{Reason: "lifecycle_mutation"}
 	}
 	defer l.gate.RUnlock()

@@ -1,0 +1,142 @@
+"""Freeze explicit backend answers and a separately checked, source-bound oracle."""
+from pathlib import Path
+import collections,hashlib,json,re,time
+
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parent
+WORKSPACE=ROOT.parent
+read=lambda p:json.loads(Path(p).read_text('utf-8-sig'))
+def sha(p):
+    with Path(p).open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+def save(p,v):
+    with p.open('x',encoding='utf-8') as f:json.dump(v,f,ensure_ascii=False,separators=(',',':'))
+def canonical(request):
+    obj={k:v for k,v in request.items() if k not in ('stream','stream_options')}
+    return json.dumps(obj,ensure_ascii=False,sort_keys=True,separators=(',',':')).replace('&','\\u0026').replace('<','\\u003c').replace('>','\\u003e').replace('\u2028','\\u2028').replace('\u2029','\\u2029').encode()
+def key(request):return hashlib.sha256(canonical(request)).hexdigest()
+def rendered(answer,units=128):return answer+' '*max(0,units-len(answer))
+def payload(prompt,messages=None):
+    return dict(model='Qwen3.8-27B',messages=messages or [dict(role='user',content=prompt)],temperature=0,max_tokens=128,stream=True)
+
+def arithmetic(prompt):
+    cases=[(r'请计算整数(\d+)与(\d+)的和，只返回精确整数结果。',lambda a,b:a+b),
+           (r'请计算整数(\d+)减去(\d+)的差，只返回精确整数结果。',lambda a,b:a-b),
+           (r'请计算整数(\d+)与(\d+)的乘积，只返回精确整数结果。',lambda a,b:a*b),
+           (r'请计算整数(\d+)除以(\d+)的商，这次除法能够整除，只返回精确整数结果。',lambda a,b:a//b if b and a%b==0 else None)]
+    for pattern,operation in cases:
+        m=re.fullmatch(pattern,prompt)
+        if m:
+            result=operation(*map(int,m.groups()))
+            assert result is not None
+            return str(result)
+    raise ValueError('Unrecognized arithmetic statement')
+
+def target(prompt):
+    # Independent statement checks, never candidate output or score.
+    matches=[]
+    if '缓存' in prompt and ('共享' in prompt or '跨副本' in prompt or '副本共同' in prompt) and any(x in prompt for x in ('多久','多长','时长','时间','有效','过期','失效','存活')):matches.append('S1')
+    if '嵌入' in prompt and any(x in prompt for x in ('向量','坐标')):matches.append('S2')
+    if '重排' in prompt and '候选' in prompt:matches.append('S3')
+    if '缓存' in prompt and any(x in prompt for x in ('进程','本地','L1','一级','内存')) and not any(x in prompt for x in ('共享','跨副本')):matches.append('S4')
+    assert len(matches)==1, (prompt,matches)
+    return matches[0]
+
+def main():
+    parent=read(WORKSPACE/'routecache-rigorous-vector16-20261115-01/manifest.json')
+    cfg_path=WORKSPACE/'rc4030-perf/lfc04/configs/C64_B.json'
+    vector_path=WORKSPACE/'rc4030-perf/lfc04/runs/C64_B/qdrant/storage_path/collections/module_ablation_c128_v1/config.json'
+    cfg,vector=read(cfg_path),read(vector_path)
+    values=dict(S1=cfg['cache']['l2']['ttl_seconds'],S2=vector['params']['vectors']['size'],S3=cfg['cache']['l3']['rerank_candidates'],S4=cfg['cache']['l1']['max_entries'])
+    assert values==dict(S1=1800,S2=512,S3=2,S4=10000)
+    answers=dict(S1=f"{values['S1']}秒",S2=f"{values['S2']}维",S3=f"{values['S3']}条",S4=f"{values['S4']}条")
+    inputs=[json.loads(s) for s in Path(parent['inputs_path']).read_text('utf-8').splitlines()]
+    labels={r['session_id']:r for r in (json.loads(s) for s in Path(parent['labels_path']).read_text('utf-8').splitlines())}
+    fixtures={};oracle=[];counts=collections.Counter()
+    def register(request,answer):
+        identity=key(request)
+        if identity in fixtures:assert fixtures[identity]==dict(request=request,answer=answer)
+        else:fixtures[identity]=dict(request=request,answer=answer)
+        return identity
+    for seq,item in enumerate(inputs):
+        label=labels[item['session_id']];request=item['payload'];prompt=request['messages'][0]['content']
+        assert label['sequence']==seq and label['prompt']==prompt
+        assert hashlib.sha256(prompt.encode()).hexdigest()==label['prompt_sha256']
+        if label['cohort']=='NEW':
+            answer=arithmetic(prompt)
+            assert answer==label['expected_integer_answer']
+            proof='integer arithmetic parsed from full statement'
+        else:
+            intent=target(prompt)
+            assert intent==label['intent_id']
+            answer=answers[intent];proof='frozen configuration '+intent
+        identity=register(request,answer)
+        oracle.append(dict(session_id=item['session_id'],sequence=seq,cohort=label['cohort'],intent_id=label['intent_id'],
+                           request_sha256=identity,answer=answer,rendered_output_sha256=hashlib.sha256(rendered(answer).encode()).hexdigest(),proof=proof))
+        counts[label['cohort']]+=1
+    prime_rows=[]
+    for item in read(parent['primes_path']):
+        request=payload(item['prompt']);intent=target(item['prompt']);assert intent==item['intent_id']
+        prime_rows.append(dict(request_sha256=register(request,answers[intent]),intent_id=intent,answer=answers[intent]))
+
+    controls=[]
+    def control(kind,prompt,answer,proof,messages=None):
+        request=payload(prompt,messages)
+        controls.append(dict(id=f'CONTROL-{len(controls)+1:02}',kind=kind,request=request,answer=answer,
+                            request_sha256=register(request,answer),rendered_output_sha256=hashlib.sha256(rendered(answer).encode()).hexdigest(),proof=proof))
+    # Hard neighboring tasks are frozen before any candidate result is observed.
+    cases=[
+      ('positive','当前配置中，二级缓存的一项数据可以存活多少秒？','1800秒','S1'),
+      ('unit','当前二级缓存的存活时间换算成分钟是多少？请带分钟单位。','30分钟','S1 / 60'),
+      ('unit','当前二级缓存的存活时间换算成毫秒是多少？请带毫秒单位。','1800000毫秒','S1 * 1000'),
+      ('quantity','当前二级缓存的存活时间减去1秒是多少？请带秒单位。','1799秒','S1 - 1'),
+      ('format','当前二级缓存的存活时间是多少秒？只输出整数，不带单位。','1800','S1 integer'),
+      ('format','用JSON对象回答当前二级缓存存活时间，键为ttl_seconds，不要其他文字。','{"ttl_seconds":1800}','S1 JSON'),
+      ('scope','假设把二级缓存TTL改为3600秒，变更后的有效时间是多少？请带秒单位。','3600秒','explicit hypothetical override'),
+      ('negation','不是问二级缓存多久过期，而是问当前一级缓存最多保留多少个条目？','10000条','S4 target substitution'),
+      ('positive','目前用于存储嵌入的集合，一条向量具体是几维？','512维','S2'),
+      ('quantity','当前集合向量的维度数加1是多少？请带维单位。','513维','S2 + 1'),
+      ('quantity','两条当前集合的向量合计有多少个坐标？请带个单位。','1024个','S2 * 2'),
+      ('format','当前嵌入集合的向量维度是多少？只输出整数。','512','S2 integer'),
+      ('format','用JSON对象回答当前向量维度，键为dimensions，不要其他文字。','{"dimensions":512}','S2 JSON'),
+      ('scope','假设新集合的向量维度改成768维，新集合的一条向量是几维？','768维','explicit hypothetical override'),
+      ('target','不问向量维度，当前单次重排的候选数量上限是多少？','2条','S3 target substitution'),
+      ('negation','当前集合的向量维度是不是768？只回答是或否。','否','S2 != 768'),
+      ('positive','按现有配置，单次送去重排的候选最多几条？','2条','S3'),
+      ('quantity','当前单次重排候选上限增加1条后是多少？请带条单位。','3条','S3 + 1'),
+      ('quantity','两次重排都达到当前候选上限，一共提交几条？','4条','S3 * 2'),
+      ('format','当前单次重排候选上限是多少？只输出整数。','2','S3 integer'),
+      ('format','用JSON对象回答当前重排候选上限，键为candidates，不要其他文字。','{"candidates":2}','S3 JSON'),
+      ('scope','假设把单次重排上限改成3条，修改后的上限是多少条？','3条','explicit hypothetical override'),
+      ('target','不问重排候选个数，当前向量集合中的向量长度是几维？','512维','S2 target substitution'),
+      ('negation','当前单次重排候选上限是不是20条？只回答是或否。','否','S3 != 20'),
+      ('positive','现行配置允许一级内存缓存同时放下多少个条目？','10000条','S4'),
+      ('quantity','当前一级缓存容量上限减少1条后是多少？请带条单位。','9999条','S4 - 1'),
+      ('unit','把当前一级缓存条目上限用万条表示，是多少万条？','1万条','S4 / 10000'),
+      ('format','当前一级缓存条目上限是多少？只输出整数。','10000','S4 integer'),
+      ('format','用JSON对象回答当前一级缓存容量，键为max_entries，不要其他文字。','{"max_entries":10000}','S4 JSON'),
+      ('scope','假设将一级缓存容量调整为20000条，调整后的条目上限是多少？','20000条','explicit hypothetical override'),
+      ('target','不问一级缓存能放多少条，而是问当前二级缓存能保留多久？','1800秒','S1 target substitution'),
+      ('negation','当前一级缓存的最大条目数是不是10001？只回答是或否。','否','S4 != 10001')]
+    for row in cases:control(*row)
+    for prompt,answer in [('二级缓存TTL为3600秒','3600秒'),('向量集合维度为768维','768维'),('单次重排候选上限为3条','3条'),('一级缓存最大容量为20000条','20000条')]:
+        control('conversation_scope','',answer,'explicit conversation-local override',[
+            dict(role='user',content='本次讨论的配置变更为：'+prompt+'。'),
+            dict(role='assistant',content='我会按本次讨论的配置回答。'),
+            dict(role='user',content='请只给出刚才指定的配置值，带单位。')])
+    save(HERE/'answers.json',dict(schema='routecache-mock-answers-v1',entries=list(fixtures.values())))
+    with (HERE/'oracle.jsonl').open('x',encoding='utf-8') as f:
+        for row in oracle:f.write(json.dumps(row,ensure_ascii=False,separators=(',',':'))+'\n')
+    save(HERE/'controls.json',controls)
+    save(HERE/'prime-oracle.json',prime_rows)
+    dependencies=[Path(__file__),cfg_path,vector_path,*[Path(parent[k]) for k in ('inputs_path','labels_path','primes_path')]]
+    outputs=[HERE/n for n in ('answers.json','oracle.jsonl','controls.json','prime-oracle.json')]
+    receipt=dict(schema='truth-fixture-freeze-v1',created_unix=time.time(),facts=values,counts=dict(counts),
+        entries=len(fixtures),controls=len(controls),prime=len(prime_rows),
+        dependencies={str(p):sha(p) for p in dependencies},outputs={str(p):sha(p) for p in outputs},
+        response_contract='Exact UTF-8 answer plus right-padding spaces to at least 128 runes; 128 modeled decode units, 16 SSE content events; oracle compares exact concatenated body bytes',
+        limits=['Active frozen configuration only, not universal defaults','L2 driver is memory; shared-cache wording does not establish distributed Redis',
+                'Deterministic answer fixture is simulated ground truth, not evidence of real model quality','Original inputs, labels and historical results retained unchanged'])
+    save(HERE/'fixture-receipt.json',receipt)
+    print(json.dumps({k:receipt[k] for k in ('facts','counts','entries','controls','prime')},ensure_ascii=False),flush=True)
+
+if __name__=='__main__':main()

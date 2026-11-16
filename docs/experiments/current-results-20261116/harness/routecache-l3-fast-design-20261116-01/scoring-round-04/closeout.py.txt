@@ -1,0 +1,134 @@
+"""Keep implementation evidence, fixed-Mock measurements and truth gaps separate."""
+from pathlib import Path
+import collections
+import hashlib
+import importlib.util
+import json
+import sys
+import time
+
+sys.dont_write_bytecode=True
+OUT=Path(__file__).resolve().parent
+ROOT=OUT.parent
+PROJECT=ROOT/'candidate'
+RUN=ROOT.parent/'rc4030-perf/lfc04'
+read=lambda p:json.loads(p.read_text(encoding='utf-8-sig'))
+write=lambda p,v:p.write_text(json.dumps(v,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+def sha(p):
+    with p.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+
+spec=importlib.util.spec_from_file_location('equivalence_comparison',ROOT/'compare_v4.py')
+module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+module.base.base.screen.verify_frozen(RUN,read(RUN/'manifest.json'))
+seal=read(ROOT/'source-seal-04/receipt.json')
+previous=read(ROOT/'source-seal-03/receipt.json')
+assert all(sha(PROJECT/name)==value for name,value in seal['files'].items())
+assert sha(PROJECT/'bin/gateway-l3-equivalence-v4.exe')==seal['binary_sha256']
+changes=[name for name,value in seal['files'].items() if value!=previous['files'].get(name)]
+assert all(name.startswith('internal/cache/') or name=='docs/interfaces/cache.md' for name in changes)
+checks=read(OUT/'full-01/checks.json');assert all(c['exit_code']==0 for c in checks)
+m16=read(PROJECT/'output/equivalence-v4-m16/validation.json')
+m16_status=m16['remaining_validation_status']
+if m16_status!='PASS':
+    log=(PROJECT/'output/equivalence-v4-m16/m16-run-all.log').read_text(encoding='utf-8-sig')
+    failures=[line.strip() for line in log.splitlines() if line.strip().startswith('[FAIL]')]
+    assert '[FAIL] p1-routing.ps1' in failures
+    assert all(line in ['[FAIL] p1-routing.ps1','[FAIL] 慢节点流量未下降'] for line in failures)
+    isolated=read(PROJECT/'output/equivalence-v4-p1-isolated/validation.json')
+    assert isolated['remaining_validation_status']=='PASS'
+    assert all(not p['forced'] for p in isolated['m16_closed'])
+    m16_status='FULL_SUITE_9_OF_10; ISOLATED_ROUTING_PASS; FULL_SUITE_FAILURE_RETAINED'
+assert read(RUN/'runtime-ended.json')['complete']
+arms=[]
+for letter in 'AB':
+    folder=RUN/'runs'/('C64_'+letter)
+    analysis=read(folder/'analysis.json');rows=read(folder/'requests-audited.json')
+    repeats=[r for r in rows if r['cohort']=='REPEAT']
+    hits=sum(bool(r['cached']) for r in repeats)
+    reasons=collections.Counter((r.get('gateway_observation') or {}).get('semantic_reason') for r in repeats)
+    arm={'arm':letter,'requests':len(rows),'repeat_requests':len(repeats),'repeat_hits':hits,
+         'repeat_hit_rate':hits/len(repeats),'all_hit_rate':hits/len(rows),
+         'ttft_p99_ms':analysis['all']['ttft_ms']['p99'],'mean_tpot_ms':analysis['all']['tpot_ms']['mean'],
+         'origin_tpot_ms':analysis['origin']['tpot_ms']['mean'],'native_rps':analysis['native_request_rps'],
+         'repeat_reasons':dict(reasons),'repeat_complete':dict(collections.Counter(str((r.get('gateway_observation') or {}).get('semantic_decision_complete')) for r in repeats)),
+         'errors':analysis['errors'],'new_reused':analysis['audit']['new_reused'],
+         'cache_upstream_started':analysis['audit']['cache_upstream_started']}
+    assert len(rows)==analysis['successes'] and not arm['errors'] and not arm['new_reused']
+    assert all(not c.get('forced') for c in read(folder/'closures.json'))
+    arms.append(arm)
+a,b=arms
+b['p99_reduction']=1-b['ttft_p99_ms']/a['ttft_p99_ms']
+b['tpot_reduction']=1-b['mean_tpot_ms']/a['mean_tpot_ms']
+assert not b['cache_upstream_started']
+point=b['p99_reduction']>=.4 and b['tpot_reduction']>=.3
+
+# Configuration facts are a proposed independent oracle for a future semantic
+# fixture, never a gateway input, a replacement answer or a relabelled HIT.
+cfgpath=RUN/'configs/C64_B.json';cfg=read(cfgpath)
+vectorpath=RUN/'runs/C64_B/qdrant/storage_path/collections/module_ablation_c128_v1/config.json'
+vectorcfg=read(vectorpath)
+vectors=vectorcfg['params']['vectors']
+dimension=vectors['size']
+facts={'scope':'configuration facts from this frozen runtime, not language-model factual quality or a replacement benchmark',
+       'config_sha256':sha(cfgpath),'vector_config_sha256':sha(vectorpath),
+       'facts':[
+        {'intent_label_for_evaluation_only':'S1','quantity':'L2 configured TTL','value':cfg['cache']['l2']['ttl_seconds'],'unit':'seconds','source_field':'cache.l2.ttl_seconds'},
+        {'intent_label_for_evaluation_only':'S2','quantity':'actual Qdrant dense dimension','value':dimension,'unit':'dimensions','source_field':'params.vectors.size'},
+        {'intent_label_for_evaluation_only':'S3','quantity':'configured rerank shortlist','value':cfg['cache']['l3']['rerank_candidates'],'unit':'candidates','source_field':'cache.l3.rerank_candidates'},
+        {'intent_label_for_evaluation_only':'S4','quantity':'configured L1 maximum entries','value':cfg['cache']['l1']['max_entries'],'unit':'entries','source_field':'cache.l1.max_entries'}],
+       'limits':['S1 is the active configured TTL, not a claim about every deployment or source default',
+                 'L2 in this runtime uses memory; the benchmark wording about cross-replica sharing does not prove distributed storage',
+                 'The current Mock echoes prompts and does not supply these facts; this file does not make those answers correct',
+                 'S1-S4 are evaluation labels only and are not implemented in cache logic']}
+write(OUT/'configuration-truth-candidate.json',facts)
+result={'schema':'l3-proven-answer-equivalence-v4','created_unix':time.time(),'changed_files':changes,
+        'binary_sha256':seal['binary_sha256'],'source_files_verified':len(seal['files']),
+        'engineering':'GO_BUILD_STRUCTURE_PASS','m16':m16_status,'arms':arms,'measured_requests':sum(x['requests'] for x in arms),
+        'excluded_primes':8,'point_40_30':point,'point_repeat_one_third':b['repeat_hit_rate']>=1/3,
+        'formal_acceptance':False,'independent_business_truth':'UNQUALIFIED_ORIGINAL_FIXED_MOCK',
+        'real_generation_model':'NOT_TESTED','scope':'one C64 AB pair, 60 seconds each; no stability or causal attribution claim',
+        'source_seal':'../source-seal-04/receipt.json','previous_results':'../scoring-round-03/results.json',
+        'evidence_sha256':{str(p.relative_to(RUN)):sha(p) for p in [RUN/'protocol.json',RUN/'runs/C64_A/analysis.json',RUN/'runs/C64_B/analysis.json',RUN/'runs/C64_B/requests-audited.json']}}
+write(OUT/'results.json',result)
+lines=['# 可验证答案等价优化（v4）','',
+ '本轮完成M8答案比较优化。可以独立证明的等价答案不再互相压低分差；配置事实未知和Mock正文差异仍保留MISS。原答案字节、.92/.08、输入集、后端参数、候选数和资源配置均保留。','',
+ '## 实现与反例验证','',
+ '- 完全相同的解码正文允许合法JSON转义差异；拒绝未配对UTF-16 surrogate造成的有损相等，保留所有非正文语义字段。',
+ '- 当前查询和两个源任务均完整、无历史/证据、七围栏相同，且既有矩形求值器独立验证数值、维度、输出单位与格式后，才合并数学上相同的答案。未知问题和Mock回显不进入该路径。',
+ '- 普通查询、reuse enforce和审计共用比较器。首条答案解析结果在请求内复用；无新增依赖RPC。真实第三答案与未评分候选的保守竞争上界仍保留。',
+ '- 旧实现baseline-02在实际M8 lookup把12平方厘米与面积为12.0平方厘米判为low_margin，差距约0.000000456；修后该例HIT，13平方厘米、错误维度及Mock回显仍MISS。baseline-01是测试问题未被完整语法识别，focused-01是清理未用import前的编译错误，均保留且不当作产品缺陷。',
+ '- 40组独立整数乘积等价答案及40组错误值、22项边界、8项Unicode/实际正文差异、5项真实lookup场景通过；另验证绝对分数/目标门、真实第三竞争者和未评分上界。','',
+ '## 同批C64 AIPerf','',
+ '| 模式 | 请求数 | TTFT P99 ms | 平均TPOT ms | RPS | REPEAT命中 |',
+ '| --- | ---: | ---: | ---: | ---: | ---: |']
+for x,label in [(a,'直连RR'),(b,'网关v4＋完整GPU')]:
+    lines.append(f'| {label} | {x["requests"]} | {x["ttft_p99_ms"]:.2f} | {x["mean_tpot_ms"]:.2f} | {x["native_rps"]:.2f} | {x["repeat_hits"]}/{x["repeat_requests"]} ({x["repeat_hit_rate"]:.2%}) |')
+lines += ['',f'相对同批基线：P99降低{b["p99_reduction"]:.2%}，TPOT降低{b["tpot_reduction"]:.2%}。40/30点估计={point}，REPEAT至少1/3点估计={result["point_repeat_one_third"]}；正式验收仍为false。',
+ '',f'REPEAT拒绝/接受原因：`{json.dumps(b["repeat_reasons"],ensure_ascii=False)}`；完整判定：`{json.dumps(b["repeat_complete"],ensure_ascii=False)}`。',
+ '',f'计量请求{result["measured_requests"]}，错误0、NEW复用0、缓存命中提前启动上游0。8条预热不计入分母。固定生成Mock，真实GPU只用于embedding/reranker；TPOT含缓存回放零值，单位ms/模拟输出单位。单组AB不证明跨轮稳定收益，也不把本轮与历史基线拼接。',
+ '', '## 当前限制与下一步','',
+ '本轮证明路径没有把Mock提示词回显当作真实答案等价，因此不能期待它自动消除原负载的大量low_margin。当前任务已经有稳定第一名，剩下的主要缺口是候选答案是否真的表达同一事实，以及独立业务真值。',
+ '', '已从本次冻结配置及实际Qdrant集合提取下一版语义测试的真值候选：L2 TTL为1800秒，向量为512维，rerank shortlist为2条，L1容量为10000条。它们只用于评测来源绑定，不进入生产检索或放行规则，也没有改变本轮Mock或把旧缓存答案改写成这些值。L2本轮是memory驱动，题目中的跨实例共享措辞不证明已部署分布式缓存。',
+ '', '进一步提高这类配置问答的可验证命中，需要具有来源绑定的真实答案或独立语义测试fixture；单凭现有Mock回显，不能证明哪些不同正文应当合并。当前四类配置问题仍不走有限矩形证明。',
+ '', '## 工程与交接','',
+ '`go test ./...`、`go build ./...`、新二进制构建、结构检查、`git diff --check`通过。本机race未运行。新增行为由M8实际lookup与反例测试验证，C64另外使用真实embedding/reranker/Qdrant。',
+ '',f'M16状态：`{m16_status}`。完整功能入口首跑9/10通过；P1后两阶段40个请求被缓存返回，backend为空，测试记录unknown，无法形成调度对比。原失败日志和退出码1保留。仅在单独自有fixture关闭响应缓存与前缀亲和后，原P1脚本和原断言通过；这不等于原全开组合完整回归通过。该测试装配问题仍须由M16负责人收口，本轮未改测试脚本、生产鉴权、缓存默认或调度实现。',
+ '',f'封存源码{len(seal["files"])}文件，二进制SHA256：`{seal["binary_sha256"]}`。相对v3只变更M8及其接口说明：']
+lines += ['- `'+name+'`' for name in changes]
+lines += ['', '- [机器可读结果](results.json)', '- [配置真值候选与边界](configuration-truth-candidate.json)',
+          '- [独立M16收据与原失败](../candidate/output/equivalence-v4-m16/validation.json)',
+          '- [隔离P1复验](../candidate/output/equivalence-v4-p1-isolated/validation.json)',
+          '- [待用户选择的新语义对照方案](truth-fixture-proposal.md)',
+          '- [v3结果](../scoring-round-03/report.md)', '- [v2结果](../REPORT-V2.md)', '- [v1结果](../REPORT.md)','']
+(OUT/'report.md').write_text('\n'.join(lines),encoding='utf-8')
+status=read(ROOT/'STATUS.json')
+status.update(status='PROVEN_ANSWER_EQUIVALENCE_V4_ENGINEERING_PASS_WITH_M16_FIXTURE_LIMITATION',updated_unix=time.time(),report=str(OUT/'report.md'),result=str(OUT/'results.json'),
+ candidate_binary=str(PROJECT/'bin/gateway-l3-equivalence-v4.exe'),candidate_sha256=seal['binary_sha256'],
+ measured_repeat_hit_rate=b['repeat_hit_rate'],measured_p99_reduction=b['p99_reduction'],measured_tpot_reduction=b['tpot_reduction'],
+ goal_status='POINT_ESTIMATE_ONLY' if point and b['repeat_hit_rate']>=1/3 else 'NOT_REACHED',formal_acceptance=False,external_runtime='OWNED_RUN_CLOSED',
+ next_change='Independent source-bound configuration answers are needed to validate broader answer equivalence; do not merge Mock echoes or lower gates to force hits',
+ performance_comparison='LFC01_LFC02_LFC03_LFC04_SEPARATE',m16_status=m16_status,
+ pending_scope_choice='Separate source-bound configuration-answer fixture versus original fixed-Mock only; asked asynchronously, no implicit approval')
+status['scoring_round_history']=[r for r in status.get('scoring_round_history',[]) if r['round']!='v4']+[{'round':'v4','result':'scoring-round-04/results.json','seal':'source-seal-04/receipt.json'}]
+write(ROOT/'STATUS.json',status)
+print(json.dumps({'arm_b':b,'engineering':'GO_BUILD_STRUCTURE_PASS','m16':m16_status,'goal_status':status['goal_status']},ensure_ascii=False))

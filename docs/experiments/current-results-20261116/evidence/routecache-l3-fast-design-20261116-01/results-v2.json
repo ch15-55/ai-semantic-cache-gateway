@@ -1,0 +1,87 @@
+{
+  "schema": "l3-bounded-complete-closeout-v2",
+  "created_unix": 1794798267.6414492,
+  "candidate_sha256": "f05b04359c9b3afac3309479e467f089138617ebcbe0fa314c94939594dc2214",
+  "source_files_verified": 1438,
+  "frozen_manifest_verified": true,
+  "protocol_sha256": "eb9343b88fe870505a47bf9c09a6b8bd83237e703285eb369ac7f8c789ea720b",
+  "arms": [
+    {
+      "arm": "A",
+      "label": "本批直连 RR 基线",
+      "n": 1209,
+      "repeat_n": 604,
+      "hits": 0,
+      "repeat_hit_rate": 0.0,
+      "all_hit_rate": 0.0,
+      "ttft_p99_ms": 1048.7565,
+      "tpot_all_mean_ms": 21.20042627016536,
+      "tpot_origin_mean_ms": 21.20042627016536,
+      "native_rps": 19.07363888974686,
+      "query_repeat_mean_ms": null,
+      "query_repeat_p95_ms": null,
+      "query_repeat_p99_ms": null,
+      "repeat_reasons": {
+        "null": 604
+      },
+      "repeat_decision_complete": {
+        "None": 604
+      },
+      "cache_upstream_started": 0,
+      "errors": 0,
+      "new_reused": 0
+    },
+    {
+      "arm": "B",
+      "label": "有界完整判定 GPU v2",
+      "n": 1692,
+      "repeat_n": 846,
+      "hits": 178,
+      "repeat_hit_rate": 0.21040189125295508,
+      "all_hit_rate": 0.10520094562647754,
+      "ttft_p99_ms": 539.5431,
+      "tpot_all_mean_ms": 15.730491966363248,
+      "tpot_origin_mean_ms": 17.579915724627885,
+      "native_rps": 27.224960544081117,
+      "query_repeat_mean_ms": 13.594562647754136,
+      "query_repeat_p95_ms": 13,
+      "query_repeat_p99_ms": 213,
+      "repeat_reasons": {
+        "accepted": 178,
+        "target_mismatch": 45,
+        "low_score": 126,
+        "low_margin": 484,
+        "missing_slot": 6,
+        "no_key_overlap": 2,
+        "slot_conflict": 5
+      },
+      "repeat_decision_complete": {
+        "True": 846
+      },
+      "cache_upstream_started": 0,
+      "errors": 0,
+      "new_reused": 0,
+      "p99_reduction": 0.4855401611336855,
+      "tpot_reduction": 0.25801058120702813,
+      "point_estimate_40_30": false
+    }
+  ],
+  "total_measured_requests": 2901,
+  "excluded_primes": 8,
+  "runtime_seconds": 192.0083023000043,
+  "evidence_sha256": {
+    "runs\\C64_A\\analysis.json": "4774e0e86722082ebc833ba4989917439e2e5112703572bfffe3ee7f40581c24",
+    "runs\\C64_A\\requests-audited.json": "9282fdf53fa542bbda9a99403d0b52062a47001387b29197caceb8f71c367e58",
+    "runs\\C64_A\\closures.json": "b2f51cfe2754ac01a0c71117aca8d668ca0555b63512453532b2162f1e103fdc",
+    "runs\\C64_A\\processes.json": "244e55defce33100909f3636a9a8f8946a839f0b445dfa689ae5aed9c430dc12",
+    "runs\\C64_B\\analysis.json": "e46794d163b59ca392a0b2768e90e7b2c9258966e7ef86fba7a795d47393b4b2",
+    "runs\\C64_B\\requests-audited.json": "ad20a9a71927226d01015c1b4ff75d5a06bb84f3c21b78eb60020588e1d7bce8",
+    "runs\\C64_B\\closures.json": "7388503fa65dfe39c17c4f23ed209c539a08b7cb3c0144aff9cf2f0b8dcc35dd",
+    "runs\\C64_B\\processes.json": "c8038b384fe49ce55f0d9ee012adcad7b170f886e159afeb3ee1e7dad2c6cd52"
+  },
+  "formal_acceptance": false,
+  "goal_status": "NOT_REACHED",
+  "independent_factual_quality": "UNQUALIFIED_FOR_ORIGINAL_FIXED_MOCK",
+  "real_generation_model": "NOT_TESTED",
+  "inference": "One 60s AB pair; no CI, no stability acceptance, no pooling with lfc01"
+}

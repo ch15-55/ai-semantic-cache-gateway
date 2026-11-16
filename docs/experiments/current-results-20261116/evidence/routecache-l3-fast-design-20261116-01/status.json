@@ -1,0 +1,146 @@
+{
+  "status": "USER_10_MINUTE_GRID_COMPLETE",
+  "agent": "/root",
+  "source": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate",
+  "baseline_commit": "04797ffcd4a3b632a7806e8c4a12bb3be2f9c5f1",
+  "gpu_runtime": "b11175 CUDA12.4, commit4de092659",
+  "gpu_device_check": "PASS",
+  "gpu_model_probe": "PASS_FUNCTIONAL_AND_LAYER_OFFLOAD",
+  "performance_comparison": "LFC01_LFC02_LFC03_LFC04_AND_NEW_TRUTH02_SEPARATE",
+  "external_runtime": "OWNED_LONG_RUN_CLOSED",
+  "managed_worktree": "${EXTERNAL_RUNTIME}/ch15-main",
+  "managed_worktree_status": "UNMODIFIED_UNUSED; archive refused because app marks primary checkout",
+  "updated_unix": 1794816136.8245845,
+  "result": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\results.json",
+  "report": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\report.md",
+  "goal_status": "LONG_FIXED_MOCK_C64_POINT_TARGET_MET",
+  "formal_acceptance": false,
+  "measured_p99_reduction": 0.5087073101917974,
+  "measured_tpot_reduction": 0.5251586031268523,
+  "first_candidate_result": "COMPLETE_4_WINDOWS_5942_REQUESTS_TARGET_NOT_REACHED",
+  "next_change": "Use long-window TPOT P99, per-minute drift, correct-hit denominators and error evidence to prioritize further changes; retain fixed-Mock boundary and all prior results",
+  "agent_status": "CURRENT_ROUND_COMPLETE",
+  "candidate_binary": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\gateway-l3-equivalence-v4.exe",
+  "candidate_sha256": "a5b6a81cd804ef36b817cbe6f4969d1110bff5135236ede28715f8f10660f731",
+  "repeat_hit_target": 0.3333333333333333,
+  "measured_repeat_hit_rate": 0.8543872919818457,
+  "candidate_diagnostic": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\scoring-round-03\\candidate-diagnostic-01\\candidates.json",
+  "scoring_round_history": [
+    {
+      "round": "v1",
+      "result": "RESULTS.json",
+      "seal": "source-seal-01/receipt.json"
+    },
+    {
+      "round": "v2",
+      "result": "RESULTS-V2.json",
+      "seal": "source-seal-02/receipt.json"
+    },
+    {
+      "round": "v3",
+      "result": "scoring-round-03/results.json",
+      "seal": "source-seal-03/receipt.json"
+    },
+    {
+      "round": "v4",
+      "result": "scoring-round-04/results.json",
+      "seal": "source-seal-04/receipt.json"
+    },
+    {
+      "round": "truth-control-05",
+      "result": "truth-round-05/results.json",
+      "seal": "source-seal-05/receipt.json",
+      "gateway_code_changed": false,
+      "compared_gateways": [
+        "v3",
+        "v4"
+      ],
+      "campaign": "truth02",
+      "failed_attempt_retained": "truth01"
+    },
+    {
+      "round": "long-grid-06",
+      "result": "long-round-06/results.json",
+      "gateway_code_changed": false,
+      "campaign": "long01",
+      "concurrencies": [
+        16,
+        32,
+        64,
+        128,
+        256
+      ],
+      "seconds_per_window": 600
+    }
+  ],
+  "m16_status": "FULL_SUITE_9_OF_10; ISOLATED_ROUTING_PASS; FULL_SUITE_FAILURE_RETAINED",
+  "active_round": "long-round-06",
+  "active_campaign": "long01",
+  "scope_choice": "APPROVED_AND_EXECUTED_NEW_TRUTH_CONTROL",
+  "scope_authorization": "User selected 新增真值对照（推荐）",
+  "progress": "../../rc4030-perf/long01/progress.json",
+  "supplemental_positive_recall": {
+    "v3": {
+      "hits": 0,
+      "cases": 4
+    },
+    "v4": {
+      "hits": 0,
+      "cases": 4
+    }
+  },
+  "long_grid_requests": 198104,
+  "long_grid_errors": 0,
+  "long_grid_comparisons": [
+    {
+      "concurrency": 16,
+      "tpot_mean_reduction_pct": 51.35651691513887,
+      "tpot_p99_reduction_pct": 0.054843983482777414,
+      "ttft_p99_reduction_pct": -0.8789062759189781,
+      "ttft_p50_reduction_pct": 5.472924922799949,
+      "ttft_p95_reduction_pct": -0.580028234262997,
+      "rps_increase_pct": 104.417453071885,
+      "point_40_30": false
+    },
+    {
+      "concurrency": 32,
+      "tpot_mean_reduction_pct": 56.31283857520195,
+      "tpot_p99_reduction_pct": 19.2654245384843,
+      "ttft_p99_reduction_pct": 6.992341959057013,
+      "ttft_p50_reduction_pct": 3.606422685634525,
+      "ttft_p95_reduction_pct": 7.246014912542986,
+      "rps_increase_pct": 125.37388817756421,
+      "point_40_30": false
+    },
+    {
+      "concurrency": 64,
+      "tpot_mean_reduction_pct": 57.72634264002412,
+      "tpot_p99_reduction_pct": 30.370082288825063,
+      "ttft_p99_reduction_pct": 49.63849742403569,
+      "ttft_p50_reduction_pct": 8.69653518530935,
+      "ttft_p95_reduction_pct": 54.489603436354386,
+      "rps_increase_pct": 149.64144680272312,
+      "point_40_30": true
+    },
+    {
+      "concurrency": 128,
+      "tpot_mean_reduction_pct": 50.42766077014673,
+      "tpot_p99_reduction_pct": 18.778393929617053,
+      "ttft_p99_reduction_pct": 34.71216482505124,
+      "ttft_p50_reduction_pct": -21.035568661118,
+      "ttft_p95_reduction_pct": 40.75561486122131,
+      "rps_increase_pct": 104.00352281421928,
+      "point_40_30": false
+    },
+    {
+      "concurrency": 256,
+      "tpot_mean_reduction_pct": 51.39976359261031,
+      "tpot_p99_reduction_pct": 0.09703074546079105,
+      "ttft_p99_reduction_pct": -0.5025875533135382,
+      "ttft_p50_reduction_pct": -0.04690196430641169,
+      "ttft_p95_reduction_pct": -0.30420376979471975,
+      "rps_increase_pct": 101.32126541379102,
+      "point_40_30": false
+    }
+  ]
+}

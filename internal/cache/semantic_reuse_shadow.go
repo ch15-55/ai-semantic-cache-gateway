@@ -5,7 +5,6 @@ package cache
 // The verifier alone never authorizes replay; no path writes profiles or text logs.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -328,22 +327,15 @@ func semanticReuseUncontradictedBody(e semanticEntry) bool {
 
 // Unranked competitors retain their semantic upper bound (rerank <= 1).
 // A model's opinion never removes a rival or increases this margin.
-func semanticReuseMargin(ranked, unranked []semanticCandidate) float64 {
+func semanticReuseMargin(ranked, unranked []semanticCandidate, query ...semanticEntry) float64 {
 	if len(ranked) == 0 {
 		return 0
 	}
 	best := ranked[0]
-	same := func(value []byte) bool {
-		a, aok := semanticAnswerIdentity(best.entry.Value)
-		b, bok := semanticAnswerIdentity(value)
-		if aok && bok {
-			return bytes.Equal(a, b)
-		}
-		return bytes.Equal(best.entry.Value, value)
-	}
+	matcher := newSemanticAnswerMatcher(best.entry, query...)
 	rival, found := float64(0), false
 	add := func(candidate semanticCandidate, score float64) {
-		if same(candidate.entry.Value) {
+		if equivalent, _ := matcher.equivalent(candidate.entry); equivalent {
 			return
 		}
 		if !semanticReuseFinite(score) {
@@ -452,7 +444,7 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 	queryParent := parent
 	if enforce {
 		var cancel context.CancelFunc
-		queryParent, cancel = context.WithTimeout(parent, s.opts.QueryBudget)
+		queryParent, cancel = bindSyncBudget(parent, s.opts.lookupQueryBudget())
 		defer cancel()
 	}
 	ctx, finish, ok := r.begin(queryParent)
@@ -594,9 +586,9 @@ func (s *semanticCache) evaluateReuse(parent context.Context, q semanticEntry, e
 		s.breaker.succeed()
 	}
 	finalizeCandidates(candidates)
-	margin := semanticReuseMargin(candidates, unranked)
+	margin := semanticReuseMargin(candidates, unranked, q)
 	if trace != nil { trace.Add("reuse_scoring", map[string]any{"semantic": candidates[0].semantic, "rerank": candidates[0].rerank, "margin": margin, "point_id_sha256": semanticDiagnosticDigest(candidates[0].entry.ID)}) }
-	if enforce && (!semanticReuseFinite(candidates[0].semantic) || !semanticReuseFinite(candidates[0].rerank) || candidates[0].semantic < s.opts.Score.Threshold || candidates[0].rerank < s.opts.Score.Threshold || margin < s.opts.Score.Margin) {
+	if enforce && semanticDecisionReason(candidates[0], margin, s.opts.Score, false) != "accepted" {
 		miss.Reason = "reuse_score_or_margin"
 		return miss
 	}

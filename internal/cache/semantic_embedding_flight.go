@@ -15,10 +15,38 @@ import (
 // current vector store and applies all acceptance gates.
 type semanticEmbeddingFlights struct {
 	mu         sync.Mutex
+	stats      semanticMemoCounters
 	generation uint64
 	flights    map[[sha256.Size]byte]*semanticEmbeddingFlight
 	entries    map[[sha256.Size]byte]*list.Element
 	order      *list.List
+}
+
+// completed is a non-admitting probe for the single background worker. It must
+// not join an in-flight dependency while that worker already owns its slot.
+func (f *semanticEmbeddingFlights) completed(ctx context.Context, opts SemanticOptions, query semanticEntry) ([]float64, bool) {
+	if ctx.Err() != nil || opts.TTL <= 0 || opts.ProfileQueueCapacity <= 0 {
+		return nil, false
+	}
+	key := semanticEmbeddingFlightKey(opts.Embedding, query)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ctx.Err() != nil {
+		return nil, false
+	}
+	if element := f.entries[key]; element != nil {
+		entry := element.Value.(semanticEmbeddingMemoEntry)
+		if time.Now().Before(entry.expiresAt) {
+			f.order.MoveToFront(element)
+			f.stats.hits.Add(1)
+			return append([]float64(nil), entry.vector...), true
+		}
+		f.order.Remove(element)
+		delete(f.entries, key)
+		f.stats.ttlEvictions.Add(1)
+	}
+	f.stats.misses.Add(1)
+	return nil, false
 }
 
 type semanticEmbeddingMemoEntry struct {
@@ -80,7 +108,7 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 		return nil, err
 	}
 	query.Question = semanticEmbeddingModelQuestion(query)
-	budget := opts.QueryBudget
+	budget := opts.lookupQueryBudget()
 	if opts.Embedding.Timeout > 0 && (budget <= 0 || opts.Embedding.Timeout < budget) {
 		budget = opts.Embedding.Timeout
 	}
@@ -95,6 +123,7 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 			if time.Now().Before(entry.expiresAt) {
 				f.order.MoveToFront(element)
 				vector := append([]float64(nil), entry.vector...)
+				f.stats.hits.Add(1)
 				f.mu.Unlock()
 				if err := ctx.Err(); err != nil {
 					return nil, err
@@ -106,9 +135,14 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 			}
 			f.order.Remove(element)
 			delete(f.entries, key)
+			f.stats.ttlEvictions.Add(1)
 		}
 	}
+	f.stats.misses.Add(1)
 	call := f.flights[key]
+	if call != nil {
+		f.stats.joins.Add(1)
+	}
 	if call == nil && len(f.flights) >= opts.ProfileQueueCapacity {
 		f.mu.Unlock()
 		return directSemanticEmbeddingObserved(ctx, opts.Embedding, query.Question, observation, admission...)
@@ -117,7 +151,7 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 	generation := f.generation
 	if call == nil {
 		var cancel context.CancelFunc
-		workCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), budget)
+		workCtx, cancel = opts.modelWorkContext(ctx, budget)
 		call = &semanticEmbeddingFlight{done: make(chan struct{}), cancel: cancel, waiters: make(map[*semanticEmbeddingWaiter]struct{})}
 		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if f.flights == nil {
@@ -166,7 +200,7 @@ func (f *semanticEmbeddingFlights) work(ctx context.Context, opts SemanticOption
 	defer call.cancel()
 	vector, err := directSemanticEmbedding(ctx, opts.Embedding, question, admission...)
 	f.mu.Lock()
-	err = semanticSharedBudgetError(ctx, err, opts.QueryBudget, opts.Embedding.Timeout)
+	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudget(), opts.Embedding.Timeout)
 	if generation != f.generation {
 		err = context.Canceled
 	}
@@ -189,6 +223,7 @@ func (f *semanticEmbeddingFlights) work(ctx context.Context, opts SemanticOption
 }
 
 func (f *semanticEmbeddingFlights) storeLocked(key [sha256.Size]byte, vector []float64, opts SemanticOptions) {
+	f.stats.stores.Add(1)
 	if f.entries == nil {
 		f.entries = make(map[[sha256.Size]byte]*list.Element)
 		f.order = list.New()
@@ -204,6 +239,7 @@ func (f *semanticEmbeddingFlights) storeLocked(key [sha256.Size]byte, vector []f
 		oldest := f.order.Back()
 		delete(f.entries, oldest.Value.(semanticEmbeddingMemoEntry).key)
 		f.order.Remove(oldest)
+		f.stats.capacityEvictions.Add(1)
 	}
 }
 
@@ -214,6 +250,7 @@ func (f *semanticEmbeddingFlights) leave(key [sha256.Size]byte, call *semanticEm
 	if len(call.waiters) == 0 {
 		if f.flights[key] == call {
 			delete(f.flights, key)
+			f.stats.lastWaiterCancels.Add(1)
 		}
 		call.cancel()
 	}
@@ -222,6 +259,7 @@ func (f *semanticEmbeddingFlights) leave(key [sha256.Size]byte, call *semanticEm
 func (f *semanticEmbeddingFlights) clear() {
 	f.mu.Lock()
 	f.generation++
+	f.stats.resetInvalidations.Add(int64(len(f.entries)))
 	for _, call := range f.flights {
 		call.cancel()
 	}

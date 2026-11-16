@@ -1,0 +1,71 @@
+# L3 latency experiment, 2026-11-15. Opt-in; production defaults are unchanged.
+# 100ms is a test candidate, not a tuned optimum or a real-model guarantee.
+# Requires four backends and separately provisioned semantic dependencies.
+server:
+  listen: "127.0.0.1:8080"
+auth:
+  api_keys: ["${MAAS_GATEWAY_API_KEY}"]
+logging:
+  level: info
+  access_log: true
+metrics:
+  enabled: true
+routing:
+  strategy: weighted_cost
+models:
+  - name: mock
+    backend_model: mock
+    endpoints:
+      - {id: node-1, url: "http://127.0.0.1:9001", weight: 1}
+      - {id: node-2, url: "http://127.0.0.1:9002", weight: 1}
+      - {id: node-3, url: "http://127.0.0.1:9003", weight: 1}
+      - {id: node-4, url: "http://127.0.0.1:9004", weight: 1}
+cache:
+  enabled: true
+  l1: {max_entries: 10000, ttl_seconds: 600}
+  l2: {driver: memory, ttl_seconds: 600}
+  singleflight:
+    delivery_mode: complete_replay
+  l3:
+    enabled: true
+    mode: enforce
+    execution_core: staged
+    overlap_upstream: true
+    query_budget_ms: 1000
+    sync_budget_ms: 100
+    coalesce_profiles: false
+    canonical_rerank_order: false
+    max_concurrent_queries: 16
+    acquire_timeout_ms: 2
+    knowledge_revision: "${ROUTECACHE_L3_KNOWLEDGE_REVISION}"
+    context_window_tokens: 32768
+    chunk_tokens: 2048
+    chunk_overlap_tokens: 256
+    dense_candidates: 20
+    sparse_candidates: 20
+    fused_candidates: 10
+    rerank_candidates: 5
+    profile_queue_capacity: 1024
+    max_entries: 10000
+    ttl_seconds: 86400
+    score: {question: 0.35, evidence: 0.35, session: 0.15, slots: 0.15, threshold: 0.92, margin: 0.08}
+    stage1:
+      enabled: true
+      index_refresh_ms: 3000
+      local_budget_us: 10000
+    embedding:
+      endpoint: "${ROUTECACHE_L3_EMBEDDING_ENDPOINT}"
+      model: "${ROUTECACHE_L3_EMBEDDING_MODEL}"
+      api_key: "${ROUTECACHE_L3_EMBEDDING_API_KEY:-}"
+      timeout_ms: 1000
+    vector_store:
+      driver: qdrant
+      search_concurrency: 16
+      address: "${ROUTECACHE_L3_QDRANT_ADDRESS}"
+      collection: "${ROUTECACHE_L3_QDRANT_COLLECTION}"
+      api_key: "${ROUTECACHE_L3_QDRANT_API_KEY:-}"
+    reranker:
+      endpoint: "${ROUTECACHE_L3_RERANKER_ENDPOINT}"
+      model: "${ROUTECACHE_L3_RERANKER_MODEL}"
+      api_key: "${ROUTECACHE_L3_RERANKER_API_KEY:-}"
+      timeout_ms: 1000

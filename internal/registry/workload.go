@@ -151,12 +151,15 @@ func (t *WorkTicket) StartDecode() {
 	}
 	t.started = true
 	t.lastAt = time.Now()
-	t.mu.Unlock()
 
+	// Keep the ticket locked until its real decode count is registered.
+	// Otherwise Finish can settle started=true before ActiveDecode is added,
+	// leaving the subsequent increment permanently unbalanced.
 	t.inst.mu.Lock()
 	t.inst.signals.ActiveDecode++
 	t.inst.signals.UpdatedAt = time.Now()
 	t.inst.mu.Unlock()
+	t.mu.Unlock()
 }
 
 // Advance 上报一次进度：已生成输出块数的**绝对值**。

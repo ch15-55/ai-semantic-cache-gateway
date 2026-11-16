@@ -1,0 +1,29 @@
+"""Read-only proof of the failed attempt's missing ID join; no receipt rewritten."""
+from pathlib import Path
+import collections,json
+from make_fixture import key
+
+HERE=Path(__file__).resolve().parent
+FOLDER=HERE.parent.parent/'rc4030-perf/truth01/runs/T1A'
+by_key=collections.defaultdict(list)
+for path in FOLDER.glob('mock-*.log'):
+    for line in path.read_text('utf-8').splitlines():
+        at=line.find('{')
+        if at<0:continue
+        try:r=json.loads(line[at:])
+        except ValueError:continue
+        if r.get('event')=='mock_request_stages':by_key[r.get('answer_fixture_request_sha256')].append(r)
+count=0
+for line in (FOLDER/'aiperf/profile_export_raw.jsonl').read_text('utf-8').splitlines():
+    r=json.loads(line)
+    if r.get('metadata',{}).get('benchmark_phase')!='profiling':continue
+    records=by_key[key(r['payload'])]
+    assert len(records)==1
+    stage=records[0]
+    assert stage['answer_fixture_matched'] and stage['status']=='completed' and stage['output_work_units']==128
+    count+=1
+assert count==1210
+receipt=dict(profiling_requests=count,unique_complete_origin_matches=count,method='full exact fixture request SHA256, independently recomputed from raw wire payload',
+             original_attempt='truth01',original_audit_status_preserved='AUDIT_FAILED',scope='read-only diagnosis; not a replacement result')
+with (HERE/'direct-join-probe.json').open('x',encoding='utf-8') as f:json.dump(receipt,f,indent=2)
+print(json.dumps(receipt))

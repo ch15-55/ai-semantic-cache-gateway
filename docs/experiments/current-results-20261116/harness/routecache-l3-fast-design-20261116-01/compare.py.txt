@@ -1,0 +1,120 @@
+"""Owned four-window diagnostic; immutable original workload and harness."""
+import argparse
+import copy
+import importlib.util
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parent
+WORKSPACE = ROOT.parent
+spec = importlib.util.spec_from_file_location("fast_complete_anchor", WORKSPACE / "rc4030-perf/quick64.py")
+quick = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(quick)
+screen = quick.screen
+CUDA = ROOT / "gpu-runtime/b11175-cuda124/llama-server.exe"
+base_bind = screen.bind_modules
+
+
+def bind_modules(root, manifest, owned_start_hook=None):
+    runner, analyzer, pairing = base_bind(root, manifest, owned_start_hook)
+    original_start = runner.Arm.start
+
+    def start(arm, role, command):
+        command = list(command)
+        if arm.arm.get("gpu_mode") and role == "embedding":
+            command[0] = str(CUDA)
+            command[command.index("-ngl") + 1] = "99"
+            command.extend(["--device", "CUDA0"])
+        return original_start(arm, role, command)
+
+    runner.Arm.start = start
+    return runner, analyzer, pairing
+
+
+screen.bind_modules = bind_modules
+
+
+def design(stage, threads=16, slots=16, feature=None):
+    parent, old_arms, old_configs, _ = quick.design(stage, threads, slots, feature)
+    arms, configs, runtimes = [], {}, {}
+    variants = [("A", "direct", False, False), ("B", "timed_cpu", False, False),
+                ("C", "complete_cpu", True, False), ("D", "complete_gpu", True, True)]
+    for number, (letter, setting, complete, gpu) in enumerate(variants, 1):
+        original = old_arms[0 if letter == "A" else 1]
+        arm = copy.deepcopy(original)
+        arm.update(name="C64_" + letter, sequence_global=number, order=number,
+                   arm="A" if letter == "A" else "B", setting=setting,
+                   pair_id="FAST_COMPLETE_" + letter, reference=None if letter == "A" else "C64_A",
+                   gpu_mode=gpu, complete_lookup=complete,
+                   title="C64 " + setting, gateway_binary=str(GATEWAY))
+        cfg = copy.deepcopy(old_configs[original["name"]])
+        if complete:
+            cfg["cache"]["l3"]["complete_lookup"] = True
+            cfg["cache"]["l3"]["overlap_upstream"] = False
+        runtime = screen.runtime_profile(16, 16)
+        if gpu:
+            runtime["executable"] = str(CUDA)
+            runtime["args"][runtime["args"].index("-ngl") + 1] = "99"
+            runtime["args"].extend(["--device", "CUDA0"])
+        runtime["gpu_offload_layers"] = 99 if gpu else 0
+        runtime["status"] = "FROZEN_NOT_STARTED"
+        runtimes[setting] = runtime
+        arms.append(arm)
+        configs[arm["name"]] = cfg
+    return parent, arms, configs, runtimes
+
+
+screen.design = design
+
+
+def prepare(args):
+    global GATEWAY
+    GATEWAY = Path(args.gateway).resolve(strict=True)
+    screen.prepare(SimpleNamespace(name=args.name, stage="l3-fast-complete", gateway=str(GATEWAY),
+        source_receipt=args.source_receipt, selection=None, feature=None, supersedes=None))
+    root = screen.campaign_path(args.name)
+    protocol = screen.read(root / "protocol.json")
+    protocol.update(schema="l3-fast-complete-four-window-v1", pairs=0,
+        scope="C64 fixed generation Mock; real CPU/GPU embedding and reranker; four descriptive 60s windows",
+        inference="One window each, fixed ABCD order; no stability or formal 40/30 acceptance claim",
+        authorization="User explicitly requested one new agent to implement the fastest L3 design; parent verifies candidate",
+        owner="l3-fast-complete-parent", final_acceptance=False,
+        activation="Private opt-in complete_lookup; no original workspace/deployment changes",
+        safety={"threshold": .92, "margin": .08, "query_concurrency": 16, "vector_concurrency": 16,
+                "timed_sync_budget_ms": 100, "complete_mode_performance_deadline": None,
+                "dependency_fault_timeouts_preserved": True},
+        quality="Existing request/output/source/NEW-reuse audit; fixed Mock independent factual correctness remains unqualified",
+        comparisons={"A": "true direct RR baseline", "B": "same new gateway, old timed CPU configuration",
+                     "C": "same new gateway, complete lookup CPU", "D": "same complete lookup, CUDA neural services"})
+    screen.save(root / "protocol.json", protocol)
+    manifest = screen.read(root / "manifest.json")
+    manifest.update(schema=protocol["schema"], source=str(ROOT / "candidate"),
+                    protocol_sha256=screen.sha(root / "protocol.json"), owner=protocol["owner"],
+                    authorization=protocol["authorization"])
+    extras = [Path(__file__), WORKSPACE / "rc4030-perf/quick64.py",
+              ROOT / "BASELINE.json", ROOT / "DESIGN.md", ROOT / "gpu-runtime/RECEIPT.json",
+              ROOT / "gpu-runtime/DEVICE-CHECK.json", ROOT / "gpu-probe-02/offload-proof.json",
+              Path(screen.read(args.source_receipt)["source_archive"])]
+    extras.extend(p for p in CUDA.parent.iterdir() if p.suffix.lower() in (".dll", ".exe"))
+    for path in extras:
+        manifest["artifacts"][str(path)] = screen.sha(path)
+    screen.save(root / "manifest.json", manifest)
+    screen.verify_frozen(root, manifest)
+    print(json.dumps({"status": "FROZEN_NOT_STARTED", "root": str(root), "windows": 4,
+                      "candidate_sha256": manifest["candidate_sha256"]}), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=["prepare", "run"])
+    parser.add_argument("--name", required=True)
+    parser.add_argument("--gateway")
+    parser.add_argument("--source-receipt")
+    args = parser.parse_args()
+    if args.command == "prepare":
+        prepare(args)
+    else:
+        screen.run(SimpleNamespace(name=args.name, execute=True))

@@ -426,7 +426,7 @@ type Signals struct {
 	EWMAErrorRate float64
 	// EWMASamples 为已积累的样本数，为 0 时上层应使用集群中位数而非 0。
 	EWMASamples int64
-	// LastSampleAt 是最近一次收到业务请求样本的时刻。
+	// LastSampleAt 是最近一次收到有效 TTFT 样本的时刻。
 	//
 	// 这个字段用于识别"信号饥饿"：一个实例如果长时间没收到请求，
 	// 它的 EWMA 会停留在最后一次观测上，而那次观测可能来自很久以前、
@@ -897,7 +897,6 @@ func (in *Instance) OnRequestDecode(alpha float64, tpotMS float64, completionTok
 		}
 		s.EWMATPOTSamples++
 		s.LastDecodeSampleAt = time.Now()
-		s.LastSampleAt = time.Now()
 	}
 
 	// --- 长请求占比 EWMA ---
@@ -916,7 +915,6 @@ func (in *Instance) OnRequestDecode(alpha float64, tpotMS float64, completionTok
 			s.LongRequestRatio = alpha*sample + (1-alpha)*s.LongRequestRatio
 		}
 		s.LongRequestSamples++
-		s.LastSampleAt = time.Now()
 	}
 
 	s.UpdatedAt = time.Now()

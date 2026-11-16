@@ -1,0 +1,200 @@
+{
+  "server": {
+    "listen": "127.0.0.1:19490",
+    "read_header_timeout_ms": 10000
+  },
+  "auth": {
+    "api_keys": [
+      "${MAAS_GATEWAY_API_KEY}"
+    ],
+    "admin_api_keys": [
+      "sk-bench-admin-local"
+    ],
+    "allow_anonymous": false,
+    "allow_admin_with_api_key": false,
+    "key_tenants": {
+      "sk-bench-local": "short5050"
+    }
+  },
+  "models": [
+    {
+      "name": "Qwen3.8-27B",
+      "backend_model": "Qwen3.8-27B",
+      "cache_revision": "module-ablation-c128-v1",
+      "max_context": 32768,
+      "endpoints": [
+        {
+          "id": "mock-1",
+          "url": "http://127.0.0.1:19401",
+          "weight": 1
+        },
+        {
+          "id": "mock-2",
+          "url": "http://127.0.0.1:19402",
+          "weight": 1
+        },
+        {
+          "id": "mock-3",
+          "url": "http://127.0.0.1:19403",
+          "weight": 1
+        },
+        {
+          "id": "mock-4",
+          "url": "http://127.0.0.1:19404",
+          "weight": 1
+        }
+      ]
+    }
+  ],
+  "logging": {
+    "level": "info",
+    "access_log": true
+  },
+  "routing": {
+    "weights": {
+      "gpu": 0.25,
+      "concurrency": 0.25,
+      "ewma_ttft": 0.2,
+      "queue": 0.15,
+      "context_mismatch": 0.15,
+      "prefix_affinity": 0.2
+    },
+    "ewma_alpha": 0.2,
+    "max_concurrency_per_instance": 0,
+    "ttft_normalize_ms": 3000,
+    "queue_normalize": 16,
+    "tpot_normalize_ms": 50,
+    "tie_epsilon": 0.02,
+    "hysteresis_bonus": 0.0,
+    "log_decisions": false,
+    "queue": {
+      "enabled": false,
+      "short_capacity": 1024,
+      "long_capacity": 1024,
+      "max_wait_ms": 120000
+    },
+    "strategy": "weighted_cost"
+  },
+  "breaker": {
+    "failure_threshold": 3,
+    "success_threshold": 2,
+    "cooldown_ms": 10000
+  },
+  "collector": {
+    "health_interval_ms": 2000,
+    "metrics_interval_ms": 1000,
+    "metrics_label_filters": [
+      "model_name=Qwen3.8-27B"
+    ]
+  },
+  "prefix": {
+    "enabled": true,
+    "ttl_seconds": 300,
+    "max_instances_per_prefix": 8
+  },
+  "metrics": {
+    "enabled": true,
+    "stats_interval_ms": 2000
+  },
+  "rate_limit": {
+    "enabled": true,
+    "default_qps": 1000000,
+    "default_burst": 1000000,
+    "global_qps": 1000000,
+    "global_burst": 1000000,
+    "idle_ttl_seconds": 600,
+    "tenants": {}
+  },
+  "cache": {
+    "enabled": true,
+    "l1": {
+      "max_entries": 10000,
+      "ttl_seconds": 30,
+      "admission": {
+        "enabled": true,
+        "min_frequency": 2,
+        "counters": 16384,
+        "reset_after": 100000
+      }
+    },
+    "l2": {
+      "driver": "memory",
+      "ttl_seconds": 1800,
+      "redis_addr": ""
+    },
+    "policy": {
+      "allow_non_zero_temperature": false,
+      "temperature_threshold": 0,
+      "deny_tools": true,
+      "deny_stream": false,
+      "sensitive_bypass_only": false,
+      "max_cacheable_tokens": 0
+    },
+    "l3": {
+      "chunk_overlap_tokens": 256,
+      "chunk_tokens": 2048,
+      "context_window_tokens": 32768,
+      "dense_candidates": 20,
+      "embedding": {
+        "api_key": "",
+        "endpoint": "http://127.0.0.1:19481/v1/embeddings",
+        "model": "BAAI/bge-small-zh-v1.5",
+        "timeout_ms": 1000
+      },
+      "enabled": true,
+      "fused_candidates": 10,
+      "knowledge_revision": "module-ablation-c128-v1",
+      "max_concurrent_queries": 16,
+      "max_entries": 10000,
+      "mode": "enforce",
+      "profile_queue_capacity": 1024,
+      "query_budget_ms": 1000,
+      "rerank_candidates": 2,
+      "reranker": {
+        "api_key": "",
+        "endpoint": "http://127.0.0.1:19482/rerank",
+        "model": "BAAI/bge-reranker-base",
+        "timeout_ms": 1000
+      },
+      "score": {
+        "evidence": 0.35,
+        "margin": 0.08,
+        "question": 0.35,
+        "session": 0.15,
+        "slots": 0.15,
+        "threshold": 0.92
+      },
+      "shadow_sample_ratio": 1.0,
+      "sparse_candidates": 20,
+      "stage1": {
+        "index_refresh_ms": 3000,
+        "local_budget_us": 10000,
+        "enabled": true
+      },
+      "ttl_seconds": 86400,
+      "vector_store": {
+        "address": "http://127.0.0.1:19433",
+        "api_key": "",
+        "collection": "module_ablation_c128_v1",
+        "driver": "qdrant",
+        "search_concurrency": 16
+      },
+      "graceful_index_search_refresh": true,
+      "graceful_profile_search_refresh": true,
+      "suppress_ambiguous_writeback": true,
+      "acquire_timeout_ms": 2,
+      "overlap_upstream": false,
+      "execution_core": "staged",
+      "max_response_bytes": 67108864,
+      "sync_budget_ms": 100,
+      "canonical_rerank_order": false,
+      "coalesce_profiles": false,
+      "complete_lookup": true
+    }
+  },
+  "retry": {
+    "enabled": true,
+    "budget_ratio": 0.05,
+    "budget_burst": 5
+  }
+}

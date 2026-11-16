@@ -1,0 +1,129 @@
+{
+  "checks": [
+    {
+      "command": [
+        "go",
+        "test",
+        "./internal/config",
+        "./internal/cache",
+        "./internal/api",
+        "-run",
+        "CompleteLookup",
+        "-count=1",
+        "-timeout",
+        "3m"
+      ],
+      "started_unix": 1794797739.0977838,
+      "ended_unix": 1794797746.4517145,
+      "seconds": 7.353930711746216,
+      "exit_code": 1,
+      "log": "output\\v2-narrow.log"
+    },
+    {
+      "command": [
+        "go",
+        "test",
+        "./internal/config",
+        "./internal/cache",
+        "./internal/api",
+        "-run",
+        "CompleteLookup",
+        "-count=1",
+        "-timeout",
+        "3m"
+      ],
+      "started_unix": 1794797817.3586369,
+      "ended_unix": 1794797822.5760658,
+      "seconds": 5.217428922653198,
+      "exit_code": 0,
+      "log": "output\\v2-narrow-2.log"
+    },
+    {
+      "command": [
+        "go",
+        "test",
+        "./...",
+        "-count=1",
+        "-timeout",
+        "5m"
+      ],
+      "started_unix": 1794797822.5766988,
+      "ended_unix": 1794797871.3167384,
+      "seconds": 48.740039587020874,
+      "exit_code": 0,
+      "log": "output\\v2-all.log"
+    },
+    {
+      "command": [
+        "go",
+        "build",
+        "./..."
+      ],
+      "started_unix": 1794797871.3174276,
+      "ended_unix": 1794797873.7878084,
+      "seconds": 2.4703807830810547,
+      "exit_code": 0,
+      "log": "output\\v2-build-all.log"
+    },
+    {
+      "command": [
+        "go",
+        "build",
+        "-trimpath",
+        "-o",
+        "bin/gateway-l3-complete-v2.exe",
+        "./cmd/gateway"
+      ],
+      "started_unix": 1794797873.7884104,
+      "ended_unix": 1794797875.8028378,
+      "seconds": 2.014427423477173,
+      "exit_code": 0,
+      "log": "output\\v2-build-candidate.log"
+    },
+    {
+      "command": [
+        "go",
+        "run",
+        "./tools/structurecheck",
+        "-root",
+        "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate"
+      ],
+      "started_unix": 1794797875.8034885,
+      "ended_unix": 1794797876.5405836,
+      "seconds": 0.7370951175689697,
+      "exit_code": 0,
+      "log": "output\\v2-structure.log"
+    },
+    {
+      "command": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "started_unix": 1794797876.5411947,
+      "ended_unix": 1794797876.6254056,
+      "seconds": 0.08421087265014648,
+      "exit_code": 0,
+      "log": "output\\v2-diff-check.log"
+    }
+  ],
+  "leases": [
+    {
+      "pid": 40108,
+      "root": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\output",
+      "created_unix": 1794797739.0968668,
+      "request": "l3 complete v2 narrow/full Go validation, build and structure; no running services",
+      "released_unix": 1794797746.4523194
+    },
+    {
+      "pid": 46684,
+      "root": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\output",
+      "created_unix": 1794797817.3526006,
+      "request": "l3 complete v2 narrow/full Go validation, build and structure; no running services",
+      "released_unix": 1794797876.648334
+    }
+  ],
+  "status": "PASS",
+  "error": "v2-narrow failed; original log preserved",
+  "binary_sha256": "f05b04359c9b3afac3309479e467f089138617ebcbe0fa314c94939594dc2214"
+}

@@ -1,0 +1,84 @@
+{
+  "schema": "l3-proven-answer-equivalence-v4",
+  "created_unix": 1794805472.1565902,
+  "changed_files": [
+    "docs/interfaces/cache.md",
+    "internal/cache/semantic.go",
+    "internal/cache/semantic_answer_equivalence.go",
+    "internal/cache/semantic_answer_equivalence_test.go",
+    "internal/cache/semantic_margin_audit.go",
+    "internal/cache/semantic_ranking.go",
+    "internal/cache/semantic_reuse_shadow.go"
+  ],
+  "binary_sha256": "a5b6a81cd804ef36b817cbe6f4969d1110bff5135236ede28715f8f10660f731",
+  "source_files_verified": 1444,
+  "engineering": "GO_BUILD_STRUCTURE_PASS",
+  "m16": "FULL_SUITE_9_OF_10; ISOLATED_ROUTING_PASS; FULL_SUITE_FAILURE_RETAINED",
+  "arms": [
+    {
+      "arm": "A",
+      "requests": 1208,
+      "repeat_requests": 604,
+      "repeat_hits": 0,
+      "repeat_hit_rate": 0.0,
+      "all_hit_rate": 0.0,
+      "ttft_p99_ms": 1039.6746,
+      "mean_tpot_ms": 21.248525408692704,
+      "origin_tpot_ms": 21.248525408692704,
+      "native_rps": 19.022518381697292,
+      "repeat_reasons": {
+        "null": 604
+      },
+      "repeat_complete": {
+        "None": 604
+      },
+      "errors": 0,
+      "new_reused": 0,
+      "cache_upstream_started": 0
+    },
+    {
+      "arm": "B",
+      "requests": 1686,
+      "repeat_requests": 843,
+      "repeat_hits": 175,
+      "repeat_hit_rate": 0.20759193357058126,
+      "all_hit_rate": 0.10379596678529063,
+      "ttft_p99_ms": 538.833,
+      "mean_tpot_ms": 15.796118736047674,
+      "origin_tpot_ms": 17.625583182644856,
+      "native_rps": 27.288748575589235,
+      "repeat_reasons": {
+        "accepted": 175,
+        "target_mismatch": 40,
+        "low_score": 120,
+        "missing_slot": 6,
+        "low_margin": 495,
+        "slot_conflict": 7
+      },
+      "repeat_complete": {
+        "True": 843
+      },
+      "errors": 0,
+      "new_reused": 0,
+      "cache_upstream_started": 0,
+      "p99_reduction": 0.4817291871899151,
+      "tpot_reduction": 0.25660164965680243
+    }
+  ],
+  "measured_requests": 2894,
+  "excluded_primes": 8,
+  "point_40_30": false,
+  "point_repeat_one_third": false,
+  "formal_acceptance": false,
+  "independent_business_truth": "UNQUALIFIED_ORIGINAL_FIXED_MOCK",
+  "real_generation_model": "NOT_TESTED",
+  "scope": "one C64 AB pair, 60 seconds each; no stability or causal attribution claim",
+  "source_seal": "../source-seal-04/receipt.json",
+  "previous_results": "../scoring-round-03/results.json",
+  "evidence_sha256": {
+    "protocol.json": "aa271b8687ff677023e9dc069282fc5cf3de9046b40c68f7d1c681d6a3a3b640",
+    "runs\\C64_A\\analysis.json": "083f0a44eb1185639a0762faad3a7b67f605410e3fc2985eae84536071c873ec",
+    "runs\\C64_B\\analysis.json": "c5b1b77c35d982c99979821c505eed84bcdd61308ac7f9309bfe52f3bfb78629",
+    "runs\\C64_B\\requests-audited.json": "aac2d01bac94bbd000236db50254d3e11b0eca43de985537732569b1d0cecb75"
+  }
+}

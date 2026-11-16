@@ -1,0 +1,13 @@
+from pathlib import Path
+import json
+
+ROOT=Path(__file__).resolve().parent.parent
+out=ROOT/'candidate/output/equivalence-v4-p1-isolated'
+out.mkdir(exist_ok=False)
+source=(ROOT/'candidate/output/equivalence-v4-m16/validate.py').read_text(encoding='utf-8')
+source=source.replace("'l3-equivalence-v4 parent M16 functional regression'","'l3-equivalence-v4 isolated P1 routing diagnosis'")
+source=source.replace("config['cache']['l3'] = {'enabled': False}","config['cache']['l3'] = {'enabled': False}\n        config['cache']['enabled'] = False\n        config['prefix']['enabled'] = False")
+source=source.replace("check('m16-run-all', ['pwsh', '-NoProfile', '-File', 'tests/run-all.ps1'])","check('p1-routing-isolated', ['pwsh', '-NoProfile', '-File', 'tests/p1-routing.ps1'])")
+source=source.replace("Default-mode functional regression, fixed Mock and L3 disabled; new equivalence behavior covered by M8 lookup and independent counterexample regressions; original fixed-Mock benchmark stays separate.","Isolated existing P1 routing script with response cache and prefix affinity disabled in the owned fixture; same sealed gateway, original routing implementation and assertions. Does not turn the full-suite first-run failure into a PASS.")
+(out/'validate.py').write_text(source,encoding='utf-8')
+(out/'validation.json').write_text(json.dumps({'schema':'l3-equivalence-v4-isolated-p1','checks':[],'reason':'Full-suite P1 subsequent phases returned 40 cache HITs with no backend; cache/prefix are independent confounders of this routing-only check.'},indent=2)+'\n',encoding='utf-8')

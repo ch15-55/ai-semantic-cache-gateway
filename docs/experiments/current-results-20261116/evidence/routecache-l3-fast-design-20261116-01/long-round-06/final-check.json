@@ -1,0 +1,16 @@
+{
+  "checked_unix": 1794816136.789942,
+  "frozen_artifacts_verified": true,
+  "tracked_processes": 75,
+  "tracked_pids_still_present": [],
+  "owned_ports_listening": [],
+  "global_lease_released": true,
+  "report_files": {
+    "results.json": "a6d6f0af641dab639242ca8727b59851ff636d0cee0eba2cf24f2a6855c0256e",
+    "report.md": "b4c13946708ef0c2ae14cf085d7b59745d404e451e047a7ac442786a97a768a6",
+    "INDEX.html": "9fbe40955d0da16b95952d2659ef8093642b8b7d20bc07245ae6d491eae0791a",
+    "metrics.csv": "7e2829a6f6af5802dfe59288855e090784577a280c3adb83f46a797ffdaa9415",
+    "minute-metrics.csv": "758a7bcb43f0a840590239693113135c6e7fb7c86dc89eaf34281583c1a92653",
+    "comparisons.csv": "269f9e91a1979d640d4509dc5358fd3d352b3d49e4786cd3362a44aa3283472e"
+  }
+}

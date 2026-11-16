@@ -315,9 +315,10 @@ type CacheOutcomes struct {
 // SemanticStats contains only counters and never prompts, answers, tenant
 // identifiers, API keys, or external service URLs.
 type SemanticStats struct {
-	AnswerGuard *SemanticAnswerGuardStats `json:"answer_guard,omitempty"`
-	RPC         SemanticRPCStats          `json:"rpc"`
-	Lifecycle   *SemanticLifecycleStats   `json:"lifecycle,omitempty"`
+	ComputationMemo SemanticComputationMemoStats `json:"computation_memo"`
+	AnswerGuard     *SemanticAnswerGuardStats    `json:"answer_guard,omitempty"`
+	RPC             SemanticRPCStats             `json:"rpc"`
+	Lifecycle       *SemanticLifecycleStats      `json:"lifecycle,omitempty"`
 	// ReuseShadow observes only; nil means the optional path is disabled.
 	ReuseShadow      *SemanticReuseShadowStats `json:"reuse_shadow,omitempty"`
 	Enabled          bool                      `json:"enabled"`
@@ -329,11 +330,12 @@ type SemanticStats struct {
 	// shadow nothing is replayed, so this is the only way to measure what
 	// enforce would have done — and therefore the only way to compare a
 	// candidate judgment against the acceptance set without switching modes.
-	ShadowWouldHit  int64 `json:"shadow_would_hit"`
-	Stores          int64 `json:"stores"`
-	DroppedProfiles int64 `json:"dropped_profiles"`
-	Failures        int64 `json:"failures"`
-	Timeouts        int64 `json:"timeouts"`
+	ShadowWouldHit    int64 `json:"shadow_would_hit"`
+	Stores            int64 `json:"stores"`
+	DroppedProfiles   int64 `json:"dropped_profiles"`
+	CoalescedProfiles int64 `json:"coalesced_profiles"`
+	Failures          int64 `json:"failures"`
+	Timeouts          int64 `json:"timeouts"`
 	// Rejections breaks "no L3 hit" down into one terminal reason per lookup.
 	// It stays inside M8's own Stats: the Prometheus namespace belongs to M2,
 	// and adding a metric name or label there is a cross-module change.
@@ -512,13 +514,15 @@ func (o *Orchestrator) semanticStats() SemanticStats {
 		RepeatMiss:      s.skips.repeatMiss.Load(),
 	}
 	return SemanticStats{
-		AnswerGuard: s.answerGuardSnapshot(),
-		RPC:         s.rpc.snapshot(),
-		ReuseShadow: s.reuseShadow.snapshot(),
-		Enabled:     true, Shadow: s.opts.Mode == "shadow", Lookups: s.lookups.Load(), Hits: s.hits.Load(),
+		ComputationMemo: SemanticComputationMemoStats{Embedding: s.embeddingFlights.snapshot(), ProfileEmbedding: s.profileEmbeddingMemoSnapshot(), Rerank: s.rerankMemo.snapshot()},
+		AnswerGuard:     s.answerGuardSnapshot(),
+		RPC:             s.rpc.snapshot(),
+		ReuseShadow:     s.reuseShadow.snapshot(),
+		Enabled:         true, Shadow: s.opts.Mode == "shadow", Lookups: s.lookups.Load(), Hits: s.hits.Load(),
 		ShadowCandidates: s.shadows.Load(), ShadowWouldHit: s.wouldHits.Load(), Stores: s.stores.Load(),
 		DroppedProfiles: s.dropped.Load(), Failures: s.failures.Load(), Timeouts: s.timeouts.Load(),
-		Rejections: s.rejections.snapshot(), QueryP95MS: s.latencyP95MS(),
+		CoalescedProfiles: s.coalescedProfiles.Load(),
+		Rejections:        s.rejections.snapshot(), QueryP95MS: s.latencyP95MS(),
 		Skips: skips, Stage: stage,
 		SlotObservation:      s.slotObservations.snapshot(),
 		Index:                SemanticIndexStats{Ready: idx.Ready, Entries: idx.Entries, Keys: idx.Keys, AgeMS: idx.AgeMS},

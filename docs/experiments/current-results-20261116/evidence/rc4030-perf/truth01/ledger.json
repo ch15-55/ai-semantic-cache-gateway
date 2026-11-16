@@ -1,0 +1,104 @@
+{
+  "stage": "l3-fast-complete",
+  "completed": 1,
+  "planned": 6,
+  "windows": [
+    {
+      "name": "T1A",
+      "concurrency": 64,
+      "scenario": "OVERALL",
+      "setting": "direct",
+      "arm": "A",
+      "requests": 1210,
+      "errors": 0,
+      "new_reuse": 0,
+      "quality": "AUDIT_FAILED",
+      "ttft_p99": 1041.7979,
+      "ttft_p95": 1031.7791,
+      "ttft_p55": 792.5099,
+      "tpot_all": 21.18438391878701,
+      "tpot_origin": 21.18438391878701,
+      "rps": 19.08619906868087,
+      "timings": {
+        "semantic_dependency_start_seconds": 2.1999876480549574e-06,
+        "mock_start_seconds": 4.504910599993309,
+        "proxy_start_seconds": 0.5281125000037719,
+        "warmup_seconds": 6.607190199996694,
+        "settle_seconds": 2.0004046999965794,
+        "aiperf_process_seconds": 81.17542450000474,
+        "post_client_origin_drain_seconds": 0.003308100000140257,
+        "final_snapshots_seconds": 0.00621980000869371,
+        "teardown_seconds": 1.36366370000178,
+        "total_seconds": 96.19855080000707,
+        "first_request_start_unix": 1794807374.2120566,
+        "last_request_start_unix": 1794807434.1440918,
+        "last_response_end_unix": 1794807437.602985,
+        "request_dispatch_span_seconds": 59.9320352,
+        "configured_dispatch_seconds": 60,
+        "receive_span_seconds": 63.3909284,
+        "drain_after_configured_window_seconds": 3.3909284,
+        "client_start_to_first_request_seconds": 16.020843982696533,
+        "last_response_to_client_exit_seconds": 1.7641575336456299,
+        "analysis_seconds": 0.28814869999769144
+      },
+      "resources": {
+        "mock-1": {
+          "peak_rss_bytes": 130244608,
+          "max_cpu_seconds": 1.859375
+        },
+        "mock-4": {
+          "peak_rss_bytes": 98295808,
+          "max_cpu_seconds": 1.859375
+        },
+        "baseline": {
+          "peak_rss_bytes": 34258944,
+          "max_cpu_seconds": 1.78125
+        },
+        "mock-3": {
+          "peak_rss_bytes": 98029568,
+          "max_cpu_seconds": 1.6875
+        },
+        "aiperf": {
+          "peak_rss_bytes": 3210358784,
+          "max_cpu_seconds": 99.65625
+        },
+        "mock-2": {
+          "peak_rss_bytes": 98611200,
+          "max_cpu_seconds": 1.8125
+        }
+      },
+      "cache_delta": null
+    }
+  ],
+  "pooled": [
+    {
+      "concurrency": 64,
+      "scenario": "OVERALL",
+      "setting": "direct",
+      "arm": "A",
+      "windows": 1,
+      "requests": 1210,
+      "errors": 0,
+      "new_reuse": 0,
+      "ttft_ms": {
+        "n": 1210,
+        "mean": 573.7983629752066,
+        "p55": 792.5099,
+        "p95": 1031.7791,
+        "p99": 1041.7979
+      },
+      "tpot_all": 21.18438391878701,
+      "tpot_origin": 21.18438391878701,
+      "rps": 19.087904702550567,
+      "repeat": 605,
+      "repeat_hits": 0,
+      "hits": 0,
+      "semantic_correctness": "UNKNOWN"
+    }
+  ],
+  "paired": [],
+  "quality": "INCOMPLETE_OR_FAILED",
+  "stable_target_claim": false,
+  "metric_unit": "TTFT ms; TPOT ms/mock_output_work_unit including cache replay zero",
+  "updated_unix": 1794807441.0725498
+}

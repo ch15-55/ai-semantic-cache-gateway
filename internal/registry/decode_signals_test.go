@@ -2,6 +2,7 @@ package registry
 
 import (
 	"testing"
+	"time"
 
 	"maas-smart-gateway/internal/config"
 )
@@ -105,6 +106,7 @@ func TestOnRequestDecodeTracksLongRequestRatio(t *testing.T) {
 func TestOnRequestDecodeDoesNotTouchTTFTSignals(t *testing.T) {
 	inst := &Instance{ID: "e1"}
 	inst.OnRequestEnd(0.5, 120, false)
+	inst.SetLastSampleAtForTest(time.Now().Add(-time.Hour))
 
 	before := inst.Snapshot().Signals
 	inst.OnRequestDecode(0.5, 9, 300)
@@ -115,6 +117,55 @@ func TestOnRequestDecodeDoesNotTouchTTFTSignals(t *testing.T) {
 	}
 	if after.EWMAErrorRate != before.EWMAErrorRate {
 		t.Errorf("decode 观测不得改动错误率：before=%v after=%v", before.EWMAErrorRate, after.EWMAErrorRate)
+	}
+	if !after.LastSampleAt.Equal(before.LastSampleAt) {
+		t.Errorf("decode 观测不得把过期 TTFT 刷新：before=%v after=%v", before.LastSampleAt, after.LastSampleAt)
+	}
+}
+
+func TestRequestFeedbackFreshnessTracksOnlyObservedPhase(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		tpot       float64
+		completion int
+		canceled   bool
+	}{
+		{name: "decode_and_length", tpot: 9, completion: 300},
+		{name: "decode_only", tpot: 9},
+		{name: "length_only", completion: 300},
+		{name: "no_phase_sample"},
+		{name: "canceled", canceled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inst := &Instance{ID: "e1"}
+			inst.OnRequestEnd(0.5, 120, false)
+			old := time.Now().Add(-time.Hour)
+			inst.SetLastSampleAtForTest(old)
+			inst.SetLastDecodeSampleAtForTest(old)
+			inst.OnRequestStart()
+			if tc.canceled {
+				inst.OnRequestEndCanceled()
+			} else {
+				// Successful completion alone does not observe first content.
+				inst.OnRequestEnd(0.5, 0, false)
+				inst.OnRequestDecode(0.5, tc.tpot, tc.completion)
+			}
+			after := inst.Snapshot().Signals
+			if !after.LastSampleAt.Equal(old) || after.EWMATTFTMS != 120 || after.EWMASamples != 1 {
+				t.Fatalf("unobserved TTFT became fresh: %+v", after)
+			}
+			if got := after.LastDecodeSampleAt.After(old); got != (tc.tpot > 0) {
+				t.Fatalf("decode freshness changed without its phase sample: %+v", after)
+			}
+			if after.Concurrency != 0 {
+				t.Fatalf("request completion leaked local inflight: %+v", after)
+			}
+		})
+	}
+	inst := &Instance{ID: "cold"}
+	inst.OnRequestDecodeUnit(0.5, 9, 300, 1, 0)
+	if !inst.Snapshot().Signals.LastSampleAt.IsZero() {
+		t.Fatal("decode feedback cannot invent a first TTFT observation")
 	}
 }
 

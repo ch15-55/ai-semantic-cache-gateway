@@ -1,0 +1,68 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>16 并发严格压测结论</title><style>body{font:16px system-ui;max-width:1500px;margin:2em auto;padding:0 1em}table{border-collapse:collapse;display:block;overflow:auto}th,td{padding:.5em;border-bottom:1px solid #aaa;text-align:right}th:first-child,td:first-child{text-align:left}p{line-height:1.6}</style><h1>本轮成绩、归因与后续方案</h1>
+<p>72/72 窗口完成，业务请求 91947；原始证据校验 PASS。</p>
+<p>本页是原冻结报告的补充；未更改协议、性能窗口或原始结果。生成后端为固定 Mock，L3 为本机真实 Qdrant 与 CPU 模型；业务语义正确性 UNKNOWN，真实生成模型/GPU性能 NOT_RUN。重排为 CPU 16 线程/批处理 16 线程/16 槽；embedding 保持 4 线程/8 槽，Qdrant 服务保持最多 8 个检索工作线程，网关侧独立向量请求池为 16。</p>
+<h2>主要对照成绩（合并原始请求）</h2>
+<table>
+<tr><th>并发 / 场景</th><th>A P99 → B P99 ms</th><th>A TPOT → B TPOT</th><th>A RPS → B RPS</th><th>配对整体稳定收益</th></tr>
+<tr><td>32 / ISO_CACHE</td><td>472.065 → 471.519</td><td>14.818 → 13.157</td><td>14.225 → 15.929</td><td>NOT_DEMONSTRATED</td></tr>
+<tr><td>32 / FULL_CACHE</td><td>433.101 → 409.513</td><td>12.720 → 11.225</td><td>16.467 → 18.585</td><td>STABLE_GAIN</td></tr>
+<tr><td>32 / OVERALL</td><td>465.203 → 410.792</td><td>14.652 → 11.264</td><td>14.389 → 18.541</td><td>STABLE_GAIN</td></tr>
+<tr><td>128 / ISO_CACHE</td><td>2263.746 → 2220.935</td><td>33.612 → 31.154</td><td>22.505 → 24.032</td><td>STABLE_GAIN</td></tr>
+<tr><td>128 / FULL_CACHE</td><td>1571.008 → 1700.789</td><td>31.539 → 29.465</td><td>24.530 → 26.023</td><td>NOT_DEMONSTRATED</td></tr>
+<tr><td>128 / OVERALL</td><td>2257.961 → 1563.163</td><td>33.540 → 29.738</td><td>22.559 → 25.818</td><td>STABLE_GAIN</td></tr>
+</table>
+<p>ISO_CACHE：其他可选模块关闭、缓存关/开；FULL_CACHE：其他主模块固定开启、缓存关/开；OVERALL：四后端轮询代理基线 / 全开网关。缓存开关的净效果不能与整个网关的总效果混为一谈。</p>
+<p>A 不启动语义依赖，B 启动 embedding/Qdrant/重排服务，所以这里是整套缓存启用的净效果，包含资源与调度状态变化；不是单独的线程数实验。不能用跨批次结果断言 4→16 线程的独立贡献。</p>
+<p>各场景 P95/P55、回源 TPOT、四对窗口提升率及小样本区间见 <a href="report.md">完整冻结报告</a> 和 <a href="paired-analysis.json">配对数据</a>。六场景区间未作多重比较校正，属于固定 Mock 的探索性结论，不是正式性能资格。</p>
+<h2>同一批最慢约 1% 请求的耗时分解</h2>
+<table>
+<tr><th>并发 / 场景 / 条件</th><th>尾部 N / 可观测回源 N</th><th>后端排队均值</th><th>Prefill 均值</th><th>首块等待均值</th><th>客户端其他时间均值</th></tr>
+<tr><td>32 / ISO_CACHE / A</td><td>36 / 36</td><td>0.000</td><td>266.874</td><td>205.109</td><td>7.408</td></tr>
+<tr><td>32 / ISO_CACHE / B</td><td>40 / 40</td><td>68.308</td><td>260.361</td><td>211.771</td><td>1.854</td></tr>
+<tr><td>32 / FULL_CACHE / A</td><td>41 / 41</td><td>0.000</td><td>265.864</td><td>166.324</td><td>8.130</td></tr>
+<tr><td>32 / FULL_CACHE / B</td><td>46 / 46</td><td>0.000</td><td>261.287</td><td>141.576</td><td>14.065</td></tr>
+<tr><td>32 / OVERALL / A</td><td>36 / 0</td><td>未观测</td><td>未观测</td><td>未观测</td><td>未观测</td></tr>
+<tr><td>32 / OVERALL / B</td><td>46 / 46</td><td>0.000</td><td>260.707</td><td>141.216</td><td>14.124</td></tr>
+<tr><td>128 / ISO_CACHE / A</td><td>60 / 60</td><td>1505.398</td><td>265.909</td><td>496.259</td><td>4.279</td></tr>
+<tr><td>128 / ISO_CACHE / B</td><td>64 / 64</td><td>1502.042</td><td>261.637</td><td>460.731</td><td>2.748</td></tr>
+<tr><td>128 / FULL_CACHE / A</td><td>63 / 63</td><td>959.919</td><td>259.873</td><td>411.106</td><td>2.699</td></tr>
+<tr><td>128 / FULL_CACHE / B</td><td>67 / 67</td><td>1260.292</td><td>219.077</td><td>384.605</td><td>2.199</td></tr>
+<tr><td>128 / OVERALL / A</td><td>60 / 0</td><td>未观测</td><td>未观测</td><td>未观测</td><td>未观测</td></tr>
+<tr><td>128 / OVERALL / B</td><td>67 / 67</td><td>1024.823</td><td>261.843</td><td>436.423</td><td>2.238</td></tr>
+</table>
+<p>单位 ms。这里是同一批尾部请求的分段平均值，不是各阶段 P99 相加；其他时间包含转发、连接、网关等待及网络等，不能全部视作输入预处理。未观测阶段不填零。完整解码大部分发生在首块之后，不能计入 TTFT。</p>
+<h2>TPOT 改善的组成</h2>
+<table>
+<tr><th>并发 / 场景</th><th>全请求均值改善 ms</th><th>回源均值差 ms</th><th>回放零值影响 ms</th><th>B 命中占比</th></tr>
+<tr><td>32 / ISO_CACHE</td><td>1.662</td><td>0.892</td><td>0.769</td><td>5.525%</td></tr>
+<tr><td>32 / FULL_CACHE</td><td>1.495</td><td>1.043</td><td>0.452</td><td>3.874%</td></tr>
+<tr><td>32 / OVERALL</td><td>3.388</td><td>2.905</td><td>0.483</td><td>4.115%</td></tr>
+<tr><td>128 / ISO_CACHE</td><td>2.458</td><td>1.786</td><td>0.672</td><td>2.112%</td></tr>
+<tr><td>128 / FULL_CACHE</td><td>2.074</td><td>1.355</td><td>0.719</td><td>2.381%</td></tr>
+<tr><td>128 / OVERALL</td><td>3.802</td><td>3.200</td><td>0.602</td><td>1.983%</td></tr>
+</table>
+<p>以上是按 B 回源均值拆分的算术组成，不能把回源均值变化都解释成缓存跳过生成，不能把单帧回放的 TPOT=0 解释为模型加速。</p>
+<h2>每组及整轮耗时</h2>
+<p>配置发压总时长：72 × 60 = 4320 秒；执行及原始离线分析总耗时：7603.371 秒。准备与第一次配置预检不在该总计时内。</p>
+<table>
+<tr><th>互不重复的组内阶段</th><th>72 组累计秒数</th></tr>
+<tr><td>dependency_start_seconds</td><td>71.526</td></tr>
+<tr><td>mock_start_seconds</td><td>150.327</td></tr>
+<tr><td>proxy_start_seconds</td><td>37.631</td></tr>
+<tr><td>warmup_seconds</td><td>493.108</td></tr>
+<tr><td>settle_seconds</td><td>144.034</td></tr>
+<tr><td>aiperf_process_seconds</td><td>6486.574</td></tr>
+<tr><td>origin_drain_seconds</td><td>1.582</td></tr>
+<tr><td>snapshots_excluding_drain_seconds</td><td>2.684</td></tr>
+<tr><td>teardown_seconds</td><td>128.143</td></tr>
+<tr><td>other_in_group_seconds</td><td>3.714</td></tr>
+</table>
+<p>AIPerf 总耗时包含启动注册、60 秒发压、响应排空和客户端退出；这些嵌套阶段在 <a href="timing-accounting.csv">timing-accounting.csv</a> 另列，不能再与 AIPerf 总耗时相加。原始 final_snapshots_seconds 含 post_client_origin_drain_seconds，本补充已扣除重叠。</p>
+<h2>主要问题和下一步方案</h2>
+<p>1. **尾延迟与命中须分开验收。** 对 P99 未稳定改善的场景，优先用上面的同请求分段定位排队、首块输出或客户端其他等待。128 全开环境应重点核对调度使用的负载、每次真实回源尝试、取消后的在途工作与计数释放；是否存在取消后负载低估，仍需单变量诊断确认，不能仅凭时延断言代码缺陷。</p>
+<p>2. **重排加速没有消除所有漏命中。** 对照 <a href="l3-counter-deltas.csv">L3 服务计数差值</a> 区分 timeout、busy、low_score、low_margin 与槽位/目标拒绝。对 low_margin 的 REPEAT，检查前两候选是否只是同围栏、同可验证答案的副本；只有证据成立才考虑去重后比较不同答案候选，并保留正负样本回归。不能直接放宽 0.92/0.08 校验换命中。</p>
+<p>3. **减少重复推理优先于继续堆并发。** 检查已有重排结果缓存/请求合并的实际复用与失效键；若仍是服务计算主导，再独立比较线程/槽位或推理后端。当前重排候选已经是 2，继续削减可能影响候选分差，不能称为等价提速。</p>
+<p>4. **筛查结果不直接当成稳定模块贡献。** 日志、指标、调度等单窗口成绩与 <a href="module-improvements-primary.csv">主口径提升 CSV</a> 仅描述本轮观测；模块差值不能简单相加为全开收益。若需改动某个非缓存模块，应先按同一输入做该模块配对重复，避免修复噪声。</p>
+<p>四个缓存场景是否全部支持整体稳定收益：**False**。未全部通过时继续保留缓存稳定性门槛，不进入后续 Prefill/新调度优化。</p>
+<p>本轮所有不利窗口均保留；两处离线准备核验失败未启动服务，相关记录保留在 preparation-attempt-01.json 与 offline-self-check-attempt-01.json。全部测试进程的闭合见原验收与 <a href="post-run-runtime-audit.json">运行后审计</a>。</p>
+<p><a href="report.html">完整原报告</a> · <a href="metrics-primary.csv">主指标 CSV</a> · <a href="module-improvements-primary.csv">模块提升 CSV</a> · <a href="timing-accounting.csv">计时 CSV</a> · <a href="same-tail-decomposition.csv">相同尾部拆分</a> · <a href="../../evidence-index.json">协议</a> · <a href="../../evidence-index.json">验收</a></p></html>

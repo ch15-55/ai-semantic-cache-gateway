@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased] — 2026-11-16 sealed L3 and truth benchmark publication
+
+- 发布显式完整 L3 检索、有界工作流、评分完整性、共享检索/重排和有限答案等价；保留默认开关及复用安全门。
+- 同步前一阶段回源 TTFT、重试归属、生命周期与成本修正，以及配置、测试和接口。
+- 新增可选请求答案 fixture Mock，保留原回显模式；发布 10×600 秒 AIPerf 长测及 v1–v4、真值对照和历史失败证据。
+- C64 固定真值 Mock 点估计达到 40/30；不声明跨轮、真实生成模型或完整 M16 通过。详见[发布记录](docs/experiments/current-results-20261116/README.md)。
+
 ## [Unreleased] — 2026-11-14 engineering source sync
 
 - 同步封存联合候选的流式缓存守卫、L3 生命周期与正常停止排空、请求级检索及容量诊断、Mock SSE 修复，以及对应测试和接口契约。

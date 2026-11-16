@@ -1,0 +1,129 @@
+{
+  "schema": "scoring-v3-m16-v1",
+  "checks": [
+    {
+      "command": [
+        "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\gateway-l3-scoring-v3.exe",
+        "-config",
+        "config/config.l3-complete.example.yaml",
+        "-check-config"
+      ],
+      "start_unix": 1794800504.2445412,
+      "end_unix": 1794800504.2760534,
+      "wall_seconds": 0.03151226043701172,
+      "exit_code": 0,
+      "log": "output\\scoring-v3-m16\\check-complete-example.log"
+    },
+    {
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        "tests/run-all.ps1"
+      ],
+      "start_unix": 1794800505.9049408,
+      "end_unix": 1794800661.6044586,
+      "wall_seconds": 155.6995177268982,
+      "exit_code": 0,
+      "log": "output\\scoring-v3-m16\\m16-run-all.log"
+    }
+  ],
+  "validation_lease": {
+    "pid": 34780,
+    "root": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\output\\scoring-v3-m16",
+    "created_unix": 1794800504.237931,
+    "request": "l3-scoring-v3 parent M16 functional regression",
+    "released_unix": 1794800662.4334195
+  },
+  "candidate": {
+    "path": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\gateway-l3-scoring-v3.exe",
+    "sha256": "0421be4e7c222d497dabe06017f09785ef3f7ce7e3569a778bbbea74fa75c336"
+  },
+  "m16_scope": "Default-mode functional regression, fixed Mock and L3 disabled; new complete-L3 behavior covered by Go HTTP regressions and parent real-dependency tests.",
+  "m16_processes": [
+    {
+      "role": "mock-a",
+      "pid": 21764,
+      "args": [
+        "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\mock-l3-validation.exe",
+        "-addr",
+        "127.0.0.1:9001",
+        "-node-id",
+        "mock-a",
+        "-base-latency-ms",
+        "120",
+        "-tpot-ms",
+        "8",
+        "-queue-threshold",
+        "16",
+        "-queue-slope-ms",
+        "40",
+        "-max-inflight",
+        "200"
+      ],
+      "started_unix": 1794800504.3357887
+    },
+    {
+      "role": "mock-b",
+      "pid": 10596,
+      "args": [
+        "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\mock-l3-validation.exe",
+        "-addr",
+        "127.0.0.1:9002",
+        "-node-id",
+        "mock-b",
+        "-base-latency-ms",
+        "260",
+        "-tpot-ms",
+        "14",
+        "-queue-threshold",
+        "16",
+        "-queue-slope-ms",
+        "40",
+        "-max-inflight",
+        "200"
+      ],
+      "started_unix": 1794800504.8677564
+    },
+    {
+      "role": "gateway",
+      "pid": 21008,
+      "args": [
+        "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\bin\\gateway-l3-scoring-v3.exe",
+        "-config",
+        "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\candidate\\output\\scoring-v3-m16\\m16-corrected\\m16-default-regression.yaml"
+      ],
+      "started_unix": 1794800505.3966548
+    }
+  ],
+  "remaining_validation_status": "PASS",
+  "m16_closed": [
+    {
+      "role": "gateway",
+      "pid": 21008,
+      "stop_requested_unix": 1794800661.6052513,
+      "forced": false,
+      "signal_exit": 0,
+      "exit_code": 0,
+      "exited_unix": 1794800661.8829567
+    },
+    {
+      "role": "mock-b",
+      "pid": 10596,
+      "stop_requested_unix": 1794800661.882963,
+      "forced": false,
+      "signal_exit": 0,
+      "exit_code": 0,
+      "exited_unix": 1794800662.1572242
+    },
+    {
+      "role": "mock-a",
+      "pid": 21764,
+      "stop_requested_unix": 1794800662.157229,
+      "forced": false,
+      "signal_exit": 0,
+      "exit_code": 0,
+      "exited_unix": 1794800662.4330318
+    }
+  ]
+}

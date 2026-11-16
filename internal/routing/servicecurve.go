@@ -466,8 +466,12 @@ type ServiceObservation struct {
 	// Class 是本次请求的输出长度档位（M7 的纯分类）。
 	Class OutputClass
 
-	// TTFTMS 是首 Token 延迟，**含网关排队**（毫秒）。<= 0 表示无样本。
+	// TTFTMS is time to first visible content in milliseconds. Legacy callers
+	// include gateway wait; TTFTFromUpstreamDispatch selects the backend scope.
+	// Values <= 0 mean no sample.
 	TTFTMS float64
+	// TTFTFromUpstreamDispatch excludes pre-dispatch gateway/L3 waiting.
+	TTFTFromUpstreamDispatch bool
 	// QueueWaitMS 是本次在网关等待队列里的停留时长（毫秒）。
 	QueueWaitMS float64
 	// Stage values are actual backend measurements returned after this request was routed.
@@ -688,6 +692,10 @@ type serviceCellState struct {
 	count int
 	dirty bool
 	agg   serviceCellAgg
+	// Cached aggregates expire with their oldest still-valid sample even when
+	// no new observation arrives for this backend/output class.
+	aggTTL    time.Duration
+	expiresAt time.Time
 
 	// lastPrefixHitTokens 是最近一次从 M4 读到的前缀命中累计值。
 	lastPrefixHitTokens float64
@@ -802,11 +810,13 @@ func (st *serviceCellState) read(now time.Time, cfg ServiceCurveConfig) (service
 		ttl = time.Duration(cfg.WindowTTLMS) * time.Millisecond
 	}
 
-	if st.dirty || len(st.ring) != window {
+	if st.dirty || len(st.ring) != window || st.aggTTL != ttl ||
+		(!st.expiresAt.IsZero() && now.After(st.expiresAt)) {
 		agg := serviceCellAgg{
 			prefixHitTokens: st.lastPrefixHitTokens,
 			prefixHitValid:  st.lastPrefixHitValid,
 		}
+		var expiresAt time.Time
 		var (
 			sumTTFT, sumTPOT, sumPrefill, sumQueue float64
 			sumStreams, sumReqs, sumTokens         float64
@@ -821,6 +831,12 @@ func (st *serviceCellState) read(now time.Time, cfg ServiceCurveConfig) (service
 			s := st.ring[(st.head-st.count+i+len(st.ring))%len(st.ring)]
 			if !s.at.IsZero() && ttl > 0 && now.Sub(s.at) > ttl {
 				continue
+			}
+			if !s.at.IsZero() && ttl > 0 {
+				at := s.at.Add(ttl)
+				if expiresAt.IsZero() || at.Before(expiresAt) {
+					expiresAt = at
+				}
 			}
 			agg.samples++
 			sumStreams += s.streams
@@ -899,6 +915,7 @@ func (st *serviceCellState) read(now time.Time, cfg ServiceCurveConfig) (service
 			agg.baseTPOTMS = 0
 		}
 		st.agg = agg
+		st.aggTTL, st.expiresAt = ttl, expiresAt
 		st.dirty = false
 	}
 	return st.agg, st.agg.samples > 0
@@ -1363,7 +1380,10 @@ func (s *Scheduler) ObserveDecode(obs ServiceObservation) {
 	} else if ttftQueueMode != "observed" && ttftQueueMode != "observed_shadow" && obs.TTFTMS > 0 && obs.PromptTokens > 0 {
 		// Preserve the frozen legacy path only. The observed model never treats
 		// end-to-first-content as a pure Prefill sample.
-		prefill := obs.TTFTMS - obs.QueueWaitMS
+		prefill := obs.TTFTMS
+		if !obs.TTFTFromUpstreamDispatch {
+			prefill -= obs.QueueWaitMS
+		}
 		if prefill > 0 {
 			sample.prefillMS = prefill / float64(obs.PromptTokens)
 		}

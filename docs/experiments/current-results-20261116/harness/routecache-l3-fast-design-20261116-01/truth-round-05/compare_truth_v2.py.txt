@@ -1,0 +1,107 @@
+"""C64 ABC/CBA: direct RR, frozen v3 and frozen v4; separately frozen truth fixture."""
+import argparse,copy,hashlib,importlib.util,json,sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.dont_write_bytecode=True
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parent
+sys.path.insert(0,str(HERE))
+spec=importlib.util.spec_from_file_location('bounded_base',ROOT/'compare_v2.py')
+base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
+screen=base.base.screen
+V3=ROOT/'candidate/bin/gateway-l3-scoring-v3.exe'
+V4=ROOT/'candidate/bin/gateway-l3-equivalence-v4.exe'
+MOCK=ROOT/'candidate/bin/mock-truth-v1.exe'
+original_design=base.design
+original_bind=screen.bind_modules
+
+def design(stage,threads=16,slots=16,feature=None):
+    parent,old,old_configs,runtimes=original_design(stage,threads,slots,feature)
+    arms=[];configs={};profiles={}
+    for seq,(round_number,letter) in enumerate([(1,'A'),(1,'B'),(1,'C'),(2,'C'),(2,'B'),(2,'A')],1):
+        template=old[0 if letter=='A' else 1]
+        arm=copy.deepcopy(template)
+        setting={'A':'direct','B':'gateway_v3','C':'gateway_v4'}[letter]
+        name=f'T{round_number}{letter}'
+        arm.update(name=name,setting=setting,gateway_binary=str(V3 if letter=='B' else V4),
+            version=letter,round=round_number,sequence_global=seq,order=seq,
+            block='ABC' if round_number==1 else 'CBA',block_index=round_number,
+            pair_id=f'TRUTH_R{round_number}',reference=None if letter=='A' else f'T{round_number}A',
+            title=f'C64 truth fixture {setting}',gateway_source_receipt=str(ROOT/f'source-seal-{"03" if letter=="B" else "04"}/receipt.json'))
+        arms.append(arm)
+        configs[name]=copy.deepcopy(old_configs[template['name']])
+        profiles[setting]=copy.deepcopy(runtimes[template['setting']])
+    return parent,arms,configs,profiles
+
+def bind_modules(root,manifest,owned_start_hook=None):
+    import audit_v2 as audit
+    runner,analyzer,pairing=original_bind(root,manifest,owned_start_hook)
+    runner.gateway_for=lambda arm:Path(arm['gateway_binary'])
+    original_start=runner.Arm.start
+    def start(arm,role,command):
+        command=list(command)
+        if role.startswith('mock-'):
+            command[0]=str(MOCK)
+            command.extend(['-answer-fixture',str(HERE/'answers.json'),'-answer-fixture-miss','reject'])
+        return original_start(arm,role,command)
+    runner.Arm.start=start
+    return runner,audit.bind(screen,root,manifest,analyzer),pairing
+
+screen.design=design
+screen.bind_modules=bind_modules
+
+def prepare(name):
+    import audit_v2 as audit
+    base.prepare(SimpleNamespace(name=name,gateway=str(V4),source_receipt=str(ROOT/'source-seal-04/receipt.json')))
+    root=screen.campaign_path(name)
+    protocol=screen.read(root/'protocol.json')
+    protocol.update(schema='truth-control-c64-abc-cba-v1',scope='Independent deterministic configuration truth fixture; original 50/50 input; frozen v3/v4 gateway comparison',
+        windows=6,pairs=2,order=[f'T{r}{v}' for r,v in [(1,'A'),(1,'B'),(1,'C'),(2,'C'),(2,'B'),(2,'A')]],
+        comparisons={'A':'true direct RR','B':'frozen v3 gateway','C':'frozen v4 gateway'},
+        inference='Two mirrored descriptive repetitions; no confidence interval or stable formal 40/30 qualification',
+        authorization='User selected new truth control: 1800 seconds, 512 dimensions, 2 candidates, 10000 entries; preserve original workload and compare old/new gateways',
+        quality='Every output exact-hash checked against frozen independent oracle; every origin fixture match/decode count checked; separate fresh-cache 36-case neighboring controls for each variant',
+        input_contract='Original 65536 full request payloads, ordering and labels unchanged; NEW arithmetic independently recomputed; repeat answers derived from active frozen config',
+        response_contract=screen.read(HERE/'fixture-receipt.json')['response_contract'],
+        repeat_hit_target=1/3,targets={'ttft_p99_reduction':.40,'tpot_all_mean_reduction':.30},
+        supplemental_controls={'count':36,'concurrency':4,'fresh_cache':True,'prime_count':4,'included_in_performance':False,'order':['QA','QB','QC']},
+        final_acceptance=False)
+    protocol['mock'].update(binary=str(MOCK),answer_fixture=str(HERE/'answers.json'),answer_fixture_miss='reject')
+    screen.save(root/'protocol.json',protocol)
+    manifest=screen.read(root/'manifest.json')
+    qualities=[]
+    for letter in ('A','B','C'):
+        arm=copy.deepcopy(next(a for a in manifest['arms'] if a['name']=='T1'+letter))
+        arm.update(name='Q'+letter,concurrency=4,phase='supplemental-truth-controls',pair_id='',reference=None)
+        screen.save(root/'configs'/(arm['name']+'.json'),screen.read(root/'configs'/('T1'+letter+'.json')))
+        manifest['config_sha256'][arm['name']]=screen.sha(root/'configs'/(arm['name']+'.json'))
+        qualities.append(arm)
+    source=audit.analyzer_source((screen.LEGACY/'analyze.py').read_text('utf-8'))
+    with (HERE/'effective-analyzer-v2.py').open('x',encoding='utf-8',newline='\n') as f:f.write(source)
+    extras=[Path(__file__),HERE/'audit.py',HERE/'audit_v2.py',HERE/'quality.py',HERE/'make_fixture.py',HERE/'fixture-receipt.json',
+            HERE/'answers.json',HERE/'oracle.jsonl',HERE/'prime-oracle.json',HERE/'controls.json',HERE/'effective-analyzer-v2.py',
+            V3,MOCK,ROOT/'source-seal-03/receipt.json',ROOT/'source-seal-03/source.zip',
+            ROOT/'source-seal-05/receipt.json',ROOT/'source-seal-05/m13-overlay.zip']
+    mock_receipt=screen.read(ROOT/'source-seal-05/receipt.json')
+    extras.extend(ROOT/'candidate'/p for p in mock_receipt['files'])
+    fixture_receipt=screen.read(HERE/'fixture-receipt.json')
+    extras.extend(Path(p) for p in fixture_receipt['dependencies'])
+    for p in extras:manifest['artifacts'][str(p.resolve())]=screen.sha(p)
+    manifest.update(schema=protocol['schema'],protocol_sha256=screen.sha(root/'protocol.json'),mock=protocol['mock'],
+        mock_sha256=hashlib.sha256(json.dumps(protocol['mock'],sort_keys=True).encode()).hexdigest(),
+        truth_fixture_sha256=screen.sha(HERE/'answers.json'),truth_analyzer_sha256=hashlib.sha256(source.encode()).hexdigest(),
+        quality_arms=qualities,authorization=protocol['authorization'],owner='truth-control-parent')
+    screen.save(root/'manifest.json',manifest)
+    screen.verify_frozen(root,manifest)
+    print(json.dumps(dict(status='FROZEN_TRUTH_CONTROL',root=str(root),windows=6,quality_cases=108,
+        mock_sha256=screen.sha(MOCK),v3_sha256=screen.sha(V3),v4_sha256=screen.sha(V4))),flush=True)
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser();parser.add_argument('command',choices=['prepare','run','quality']);parser.add_argument('--name',required=True)
+    args=parser.parse_args()
+    if args.command=='prepare':prepare(args.name)
+    elif args.command=='run':screen.run(SimpleNamespace(name=args.name,execute=True))
+    else:
+        import quality
+        quality.run(screen,args.name)

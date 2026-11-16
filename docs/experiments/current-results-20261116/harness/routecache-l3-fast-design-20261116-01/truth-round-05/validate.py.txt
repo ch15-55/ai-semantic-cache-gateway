@@ -1,0 +1,31 @@
+"""Owned build/check run; keep every command result and release only our lease."""
+from pathlib import Path
+import hashlib,json,os,subprocess,time
+
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parent
+SOURCE=ROOT/'candidate'
+LOCK=ROOT.parent/'routecache-performance-runtime.lock.json'
+OUT=HERE/('validation-'+time.strftime('%Y%m%d-%H%M%S'))
+OUT.mkdir(exist_ok=False)
+owner=dict(pid=os.getpid(),root=str(OUT),created_unix=time.time(),request='M13 truth fixture build and validation')
+commands=[['go','test','./services/mock-backend/...','-count=1','-timeout','3m'],
+          ['go','build','./...'],['go','test','./...','-timeout','5m'],
+          ['go','run','./tools/structurecheck','-root',str(SOURCE)],
+          ['go','build','-o','bin/mock-truth-v1.exe','./services/mock-backend']]
+rows=[]
+with LOCK.open('x',encoding='utf-8') as f:json.dump(owner,f)
+try:
+    for i,command in enumerate(commands):
+        started=time.time()
+        result=subprocess.run(command,cwd=SOURCE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+                              env=dict(os.environ,GOMAXPROCS='4'),creationflags=subprocess.CREATE_NO_WINDOW)
+        log=OUT/f'{i+1:02}.log';log.write_bytes(result.stdout)
+        row=dict(command=command,exit_code=result.returncode,seconds=time.time()-started,log=log.name,
+                 log_sha256=hashlib.sha256(result.stdout).hexdigest())
+        rows.append(row)
+        (OUT/'receipt.json').write_text(json.dumps(dict(owner=owner,checks=rows),indent=2),encoding='utf-8')
+        print(json.dumps(row),flush=True)
+        if result.returncode:raise RuntimeError('Check failed; log preserved')
+finally:
+    if LOCK.exists() and json.loads(LOCK.read_text('utf-8'))==owner:LOCK.unlink()

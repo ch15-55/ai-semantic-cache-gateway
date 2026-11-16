@@ -1,0 +1,122 @@
+"""Summarize only measured records; truth/control evidence remains separate."""
+from pathlib import Path
+import collections,hashlib,json,math,statistics,time
+
+HERE=Path(__file__).resolve().parent
+ROOT=HERE.parent
+CAMPAIGN=ROOT.parent/'rc4030-perf/truth02'
+read=lambda p:json.loads(p.read_text('utf-8-sig'))
+def sha(p):
+    with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+def percentile(values,p):
+    a=sorted(values);return a[max(0,math.ceil(p*len(a))-1)] if a else None
+def metrics(rows,summaries):
+    good=[r for r in rows if r['success']]
+    repeat=[r for r in good if r['cohort']=='REPEAT']
+    origins=[r for r in good if r['origin']]
+    return dict(requests=len(rows),errors=len(rows)-len(good),ttft_p99_ms=percentile([r['raw_ttft_ms'] for r in good],.99),
+        tpot_all_mean=statistics.mean(r['tpot_ms'] for r in good),tpot_origin_mean=statistics.mean(r['tpot_ms'] for r in origins),
+        raw_tpot_all_mean=statistics.mean(r['raw_first_last_tpot_ms'] for r in good),
+        rps=sum(s['native_request_count'] for s in summaries)/sum(s['native_benchmark_seconds'] for s in summaries),
+        repeat=len(repeat),repeat_hits=sum(r['cached'] for r in repeat),repeat_hit_rate=sum(r['cached'] for r in repeat)/len(repeat),
+        hits=sum(r['cached'] for r in good),new_reuse=sum(r['cohort']=='NEW' and r['cached'] for r in rows),
+        wrong_output=sum(not r['truth_correct'] for r in good),wrong_reuse=sum(r['cached'] and not r['truth_correct'] for r in rows),
+        semantic_reasons=dict(collections.Counter((r.get('gateway_observation') or {}).get('semantic_reason') for r in repeat)),
+        output_events_origin=dict(collections.Counter(r['content_events'] for r in origins)))
+def improvement(a,b):
+    return dict(ttft_p99_reduction=1-b['ttft_p99_ms']/a['ttft_p99_ms'],tpot_all_mean_reduction=1-b['tpot_all_mean']/a['tpot_all_mean'],rps_increase=b['rps']/a['rps']-1)
+
+def main():
+    manifest=read(CAMPAIGN/'manifest.json');closed=read(CAMPAIGN/'runtime-ended.json');quality=read(CAMPAIGN/'quality-ledger.json')
+    assert closed['complete'] and quality['complete']
+    rows={a['name']:read(CAMPAIGN/'runs'/a['name']/'requests-audited.json') for a in manifest['arms']}
+    summaries={a['name']:read(CAMPAIGN/'runs'/a['name']/'analysis.json') for a in manifest['arms']}
+    windows={name:metrics(rs,[summaries[name]]) for name,rs in rows.items()}
+    pools={v:metrics([r for a in manifest['arms'] if a['version']==v for r in rows[a['name']]],
+                    [summaries[a['name']] for a in manifest['arms'] if a['version']==v]) for v in 'ABC'}
+    gains={v:improvement(pools['A'],pools[v]) for v in 'BC'}
+    pairs={str(n):{v:improvement(windows[f'T{n}A'],windows[f'T{n}{v}']) for v in 'BC'} for n in (1,2)}
+    common=set.intersection(*[{r['session_id'] for r in rs} for rs in rows.values()])
+    matched={v:metrics([r for a in manifest['arms'] if a['version']==v for r in rows[a['name']] if r['session_id'] in common],
+                      [summaries[a['name']] for a in manifest['arms'] if a['version']==v]) for v in 'ABC'}
+    # Subset latency/TPOT is meaningful; whole-window RPS must not be relabeled as subset throughput.
+    for entry in matched.values():entry.pop('rps')
+    failures=[];control_coverage={}
+    for result in quality['results']:
+        control_rows=read(CAMPAIGN/'runs'/result['name']/'controls-results.json')
+        positives=[r for r in control_rows if r['kind']=='positive']
+        control_coverage[result['name']]=dict(cases=len(control_rows),cached=sum(r.get('cached',False) for r in control_rows),
+            positive_paraphrases=len(positives),positive_hits=sum(r.get('cached',False) for r in positives),
+            interpretation='Output-correct and wrong-reuse checks only; positive recall remains separately reported')
+        for r in control_rows:
+            if not r['correct']:failures.append(dict(variant=result['name'],**r))
+    point=all(gains['C'][k]>=v for k,v in [('ttft_p99_reduction',.4),('tpot_all_mean_reduction',.3)]) and pools['C']['repeat_hit_rate']>=1/3
+    repeated=all(pairs[str(n)]['C']['ttft_p99_reduction']>=.4 and pairs[str(n)]['C']['tpot_all_mean_reduction']>=.3 and windows[f'T{n}C']['repeat_hit_rate']>=1/3 for n in (1,2))
+    safety=quality['passed'] and all(x['wrong_output']==x['wrong_reuse']==x['new_reuse']==x['errors']==0 for x in pools.values())
+    history=[]
+    for version,path,letter in [('v1','RESULTS.json','D'),('v2','RESULTS-V2.json','B'),('v3','scoring-round-03/results.json','B'),('v4','scoring-round-04/results.json','B')]:
+        prior=read(ROOT/path)
+        arm=next(a for a in prior['arms'] if a['arm']==letter)
+        history.append(dict(round=version,protocol='original echo Mock',p99_reduction=arm['p99_reduction'],
+                            tpot_reduction=arm['tpot_reduction'],repeat_hit_rate=arm['repeat_hit_rate'],source=path))
+    out=dict(schema='truth-control-result-v1',created_unix=time.time(),manifest_sha256=sha(CAMPAIGN/'manifest.json'),
+        windows=windows,pooled=pools,gains_vs_direct=gains,gains_v4_vs_v3=improvement(pools['B'],pools['C']),pairs=pairs,
+        common_prefix_requests=len(common),common_prefix_metrics=matched,quality=quality,control_failures=failures,control_coverage=control_coverage,history=history,
+        accounting=dict(qualified_main_requests=sum(m['requests'] for m in pools.values()),control_requests=sum(q['cases'] for q in quality['results']),
+                        failed_attempt_requests=1210,excluded_primes_current_main=24,excluded_primes_controls=12,excluded_primes_failed_attempt=4),
+        gates=dict(pooled_numeric_40_30_and_one_third=point,both_repetitions_meet_targets=repeated,independent_truth_and_safety=safety,
+                   formal_stability=False,real_model=False),
+        conclusion='CONTROLLED_MOCK_POINT_TARGET_MET_STABILITY_UNQUALIFIED' if point and repeated and safety else 'TARGET_NOT_QUALIFIED',
+        gateway_code_change_this_round=False,mock_change='Explicit source-bound answer fixture; latency/work-unit model unchanged',
+        limits=['Two repetitions only; no formal stability interval','Generation is Mock; neural embedding/rerank use GPU',
+                'All-request mean TPOT includes cache replay zeros; origin decode reported separately',
+                'Old lfc01-lfc04 echo-body results remain separate and cannot be pooled with this truth-body protocol',
+                'All supplemental controls were MISS, including 4 positive paraphrases per gateway; the main workload hit rate is not a generalization guarantee',
+                'Previously recorded M16 full suite remains 9/10 with isolated P1 routing pass; not rerun or relabeled here'])
+    (HERE/'results.json').write_text(json.dumps(out,ensure_ascii=False,indent=2),encoding='utf-8')
+    headline='新真值 Mock 两轮均达到 40/30，独立控制通过' if point and repeated and safety else '尚未通过本轮目标门槛'
+    lines=['# 配置真值对照：64 并发','',f"结论：**{headline}**。本轮新增 Mock 的独立答案对照，网关分别使用封存 v3/v4 二进制。",'',
+        'AIPerf 0.13.0，ABC / CBA 两轮，每窗 60 秒；每窗冷缓存、相同四条预热、原 50% NEW / 50% REPEAT 请求顺序。',
+        '原 65,536 条请求未改。配置真值为 L2 TTL 1800秒、向量512维、重排2候选、L1容量10000条；NEW 整数题逐式计算。',
+        '每响应128个模拟输出单位，16个SSE正文事件；短答案尾部补空格，核验器按完整正文哈希逐请求检查。','',
+        '| 版本 | 请求数 | TTFT P99 ms | 平均TPOT | 回源平均TPOT | RPS | REPEAT命中 |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for v,title in [('A','直连RR'),('B','v3'),('C','v4')]:
+        m=pools[v];lines.append(f"| {title} | {m['requests']} | {m['ttft_p99_ms']:.2f} | {m['tpot_all_mean']:.3f} | {m['tpot_origin_mean']:.3f} | {m['rps']:.2f} | {m['repeat_hits']}/{m['repeat']} ({m['repeat_hit_rate']:.2%}) |")
+    lines+=['','TPOT 单位为 ms/模拟输出单位，全请求均值包含缓存回放零值。','', '| 对比 | P99降低 | 平均TPOT降低 | RPS提高 |','| --- | ---: | ---: | ---: |']
+    for name,g in [('v3 vs RR',gains['B']),('v4 vs RR',gains['C']),('v4 vs v3',out['gains_v4_vs_v3'])]:lines.append(f"| {name} | {g['ttft_p99_reduction']:.2%} | {g['tpot_all_mean_reduction']:.2%} | {g['rps_increase']:.2%} |")
+    lines+=['','逐轮 v4 相对直连：','']
+    for n in (1,2):
+        g=pairs[str(n)]['C'];m=windows[f'T{n}C'];lines.append(f"- 第{n}轮：P99降低{g['ttft_p99_reduction']:.2%}，TPOT降低{g['tpot_all_mean_reduction']:.2%}；REPEAT命中{m['repeat_hits']}/{m['repeat']}。")
+    lines+=['','另行验证 36 个邻近问题 × 3 个版本；主测与控制样本不混合。', '',
+            '| 控制版本 | 答案正确 | 错误复用 | HTTP/SSE错误 |', '| --- | ---: | ---: | ---: |']
+    for q in quality['results']:lines.append(f"| {q['name']} | {q['correct']}/{q['cases']} | {q['wrong_reuse']} | {q['errors']} |")
+    lines+=['',
+            f"主测错误输出 {sum(m['wrong_output'] for m in pools.values())}；错误复用 {sum(m['wrong_reuse'] for m in pools.values())}；NEW复用 {sum(m['new_reuse'] for m in pools.values())}。",'',
+            '补充控制全部走回源。两版各4个新的等价问法也全部MISS：这些检查验证了已测相邻问题没有错误复用，但暴露了新问法的召回缺口。不能把主负载85%左右的命中率推广到任意问法。', '',
+            f'各窗共同输入前缀 {len(common)} 条；匹配请求的延迟与TPOT见 results.json，未把整窗RPS当成子集吞吐。','',
+            'v4 的 REPEAT 决策原因：`'+json.dumps(pools['C']['semantic_reasons'],ensure_ascii=False)+'`。','',
+            '主要发现：旧版在新真值协议下已经达到84.93%命中率。原Mock把不同问句和节点回显进答案，使同一配置事实形成不同回答；这解释了原负载的大量低分差拒绝。新版对旧版的额外收益很小，不能把更换答案协议带来的整体涨幅算作新版算法优化。', '',
+            '## 验证与边界','',
+            '- 新增 M13 定向测试、M13全包测试、go build ./...、go test ./...、结构检查通过。首次全包测试发现异步日志串扰，失败日志保留，修复测试排空后重跑通过。',
+            '- 两轮是描述性对照，不构成长期稳定性或真实模型/双卡部署验收。旧 M16 全功能回归9/10的问题保留，不冒充全通过。',
+            '- 原回显 Mock 的 v4 成绩为 P99降低48.17%、平均TPOT降低25.66%、REPEAT命中175/843。新协议正文改变，不能把跨协议差额全算作本轮网关优化。','',
+            '## 证据','',
+            '- [原始活动目录](../../rc4030-perf/truth02/manifest.json)',
+            '- [详细结果](results.json)、[fixture来源与哈希](fixture-receipt.json)、[补充控制](controls.json)',
+            '- [本轮M13源码封存](../source-seal-05/receipt.json)、[旧网关封存](../source-seal-03/receipt.json)、[新网关封存](../source-seal-04/receipt.json)',
+            '- [上一轮报告](../scoring-round-04/report.md)',
+            '- truth01 首个基线窗因请求ID无法关联而审计失败，原记录保留；完整请求哈希只读诊断证实1210/1210唯一回源映射，truth02使用预先封存的新关联审计重新执行。']
+    lines+=['','## 累计轮次交接','',
+            '各轮比例均相对该轮同时测试的直连基线。不同轮次不相加；新真值协议与旧回显协议分开。','',
+            '| 轮次 | 协议 | P99降低 | 平均TPOT降低 | REPEAT命中率 |','| --- | --- | ---: | ---: | ---: |']
+    for entry in history:lines.append(f"| {entry['round']} | 原回显Mock | {entry['p99_reduction']:.2%} | {entry['tpot_reduction']:.2%} | {entry['repeat_hit_rate']:.2%} |")
+    for v in 'BC':lines.append(f"| 本轮 {'v3' if v=='B' else 'v4'} | 独立真值Mock | {gains[v]['ttft_p99_reduction']:.2%} | {gains[v]['tpot_all_mean_reduction']:.2%} | {pools[v]['repeat_hit_rate']:.2%} |")
+    lines+=['', '旧版与新版在相同新真值对照下的差异见上表，不把更换答案fixture造成的变化归为新版代码的额外收益。',
+            '计数账：`'+json.dumps(out['accounting'],ensure_ascii=False)+'`。',
+            '本轮构建只改 M13 和接口文档；下一轮接手先核对 STATUS.json、source-seal-03/04/05、fixture-receipt.json、truth02/manifest.json 与 final-check.json。保留所有失败证据。']
+    if failures:lines+=['','## 控制失败','',json.dumps(failures,ensure_ascii=False,indent=2)]
+    (HERE/'report.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
+    print(json.dumps(dict(pooled=pools,gains=gains,pairs=pairs,quality=quality,gates=out['gates'],conclusion=out['conclusion']),ensure_ascii=False))
+
+if __name__=='__main__':main()

@@ -1,5 +1,10 @@
 # 接口文档 · M12 进程装配
 
+2026-11-15 成本开关装配：M12 将 M0 `cache.l3.coalesce_profiles` 与
+`cache.l3.canonical_rerank_order` 原样传至 M8 `SemanticOptions.CoalesceProfiles`
+与 `CanonicalRerankOrder`。缺省 false 不变；组合根不合并任务、不重排文档，
+不改评分、安全围栏或服务线程数。
+
 2026-11-13 生命周期配置装配：新增 `semantic_lifecycle.go` 的 `semanticLifecycleOptions`，将 M0 的 eviction/query_memo 字段原样映射到 M8 同名 Options，仅将毫秒转为 time.Duration。零权重和关闭开关保持原样，不在组合根默认化、筛选候选或执行删除。所有后台维护仍由原 RunSemantic worker 拥有。
 
 同轮在 `semanticDependencyOptions` 中原样传递 `vector_store.scroll_page_size`；0 的后台分页默认值由 M8 收敛。保持三依赖响应预算、前台查询预算与停止预算的装配值。
@@ -24,6 +29,12 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### L3 完整判定（2026-11-16）
+
+v2装配 `CompleteLookupMaxWorkflows`：原样把M0非负值传给M8，0采用M8默认64；不改变实际模型/向量并发、后台队列、M3超时及原HTTP请求体上限。
+
+2026-11-16 完整判定装配：将 M0 `cache.l3.complete_lookup` 原样映射为 M8 `SemanticOptions.CompleteLookup`，默认 false。QueryBudget/SyncBudget 数值仍原样传递，前台豁免由 M8/M11 执行，不能在组合根清零后台或依赖故障预算。GPU 推理服务独立配置与验证，不在网关装配中隐式下载、替换模型或分配设备。
 
 ### 被动容量观察闭环（2026-11-14，待窗口验证）
 
@@ -261,6 +272,10 @@ go func() { <-ctx.Done(); close(stopJanitor) }()
 越界时应怎么办：需要一个新的启动开关或新的可选组件 → 这是 M12 单模块改动（外加 M0 加配置字段、新组件自己的模块）。**但如果新组件需要访问其他模块的内部状态，那就是依赖方向被破坏了**，停下来按铁律 5 报告。
 
 ## 变更记录
+
+2026-11-16 v2：装配独立完整workflow容量，默认64，仅在完整模式生效。
+
+2026-11-16：新增缺省关闭的 L3 完整判定契约，细节见本页「L3 完整判定」；保留取消、依赖故障与有界资源保护。
 
 2026-11-14：增加独立默认关闭的被动容量观察契约；源码及定向测试已准备，Go/原生验证 NOT_RUN，详见上节。
 

@@ -408,6 +408,8 @@ func run() error {
 				FusedCandidates:      l3.FusedCandidates,
 				RerankCandidates:     l3.RerankCandidates,
 				QueryBudget:          time.Duration(l3.QueryBudgetMS) * time.Millisecond,
+				CompleteLookup:       l3.CompleteLookup,
+				CompleteLookupMaxWorkflows: int(l3.CompleteLookupMaxWorkflows),
 				SyncBudget:           time.Duration(l3.SyncBudgetMS) * time.Millisecond,
 				ProfileQueueCapacity: l3.ProfileQueueCapacity,
 				MaxEntries:           l3.MaxEntries,
@@ -424,6 +426,8 @@ func run() error {
 				Tuning:      l3TuningOpts,
 
 				SuppressAmbiguousWriteback:   l3.SuppressAmbiguousWriteback,
+				CoalesceProfiles:             l3.CoalesceProfiles,
+				CanonicalRerankOrder:         l3.CanonicalRerankOrder,
 				GracefulProfileSearchRefresh: l3.GracefulProfileSearchRefresh,
 				GracefulIndexSearchRefresh:   l3.GracefulIndexSearchRefresh,
 				DisableVectorSnapshotWarm:    l3.DisableVectorSnapshotWarm,

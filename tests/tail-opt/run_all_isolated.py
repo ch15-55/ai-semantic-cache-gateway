@@ -28,11 +28,12 @@ def main():
     while gp in [9001, 9002, 9003]:
         gp = base.free_port()
     cfg = (base.ROOT / "config/config.nogate.yaml").read_text(encoding="utf-8")
-    cfg = cfg.replace("  allow_anonymous: false", "  trusted_proxies: [127.0.0.1/32]\n  allow_anonymous: false", 1)
+    cfg = cfg.replace("  allow_anonymous: false", "  admin_api_keys: [sk-test-admin-local-only]\n  trusted_proxies: [127.0.0.1/32]\n  allow_anonymous: false", 1)
     config = out / "gateway.yaml"
     config.write_text(cfg, encoding="utf-8")
     env = dict(MAAS_GATEWAY_PROJECT_ROOT=str(base.ROOT), MAAS_GATEWAY_ARTIFACTS_ROOT=str(out / "checks"),
-        GATEWAY_BASE=f"http://127.0.0.1:{gp}", GATEWAY_KEY="sk-dev-local-only", GATEWAY_MODEL="qwen2.5-14b-instruct")
+        GATEWAY_BASE=f"http://127.0.0.1:{gp}", GATEWAY_KEY="sk-dev-local-only", GATEWAY_ADMIN_KEY="sk-test-admin-local-only",
+        GATEWAY_MODEL="qwen2.5-14b-instruct")
     owned = []
     result = dict(state="starting", gateway_port=gp, mock_ports=[9001,9002,9003])
     try:

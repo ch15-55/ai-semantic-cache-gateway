@@ -93,8 +93,8 @@ func (s *Server) recordRequestMetrics(fields map[string]any, start time.Time) {
 			// 用 0 当实际值会画出一条贴着 y=x 的假直线，
 			// 而那正是"预测很准"的图形特征——一个会导致错误结论的假象。
 			if tier, ok := metrics.NormalizeTier(decisionTier(fields)); ok {
-				if predicted, ok := fields["predicted_ttft_ms"].(float64); ok {
-					observePredictionError(s.metrics, metrics.KindTTFT, tier, predicted, float64(ttftDuration.Milliseconds()), true)
+				if predicted, ok := fields["predicted_ttft_ms"].(float64); ok && fields["ttft_prediction_residual_valid"] == true {
+					observePredictionError(s.metrics, metrics.KindTTFT, tier, predicted, upstreamFirstVisibleTTFTMS(fields), true)
 				}
 			}
 		}
@@ -114,10 +114,8 @@ func addTTFTPredictionResidual(fields map[string]any) {
 	if status < 200 || status >= 300 || terminal != "" {
 		return
 	}
-	if stream, _ := fields["stream"].(bool); stream {
-		if complete, _ := fields["backend_generation_complete"].(bool); !complete {
-			return
-		}
+	if stream, _ := fields["stream"].(bool); !stream || fields["backend_generation_complete"] != true {
+		return
 	}
 	cacheStatus, _ := fields["cache_status"].(string)
 	if cacheStatus == "HIT" || cacheStatus == "MERGED" || cacheStatus == "STORED_HIT" || cacheStatus == "MERGE_WAITER" {
@@ -127,18 +125,7 @@ func addTTFTPredictionResidual(fields map[string]any) {
 	if !predictedOK || predicted <= 0 || math.IsNaN(predicted) || math.IsInf(predicted, 0) {
 		return
 	}
-	actual := 0.0
-	// Streaming backend requests expose first_visible_ttft_ns. `ttft_ns` on
-	// the cache tee is the first cache write, which may precede visible text.
-	if ns, ok := fields["first_visible_ttft_ns"].(int64); ok && ns > 0 {
-		actual = float64(ns) / float64(time.Millisecond)
-	} else if metricBackend, _ := fields["ttft_metric_backend_id"].(string); metricBackend != "cache" {
-		if ns, ok := fields["ttft_ns"].(int64); ok && ns > 0 {
-			actual = float64(ns) / float64(time.Millisecond)
-		} else if ms, ok := fields["ttft_ms"].(int64); ok && ms > 0 {
-			actual = float64(ms)
-		}
-	}
+	actual := upstreamFirstVisibleTTFTMS(fields)
 	if actual <= 0 {
 		return
 	}

@@ -27,7 +27,7 @@
 
 | 路径 | 允许读写 |
 | --- | --- |
-| `internal/api/ingress_timing.go`、`internal/api/scalar_observation.go`、`internal/api/server.go`、`request_execution.go`、`errors.go`、`retry.go`、`cache_handler.go`、`observability.go`、`affinity.go`、`admin_models.go`、`test_fixture.go`、`response_commit.go` | ✅ 本模块 |
+| `internal/api/ingress_timing.go`、`internal/api/scalar_observation.go`、`internal/api/upstream_timing.go`、`internal/api/server.go`、`request_execution.go`、`errors.go`、`retry.go`、`cache_handler.go`、`observability.go`、`affinity.go`、`admin_models.go`、`test_fixture.go`、`response_commit.go` | ✅ 本模块 |
 | `internal/api/*_test.go` | ✅ 本模块 |
 | `internal/api/ordinary_stream.go` | ✅ 隔离 ordinary-lifecycle 候选的唯一读取 pump、真实 cleanup/join/归还屏障及 request-local fixture 观察缝 |
 | `internal/backend/`、`internal/cache/`、`internal/registry/`、`internal/routing/`、`internal/prefix/`、`internal/ratelimit/`、`internal/metrics/`、`internal/accesslog/`、`internal/estimate/` | ❌ 只通过各自接口文档描述的接口调用，**不修改** |
@@ -36,6 +36,24 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### L3 完整判定（2026-11-16）
+
+v2：M8的独立完整workflow容量默认64，每调用计数；满额仍按现有failure-open路径回源并记录 `semantic_decision_complete=false`，不伪装已完成MISS、不新增HTTP枚举。已接纳工作等待真实模型槽，父取消/Reset/关闭可取消；M11的原请求体上限（缺省8MiB）不变。该界限约束新增L3等待，不替代HTTP/租户/上游及exact-singleflight各自的并发边界。
+
+2026-11-16 完整 L3 判定：显式 `cache.l3.complete_lookup=true` 时，前台调用不添加 SyncBudget/QueryBudget 性能 deadline，父请求取消保持；该模式覆盖 `execution_core` 与 `overlap_upstream` 的提前回源行为。支持 complete-replay 的流式精确 MISS 先 Join，再由唯一 leader 完整查 L3；HIT 完成并唤醒原 flight 后回放，MISS/故障才进入既有唯一上游链。非流式与 live-fanout 保持原串行语义查找/合并行为。HTTP 路由、状态码、缓存头枚举不变。
+
+仅该模式新增无正文标量 `semantic_complete_lookup=true`、`semantic_performance_budget_ms=0`、`semantic_decision_complete`。最后一项来自 M8 的真实完成事实或已完成 HIT；false 包含未观测/错误/取消/资源拒绝，不能计为完整语义 MISS。旧 `semantic_reason/semantic_timeout/semantic_failure_open` 保留，`semantic_sync_budget_ms` 不再把未生效的配置值当成实际预算。现有按请求启用的 Observer 与阶段统计继续可用。
+
+2026-11-15 重试工作归属收口：失败尝试沿原顺序同步关闭实际响应、结算该实例的在途与失败，再用该次 `endpointID` / `Decision.OutputClass` 调用 M7 `FinishWork`；必须在重新 `PickExcluding` 和替换实例身份之前完成。下一次选点不读取已结束尝试的 Token 工作量，容量释放事件也不借用重试目标身份。凭据清空后，终态与兜底不得再次发布该次工作释放。重试仍最多一次，缓存裁决、普通未决查询的重叠派发、HTTP 契约及远端结束 UNKNOWN 边界保持。
+
+旧响应 Close 期间的客户端取消，在 Close 与真实归账完成后、重选前重新检查，按既有 499 收口，不创建第二次 Do。重选失败直接按既有 M7 错误映射返回 502（无可用实例）或 503 + `Retry-After`（容量满），不再使用已关闭响应或重复结算旧尝试。只有成功获得重试目标才增加重试尝试计数；该计数仍不替代实际 adapter callback 的 Do 观测。
+
+`retries` / `retry_final_backend` 在真实重试 adapter callback 进入时记录，保留循环内取消/错误直接返回的实际重试身份；只有重选而未进入 callback 时不创建这两个真实重试字段。`retried_to` 继续表示重选目标，三者不混用。
+
+2026-11-15 后端首字反馈与客户端时钟分离：客户端 `ttft_ms`、`ttft_ns`、`first_visible_ttft_*` 与 TTFT 指标保持原有端到端口径。每次真正进入 adapter callback 时记录 `upstream_attempt_dispatch_elapsed_ns`（相对 handler 入口的单调纳秒），并将 `backend_id` 更新为该次实际派发实例；重试覆盖锚点与实际实例，之前失败尝试不混入最终后端样本。仅完整的首个可见内容事件产生 `upstream_first_visible_ttft_ns` / `upstream_first_visible_ttft_ms`，定义为该事件与当前真实派发的差；role、空 delta、usage 和 DONE 都不能创建样本。该差用于 M4 `OnRequestEnd` 的延迟样本、成功完整流的 M7 TTFT 预测残差和 `ServiceObservation.TTFTMS`；后者设置 `TTFTFromUpstreamDispatch=true`，`QueueWaitMS` 继续独立报告网关排队，遵循 M7 新契约避免重复扣减。纯 prefill 仍只消费后端有效阶段实测，不从首字总时长推导。
+
+非流式完整响应不证明首字时间，写 `upstream_ttft_unobserved_reason=nonstream_response`，不再把完整耗时作为后端首字训练。显式 staged overlap 在上游响应返回后仍有未决查询时，M11 尚未读取正文，不能确定后端何时已有首字：写 `upstream_ttft_unobserved_reason=semantic_lookup_after_headers` 并跳过后端首字训练，不从等待时长估算修正值；原客户端计时与 lookup 优先级不变，仍须使用既有查询/同步预算限制等待。这些未知场景不创建 `upstream_first_visible_ttft_*`，传给 M4 的 0 只表示不采样，健康与并发记账照常。HIT、失败、客户端取消和不完整流不创建预测残差；普通流客户端写失败或取消通过 `OnRequestEndCanceled` 释放在途，不写后端延迟或 prefill 样本。真正完成的 live-fanout producer 保留其独立生命周期。没有新配置、默认值、安全阈值、HTTP 枚举或 M2 指标名/标签变更。
 
 联合离线候选（2026-11-14）：以封存891为共同基线，合入893的M8诊断、892的普通SSE生命周期与C07容量/采集观察。server.go逐处保留两侧改动，不以任一整文件覆盖另一侧。普通源stream独占pump；replay/subscriber不冒充真实Do，容量entry只在真实adapter callback提交，WroteRequest不增加Do计数。默认capacity/QueryMemo关闭；phases与完整日志边界保持C07契约。旧组件/P06资格不转移；联合源码/CFG须绑定新binary，当前NOT_BUILT且Go/build/gofmt/HTTP/native均NOT_RUN。
 
@@ -1254,6 +1272,14 @@ tpot_crosscheck_consistent=true
 常规 SSE JSON 的可见内容检查先以 `json.Valid` 校验完整事件，再借用原始字节读取 `choices[].delta.content`，不为每个事件反射分配对象。重复键、转义键或匹配字段的大小写变体回退既有 `encoding/json` 解码，以保留字段合并及类型校验语义；无效 JSON、choice/delta 类型错误仍不能计入可见内容。事件边界、原始字节、计量时刻和 Flush 判据均不改变。
 
 ## 变更记录
+
+2026-11-16 v2：明确有限workflow满额未完成、已接纳查询等待模型槽与字节界限的API语义。
+
+2026-11-16：新增缺省关闭的 L3 完整判定契约，细节见本页「L3 完整判定」；保留取消、依赖故障与有界资源保护。
+
+2026-11-15：修正重试工作释放晚于实例身份替换的归属错误，改为旧响应真实 Close 后、重选前按旧身份释放；补齐 Close 期间客户端取消与重选失败的直接终态，防止额外 Do、已清空响应解引用或旧实例重复归账。新增 a→b、三节点 a→c 的成功、取消、传输错误和不完整流对点覆盖，以及已完成 HIT 不派发、未决查询不增加派发等待的边界测试。无新配置或默认变更，尚待统一执行测试。
+
+- 2026-11-15：将后端 EWMA/预测残差与客户端端到端 TTFT 分离，真实 callback 记录最终 attempt 锚点与实例；服务曲线采用 M7 `TTFTFromUpstreamDispatch` 契约。非流式与查询优先等待后的未读正文首字保持未知，取消不喂延迟；增加串行 L3、重试、元数据帧、写取消、非流式与同步预算 overlap 回归。
 
 2026-11-14 D01：同步 phases OR capacity 启用条件、独立 entry/trace 生命周期、WroteRequest/两类 elapsed/分母/有效位和成本归因边界；仅文档收口，API runtime 待新定向票。
 

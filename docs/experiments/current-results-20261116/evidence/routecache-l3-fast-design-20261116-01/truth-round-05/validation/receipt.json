@@ -1,0 +1,24 @@
+{
+  "owner": {
+    "pid": 31176,
+    "root": "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\truth-round-05\\validation",
+    "created_unix": 1794806783.0938742,
+    "request": "M13 truth fixture build and validation"
+  },
+  "checks": [
+    {
+      "command": [
+        "go",
+        "test",
+        "./services/mock-backend/...",
+        "-count=1",
+        "-timeout",
+        "3m"
+      ],
+      "exit_code": 1,
+      "seconds": 8.884469985961914,
+      "log": "01.log",
+      "log_sha256": "70a3502a3d1c4764cd9f24e2e40cabe82e380c8ec689a65dd265e49c8d49854c"
+    }
+  ]
+}

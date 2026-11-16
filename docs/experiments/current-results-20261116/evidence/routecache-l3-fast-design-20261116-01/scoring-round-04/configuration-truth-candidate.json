@@ -1,0 +1,41 @@
+{
+  "scope": "configuration facts from this frozen runtime, not language-model factual quality or a replacement benchmark",
+  "config_sha256": "ad463eeaabc79e072dd69b6a0c2bb6cbfb56937969195c43f55561343ab14c62",
+  "vector_config_sha256": "8e020a157cb49cb93aaae592feba9dc5900943b4cc4fddca2f4eb499b4c7d36a",
+  "facts": [
+    {
+      "intent_label_for_evaluation_only": "S1",
+      "quantity": "L2 configured TTL",
+      "value": 1800,
+      "unit": "seconds",
+      "source_field": "cache.l2.ttl_seconds"
+    },
+    {
+      "intent_label_for_evaluation_only": "S2",
+      "quantity": "actual Qdrant dense dimension",
+      "value": 512,
+      "unit": "dimensions",
+      "source_field": "params.vectors.size"
+    },
+    {
+      "intent_label_for_evaluation_only": "S3",
+      "quantity": "configured rerank shortlist",
+      "value": 2,
+      "unit": "candidates",
+      "source_field": "cache.l3.rerank_candidates"
+    },
+    {
+      "intent_label_for_evaluation_only": "S4",
+      "quantity": "configured L1 maximum entries",
+      "value": 10000,
+      "unit": "entries",
+      "source_field": "cache.l1.max_entries"
+    }
+  ],
+  "limits": [
+    "S1 is the active configured TTL, not a claim about every deployment or source default",
+    "L2 in this runtime uses memory; the benchmark wording about cross-replica sharing does not prove distributed storage",
+    "The current Mock echoes prompts and does not supply these facts; this file does not make those answers correct",
+    "S1-S4 are evaluation labels only and are not implemented in cache logic"
+  ]
+}

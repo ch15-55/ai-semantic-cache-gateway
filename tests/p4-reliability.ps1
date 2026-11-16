@@ -13,6 +13,10 @@
 $ErrorActionPreference = 'Stop'
 $Base = if ($env:GATEWAY_BASE) { $env:GATEWAY_BASE } else { 'http://127.0.0.1:8080' }
 $Key = if ($env:GATEWAY_KEY) { $env:GATEWAY_KEY } else { 'sk-dev-local-only' }
+$AdminKey = $env:GATEWAY_ADMIN_KEY
+if ([string]::IsNullOrWhiteSpace($AdminKey) -or $AdminKey -eq $Key) {
+    throw 'GATEWAY_ADMIN_KEY must be set to a separate management key.'
+}
 $Model = 'qwen2.5-14b-instruct'
 
 $pass = 0
@@ -273,7 +277,7 @@ Check "指标行数在合理上界内（< 3000）" ($totalSeries -lt 3000) "行�
 # --- 8. 限流统计接口 ---
 Write-Host "`n[8] /debug/ratelimit 接口" -ForegroundColor Yellow
 try {
-    $rl = Invoke-RestMethod -Uri "$Base/debug/ratelimit" -Headers @{ Authorization = "Bearer $Key" } -TimeoutSec 10
+    $rl = Invoke-RestMethod -Uri "$Base/debug/ratelimit" -Headers @{ Authorization = "Bearer $AdminKey" } -TimeoutSec 10
     Write-Host ("       启用={0} 放行={1} 拒绝={2} 活跃租户={3} 全局在途={4}" -f `
         $rl.enabled, $rl.allowed, $rl.rejected, $rl.active_tenants, $rl.global_inflight)
     Check "限流已启用" ($rl.enabled -eq $true) "enabled=$($rl.enabled)"

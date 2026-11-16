@@ -465,6 +465,9 @@ func (s *Server) l3LookupBudget(cfg *config.Config) time.Duration {
 	if s == nil || cfg == nil || cfg.Cache.L3 == nil || !cfg.Cache.L3.Enabled {
 		return 0
 	}
+	if cfg.Cache.L3.CompleteLookup {
+		return 0
+	}
 	if ms := cfg.Cache.L3.SyncBudgetMS; ms > 0 {
 		return time.Duration(ms) * time.Millisecond
 	}
@@ -786,9 +789,11 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 				// the ordinary L1/L2 miss path.
 				staged := cfg.Cache.L3 != nil && cfg.Cache.L3.ExecutionCore == "staged"
 				modular := cfg.Cache.L3 != nil && (cfg.Cache.L3.ExecutionCore == "modular" || staged)
-				overlapEligible := req.Stream && s.cache.SemanticEnabled() && cfg.Cache.L3 != nil &&
+				completeLookup := cfg.Cache.L3 != nil && cfg.Cache.L3.CompleteLookup
+				overlapEligible := !completeLookup && req.Stream && s.cache.SemanticEnabled() && cfg.Cache.L3 != nil &&
 					(cfg.Cache.L3.OverlapUpstream || modular) && cfg.Cache.SingleflightSettings().DeliveryMode != "live_fanout"
-				if overlapEligible {
+				joinBeforeLookup := overlapEligible || (completeLookup && req.Stream && s.cache.SemanticEnabled() && cfg.Cache.SingleflightSettings().DeliveryMode != "live_fanout")
+				if joinBeforeLookup {
 					var handled bool
 					joinHandle, handled = s.overlapJoin(ctx, lookup, fields, w, requestID, start)
 					if handled {
@@ -918,7 +923,16 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 					semanticLookup = semantic
 					l3cancel()
 					s.observeSemanticResult(fields, w, requestID, semantic, semanticStarted, time.Now(), l3Trace)
+					if completeLookup && r.Context().Err() != nil {
+						fields["cache_status"], fields["cache_outcome"] = cacheState, cacheState
+						fields["status"], fields["terminal"] = statusClientClosedRequest, "client_canceled"
+						s.logAccess(fields, start)
+						return
+					}
 					if semantic.Hit {
+						if joinHandle != nil {
+							joinHandle.Complete(semantic.Entry.Value, semantic.Entry.ContentType, bypassOnly)
+						}
 						s.recordCacheHit(fields, cache.LookupResult{Hit: true, Entry: semantic.Entry, Layer: semantic.Layer,
 							Key: cacheKey, Decision: lookup.Decision}, start, w, requestID, req.Stream, "STORED_HIT")
 						return
@@ -1308,14 +1322,6 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 	for attempt := 0; ; attempt++ {
 		attempted[endpointID] = true
 
-		// 上一次失败尝试的工作量先归还：那个实例已经被放弃，
-		// 保留它的工作量会让它在我们重试到别处时"替别人背债"。
-		// 归还同时发布容量释放事件，排队中的请求能立刻看到这份容量。
-		if work != nil {
-			s.releaseWork(work, endpointID, decision)
-			work = nil
-		}
-
 		registerWork := func() {
 			if inst == nil {
 				return
@@ -1388,11 +1394,20 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		adapterCalled = false
 		callAdapter := func() (*backend.Response, error) {
 			adapterCalled = true
+			fields["backend_id"] = endpointID
+			if attempt > 0 {
+				// A retry may terminate inside this loop (for example client
+				// cancellation). Retain its identity at actual callback entry.
+				fields["retries"] = attempt
+				fields["retry_final_backend"] = endpointID
+			}
 			dispatchElapsedMS := float64(time.Since(start).Microseconds()) / 1000
 			fields["gateway_dispatch_started_elapsed_ms"] = dispatchElapsedMS
 			attempts, _ := fields["gateway_dispatch_attempts_elapsed_ms"].([]float64)
 			fields["gateway_dispatch_attempts_elapsed_ms"] = append(attempts, dispatchElapsedMS)
 			attemptDispatchAt = time.Now()
+			fields["upstream_attempt_dispatch_elapsed_ns"] = attemptDispatchAt.Sub(start).Nanoseconds()
+			delete(fields, "upstream_ttft_unobserved_reason")
 			phases.markDispatched(attemptDispatchAt)
 			recordAttempt(attemptDispatchAt)
 			w.Header().Set("X-Backend-Id", endpointID)
@@ -1458,6 +1473,11 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 
 		if overlap != nil && sendErr == nil && resp != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			overlap.upstreamReturned()
+		}
+		if core, ok := overlap.(*requestExecution); ok && adapterCalled && sendErr == nil && resp != nil && resp.Stream != nil && core.lookupPriority && !core.ready() {
+			// The body is not read until proof resolves. Its eventual first read
+			// cannot establish when the backend made that content available.
+			fields["upstream_ttft_unobserved_reason"] = "semantic_lookup_after_headers"
 		}
 		// Decide cache provenance before writing any body or considering a retry.
 		if finishPendingSemantic != nil && finishPendingSemantic() {
@@ -1532,16 +1552,19 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 			s.finishRequestWithElapsed(inst, 0, time.Since(start), true)
 			guard.doneMark()
 		}
+		// Settle the failed attempt while endpointID and decision still own
+		// its ticket. The retry must see the released work, and the capacity
+		// notification must name the instance that actually finished.
+		if work != nil {
+			s.releaseWork(work, endpointID, decision)
+			work = nil
+		}
 		// 上游失败计数（`upstream_failures_total`）：**此前已定义但生产
 		// 零调用者**，于是"上游到底失败了多少、是哪一类"在指标上恒为空。
 		// 这里是"尝试过但失败了"这一事实的归属点。
 		if s.metrics != nil && inst != nil {
 			s.metrics.RecordUpstreamFailure(inst.ID, upstreamFailureKind(status, sendErr))
 		}
-		if s.metrics != nil {
-			s.metrics.RecordRetry(req.Model, "attempted")
-		}
-		retriedCount++
 		// 重试段：本次失败尝试所耗的时间。
 		//
 		// 它必须单独计时：重试会把"第一次尝试的耗时"整体搬进 TTFT，
@@ -1554,21 +1577,47 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// ---- 换一个实例再试 ----
+		// Closing the failed response can block. Recheck the client after
+		// that real ownership barrier, before reserving or invoking a retry.
+		if r.Context().Err() != nil {
+			fields["status"] = statusClientClosedRequest
+			fields["terminal"] = "client_canceled"
+			if s.metrics != nil {
+				s.metrics.RecordClientCancelled(req.Model, metrics.CancelStageSending)
+			}
+			if joinHandle != nil {
+				joinHandle.Fail(r.Context().Err())
+			}
+			s.logAccess(fields, start)
+			return
+		}
 		nextID, nextURL, nextInst, nextDecision, nextLease, perr := s.pickForRetry(req.Model, body, attempted)
 		if perr != nil {
-			retryReason = "重新选点失败: " + perr.Error()
-			break
+			// The failed response and its accounting are already settled.
+			// Do not fall through to resp.StatusCode or settle it a second time.
+			fields["retry_skipped_reason"] = "重新选点失败: " + perr.Error()
+			phaseTimelineOf(fields).setInstance(endpointID)
+			apiErr := ErrNoAvailableBackend(req.Model)
+			if errors.Is(perr, routing.ErrAllAtCapacity) {
+				apiErr = ErrBackendOverloaded(req.Model)
+				fields["overload"] = true
+				w.Header().Set("Retry-After", "1")
+			}
+			fields["status"] = apiErr.HTTPStatus()
+			s.writeErr(w, requestID, apiErr)
+			s.logAccess(fields, start)
+			return
 		}
+		if s.metrics != nil {
+			s.metrics.RecordRetry(req.Model, "attempted")
+		}
+		retriedCount++
 		endpointID, endpointURL = nextID, nextURL
 		inst, decision, lease = nextInst, nextDecision, nextLease
 		s.recordDecisionEvidence(fields, nextDecision, nextID)
 		fields["retried_to"] = nextID
 	}
 
-	if retriedCount > 0 {
-		fields["retries"] = retriedCount
-		fields["retry_final_backend"] = endpointID
-	}
 	// 最终生效的实例：慢尾按实例集中度统计时用它。
 	phaseTimelineOf(fields).setInstance(endpointID)
 	if retryReason != "" {
@@ -1737,7 +1786,13 @@ func (s *Server) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
 		joinHandle.Fail(errors.New("上游返回 HTTP " + strconv.Itoa(resp.StatusCode)))
 	}
 
-	s.finishRequestWithElapsed(inst, float64(elapsed.Milliseconds()), elapsed, upstreamFailed)
+	// A complete JSON response does not expose a first-token observation.
+	fields["upstream_ttft_unobserved_reason"] = "nonstream_response"
+	if r.Context().Err() != nil {
+		guard.release()
+	} else {
+		s.finishRequest(inst, 0, upstreamFailed)
+	}
 	guard.doneMark()
 	if decision != nil {
 		fields["route_explain"] = decision.Explain()
@@ -2167,15 +2222,16 @@ func (s *Server) reportDecodeObservation(
 	}
 
 	obs := routing.ServiceObservation{
-		InstanceID:       inst.ID,
-		Class:            class,
-		TTFTMS:           ttftMS,
-		QueueWaitMS:      queueWaitMS,
-		PromptTokens:     decision.PromptTokens,
-		ExpectedOutput:   decision.ExpectedOutputTokens,
-		DecodeMS:         trainingTPOT.DecodeMS,
-		CompletionTokens: trainingTPOT.Output,
-		GeneratedChunks:  chunks,
+		InstanceID:               inst.ID,
+		Class:                    class,
+		TTFTMS:                   ttftMS,
+		TTFTFromUpstreamDispatch: true,
+		QueueWaitMS:              queueWaitMS,
+		PromptTokens:             decision.PromptTokens,
+		ExpectedOutput:           decision.ExpectedOutputTokens,
+		DecodeMS:                 trainingTPOT.DecodeMS,
+		CompletionTokens:         trainingTPOT.Output,
+		GeneratedChunks:          chunks,
 		// 服务曲线只训练后端明确报告的生成速度。交付窗口观测仍由
 		// DecodeObservation 维护并兼容输出，但其输出分母跨越了首内容前
 		// 已生成的数据，不能代表这个时间窗口里的服务速度。
@@ -2440,7 +2496,7 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 	// releaseSchedulerSlot 归还实例在途槽。成功路径在上游正文读完后就调用，
 	// 缓存写入和指标整理不再占着并发上限；finish 再调用是空操作。
 	slotReleased := false
-	releaseSchedulerSlot := func(ttft float64, failed bool) {
+	releaseSchedulerSlot := func(_ float64, failed bool) {
 		if slotReleased {
 			return
 		}
@@ -2452,7 +2508,13 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 		streamCache.guard.doneMark()
 		traceAccount("guard_mark_returned")
 		traceAccount("inflight_end_enter")
-		s.finishRequest(inst, ttft, failed)
+		if !streamCache.liveMode && (r.Context().Err() != nil || fields["terminal"] == "client_canceled") {
+			if inst != nil {
+				inst.OnRequestEndCanceled()
+			}
+		} else {
+			s.finishRequest(inst, upstreamFirstVisibleTTFTMS(fields), failed)
+		}
 		traceAccount("inflight_end_returned")
 		traceAccount("work_finish_enter")
 		if streamCache.releaseWork != nil {
@@ -2596,7 +2658,7 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 		// 两条来源悄悄漂移——这正是本仓库在 TPOT 上避免过的问题。
 		stageValid, _ := fields["stage_timing_valid"].(bool)
 		stagePrefill, _ := fields["stage_prefill_ms"].(float64)
-		if inst != nil && !failed && stageValid && stagePrefill >= 0 && decision != nil && decision.PromptTokens > 0 {
+		if inst != nil && !failed && (streamCache.liveMode || r.Context().Err() == nil && fields["terminal"] != "client_canceled") && stageValid && stagePrefill >= 0 && decision != nil && decision.PromptTokens > 0 {
 			alpha := 0.2
 			if s.reg != nil {
 				alpha = s.reg.EWMAAlpha()
@@ -2976,7 +3038,7 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 		// `int(obs.CompletionTokens)` 的窄化是安全的：它来自单次响应的流末
 		// usage 分片或末块 `timings.predicted_n`，量级是单请求输出 Token 数，
 		// 远不会溢出 int。
-		s.reportDecodeObservation(inst, decision, ttft, trainingTPOT, decodeExposure.Finish(time.Now()), chunks, fields)
+		s.reportDecodeObservation(inst, decision, upstreamFirstVisibleTTFTMS(fields), trainingTPOT, decodeExposure.Finish(time.Now()), chunks, fields)
 		s.reportDecodeGuardObservation(decision, firstTokenAt, trainingTPOT, fields)
 	}
 
@@ -2991,7 +3053,7 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 	// handleClientGone 收尾"写给客户端失败"这一条路径。
 	//
 	// 客户端断开是正常现象（用户取消、压测停止），记录但不告警。
-	// TTFT 仍然有效（首 Token 已产出），因此照常写入 EWMA。
+	// 客户端计时保留，取消请求不贡献后端延迟样本。
 	//
 	// 刻意不写缓存：客户端断开意味着上游响应可能被截断，
 	// 缓存一份残缺答案的代价远大于少一次命中。
@@ -3023,6 +3085,7 @@ func (s *Server) pipeStream(w http.ResponseWriter, r *http.Request, resp *backen
 			firstTokenMS = float64(at.Sub(start).Milliseconds())
 			fields["first_visible_ttft_ns"] = at.Sub(start).Nanoseconds()
 			fields["first_visible_ttft_ms"] = float64(at.Sub(start)) / float64(time.Millisecond)
+			recordUpstreamFirstVisible(fields, start, at)
 			observation.visible(at)
 			if work != nil {
 				work.StartDecode()

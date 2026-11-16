@@ -1,0 +1,28 @@
+{
+  "created_unix": 1794809244.1254928,
+  "requests": 131072,
+  "counts": {
+    "NEW": 65536,
+    "REPEAT": 65536
+  },
+  "original_prefix_requests": 65536,
+  "original_prefix_byte_identical": true,
+  "unique_complete_request_identities": 131076,
+  "extension": "NEW integer statements recomputed independently; REPEAT original facts with one neutral wording prefix; no cycling or answer labels in requests",
+  "dependencies": {
+    "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\fixture.py": "3784779a0179fc441d1a61162fde549573df373d86f5e52801d166c903d4290b",
+    "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\truth-round-05\\make_fixture.py": "2c93d3bdac14f3407f63463d797a23e5a18d5f249984f20ff817f65196ab60a1",
+    "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\truth-round-05\\fixture-receipt.json": "1d490dba1f763fff40bd9933879d6397b2b5a373a294aaa61438282053bec053",
+    "${ARTIFACT_ROOT}\\routecache-full-vs-baseline-20261115-01\\inputs.jsonl": "529a6e5ee9ad83886698c887e3a872b29c0c065d32d0dd97017002686e3d8e7d",
+    "${ARTIFACT_ROOT}\\routecache-full-vs-baseline-20261115-01\\labels.jsonl": "1e091a82a39ed3baf5e11b29d215db40c10d7bc6537353dab4fd2023d93a6a08",
+    "${ARTIFACT_ROOT}\\routecache-full-vs-baseline-20261115-01\\primes.json": "6b73fcef1fba7ae12bc3ef8ab4bb7d43cf23bda08ef76a6931e4fb6c37fd0b6b"
+  },
+  "outputs": {
+    "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\inputs.jsonl": "f8a8bc190025830d3d06203838066c069860d1a1e56c712b8a679a07229abbcf",
+    "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\labels.jsonl": "20f67c4a4e2f03128446cb965b9507d85232faa228f945ee65d770373cc90cd5",
+    "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\answers.json": "6b3d6bb79b310a6ec7dd8921c99d3e17f894c92f71bc196900a642677f695652",
+    "${ARTIFACT_ROOT}\\routecache-l3-fast-design-20261116-01\\long-round-06\\oracle.jsonl": "d8c2a6a187fd97bba126d998a43538f08d89dab4d29cba6f43ecaf8413807950"
+  },
+  "source_truth_receipt_sha256": "1d490dba1f763fff40bd9933879d6397b2b5a373a294aaa61438282053bec053",
+  "response_contract": "Exact UTF-8 answer plus right-padding spaces to at least 128 runes; 128 modeled decode units, 16 SSE content events; oracle compares exact concatenated body bytes"
+}

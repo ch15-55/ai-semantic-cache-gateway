@@ -1,0 +1,298 @@
+"""Independently join finalized AIPerf wire records, native metrics and Mock clocks."""
+import argparse, collections, csv, hashlib, json, math, re, statistics, time
+from pathlib import Path
+from prepare import R, INPUT, LABELS, save, sha
+
+def read(path):return json.loads(Path(path).read_text('utf-8-sig'))
+def lines(path):
+    with Path(path).open(encoding='utf-8') as stream:
+        for line in stream:
+            if line.strip():yield json.loads(line)
+def finite(x):return not isinstance(x,bool) and isinstance(x,(int,float)) and math.isfinite(x)
+def stats(values):
+    data=sorted(float(x) for x in values if finite(x))
+    if not data:return dict(n=0,mean=None,p50=None,p55=None,p95=None,p99=None,min=None,max=None)
+    return dict(n=len(data),mean=statistics.fmean(data),min=data[0],max=data[-1],
+        **{f'p{p}':data[max(0,((len(data)*p+99)//100)-1)] for p in [50,55,95,99]})
+def val(row,key):return (row.get('metrics',{}).get(key) or {}).get('value')
+def scalar(export,key):return (export.get(key) or {}).get('avg')
+def delta(before,after,path=()):
+    if isinstance(before,dict) and isinstance(after,dict):
+        out={k:delta(before.get(k),v,path+(k,)) for k,v in after.items() if k in before}
+        return {k:v for k,v in out.items() if v is not None and v!={}}
+    key=path[-1] if path else ''
+    if key in {'Entries','entries','hit_rate','in_flight','breaker_state','age_ms','keys','memo_entries','memo_value_bytes'} or any(x in key for x in ['_p50_','_p55_','_p95_','_p99_']):return None
+    if finite(before) and finite(after):return after-before
+    return None
+
+def decode(raw):
+    content=[];units=None;done=False;finish=False
+    for response in raw.get('responses',[]):
+        for packet in response.get('packets',[]):
+            value=packet.get('value')
+            if value=='[DONE]':done=True;continue
+            if not isinstance(value,str):continue
+            try:obj=json.loads(value)
+            except ValueError:continue
+            units=(obj.get('usage') or {}).get('completion_tokens',units)
+            for choice in obj.get('choices',[]):
+                finish=finish or choice.get('finish_reason') is not None
+                text=(choice.get('delta') or {}).get('content')
+                if isinstance(text,str) and text:content.append((response['perf_ns'],text))
+    first=content[0][0] if content else None
+    last=content[-1][0] if content else None
+    return dict(text=''.join(x[1] for x in content),units=units,done=done,finish=finish,
+        events=len(content),first=first,last=last,
+        ttft=(first-raw['start_perf_ns'])/1e6 if first is not None else None,
+        tpot=(last-first)/1e6/(units-1) if len(content)>0 and finite(units) and units>1 else None)
+
+def analyze_arm(arm,labels,inputs):
+    start=time.perf_counter();folder=R/'runs'/arm['name'];receipt=read(folder/'receipt.json')
+    assert receipt['state']=='complete' and receipt['export_complete'],arm['name']
+    artifact=folder/'aiperf';export=read(artifact/'profile_export_aiperf.json')
+    config=read(R/'configs'/(arm['name']+'.json'))
+    l3config=config.get('cache',{}).get('l3',{})
+    serial_semantic=l3config.get('execution_core','legacy') in ['','legacy'] and not l3config.get('overlap_upstream',False)
+    assert export['is_complete'] and scalar(export,'completed_request_count')==scalar(export,'request_count')
+    native={x['metadata']['conversation_id']:x for x in lines(artifact/'profile_export.jsonl') if x['metadata'].get('benchmark_phase')=='profiling'}
+    stage=collections.defaultdict(list)
+    for path in folder.glob('mock-*.log'):
+        for line in path.read_text('utf-8',errors='replace').splitlines():
+            at=line.find('{')
+            if at<0:continue
+            try:item=json.loads(line[at:])
+            except ValueError:continue
+            if item.get('event')=='mock_request_stages':stage[item.get('request_id')].append(item)
+    stage_by_fixture_request=collections.defaultdict(list)
+    for records in stage.values():
+        for record in records:
+            if record.get('answer_fixture_request_sha256'):
+                stage_by_fixture_request[record['answer_fixture_request_sha256']].append(record)
+    access={}
+    if (folder/'gateway.log').exists():
+        for line in (folder/'gateway.log').read_text('utf-8',errors='replace').splitlines():
+            at=line.find('{')
+            if at<0:continue
+            try:item=json.loads(line[at:])
+            except ValueError:continue
+            rid=item.get('request_id')
+            if rid:
+                observation={k:v for k,v in item.items() if any(part in k for part in ['semantic','l3_','staged_','request_execution_','first_content','first_visible','upstream_']) and (finite(v) or isinstance(v,bool) or (isinstance(v,str) and len(v)<120))}
+                if observation:access.setdefault(rid,{}).update(observation)
+    rows=[];audit=collections.Counter();events=[];wire_events=[];seen=set()
+    for raw in lines(artifact/'profile_export_raw.jsonl'):
+        meta=raw.get('metadata',{})
+        if meta.get('benchmark_phase')!='profiling':continue
+        sid=meta['conversation_id'];label=labels.get(sid);n=native.get(sid)
+        assert label is not None and n is not None and sid not in seen,(arm['name'],sid)
+        seen.add(sid);wire=decode(raw)
+        headers={k.lower():v for k,v in (n.get('trace_data',{}).get('response_headers') or {}).items()}
+        rid=headers.get('x-request-id') or meta['x_request_id']
+        s=stage.get(rid,[])
+        if not s and arm['mode']=='direct':
+            s=stage_by_fixture_request.get(truth_request_key(raw.get('payload',{})),[])
+            audit['direct_join_by_full_fixture_request_hash']+=len(s)==1
+        if len(s)==1 and s[0].get('status')=='completed':
+            entry=dict(s[0])
+            first=entry.get('first_content_elapsed_ms');prefill_end=entry.get('prefill_end_elapsed_ms')
+            if finite(first) and finite(prefill_end) and first>=prefill_end:
+                entry['first_content_decode_wait_ms']=first-prefill_end
+            s=[entry]
+        layer=headers.get('x-cache-layer','')
+        status=headers.get('x-cache-status','DISABLED' if arm['mode']!='direct' else 'DIRECT')
+        cached=layer in ['L1','L2','L3'] or status in ['HIT','MERGED']
+        is_success=raw.get('status')==200 and wire['done'] and wire['finish'] and not meta.get('was_cancelled') and not raw.get('error') and not n.get('error')
+        expected=inputs[label['sequence']]['payload']
+        payload=raw.get('payload',{})
+        payload_ok=all(payload.get(k)==v for k,v in expected.items())
+        audit['payload_mismatch']+=not payload_ok
+        audit['output_units_mismatch']+=is_success and wire['units']!=128
+        audit['new_reused']+=cached and label['cohort']=='NEW'
+        audit['multiple_origin_stages']+=len(s)>1
+        audit['origin_stage_missing']+=is_success and not cached and len(s)!=1 and arm['mode']!='direct'
+        audit['direct_stage_not_joinable']+=is_success and arm['mode']=='direct' and len(s)!=1
+        audit['cache_upstream_started']+=cached and len(s)>0
+        audit['cache_upstream_completed']+=cached and any(x.get('status')=='completed' for x in s)
+        audit['unexpected_origin_for_cache']+=cached and len(s)>0 and serial_semantic
+        audit['raw_native_ttft_mismatch']+=finite(wire['ttft']) and finite(val(n,'time_to_first_token')) and abs(wire['ttft']-val(n,'time_to_first_token'))>.05
+        oracle=truth_oracle[sid]
+        truth_correct=hashlib.sha256(wire['text'].encode()).hexdigest()==oracle['rendered_output_sha256']
+        audit['truth_request_mismatch']+=truth_request_key(payload)!=oracle['request_sha256']
+        audit['truth_answer_mismatch']+=is_success and not truth_correct
+        audit['truth_wrong_reuse']+=cached and not truth_correct
+        audit['truth_fixture_origin_mismatch']+=is_success and not cached and (len(s)!=1 or s[0].get('answer_fixture_matched') is not True or s[0].get('answer_fixture_sha256')!=truth_fixture_sha256 or s[0].get('answer_fixture_request_sha256')!=oracle['request_sha256'])
+        audit['truth_decode_mismatch']+=is_success and not cached and (wire['events']!=16 or len(s)!=1 or s[0].get('output_work_units')!=128)
+        item=dict(arm=arm['name'],session_id=sid,sequence=label['sequence'],cohort=label['cohort'],intent_id=label.get('intent_id'),
+            success=is_success,http_status=raw.get('status'),cancelled=bool(meta.get('was_cancelled')),output_units=wire['units'],content_events=wire['events'],
+            cache_status=status,cache_layer=layer,cached=cached,origin=not cached and (len(s)==1 or arm['mode']=='direct'),
+            backend=(s[0].get('backend_id') if len(s)==1 else headers.get('x-backend-id')),
+            ttft_ms=val(n,'time_to_first_token'),raw_ttft_ms=wire['ttft'],tpot_ms=val(n,'inter_token_latency'),
+            raw_first_last_tpot_ms=wire['tpot'],latency_ms=val(n,'request_latency'),
+            connection_ms=val(n,'http_req_connection_overhead'),http_waiting_ms=val(n,'http_req_waiting'),
+            credit_ns=meta.get('credit_issued_ns'),start_ns=meta['request_start_ns'],end_ns=meta['request_end_ns'],
+            start_perf_ns=raw['start_perf_ns'],last_response_perf_ns=max(x['perf_ns'] for x in raw['responses']),
+            request_id=rid,payload_ok=payload_ok,stage=s[0] if len(s)==1 else None,
+            output_sha256=hashlib.sha256(wire['text'].encode()).hexdigest(),
+            gateway_observation=access.get(rid),observed_mock_terminal_records=len(s))
+        item.update(truth_correct=truth_correct,expected_output_sha256=oracle['rendered_output_sha256'],oracle_request_sha256=oracle['request_sha256'])
+        observation=access.get(rid,{})
+        calls=observation.get('semantic_overlap_do_calls')
+        item.update(do_calls=calls if finite(calls) else None,do_calls_observed=finite(calls),
+            mock_terminal_matched=len(s)==1,mock_terminal_count=len(s),
+            mock_terminal_status=s[0].get('status') if len(s)==1 else None,
+            mock_output_work_units=s[0].get('output_work_units') if len(s)==1 else None,
+            mock_queue_ms=s[0].get('queue_wall_ms') if len(s)==1 else None,
+            mock_prefill_ms=s[0].get('prefill_wall_ms') if len(s)==1 else None,
+            mock_decode_ms=s[0].get('decode_wall_ms') if len(s)==1 and finite(s[0].get('first_content_elapsed_ms')) and s[0]['first_content_elapsed_ms']>=0 and s[0].get('decode_start_elapsed_ms',0)>0 else None,
+            mock_decode_wall_ms_raw=s[0].get('decode_wall_ms') if len(s)==1 else None)
+        audit['duplicate_do_calls_observed']+=finite(item['do_calls']) and item['do_calls']>1
+        rows.append(item);events.extend([(item['start_ns'],1),(item['end_ns'],-1)])
+        wire_events.extend([(item['start_perf_ns'],1),(item['last_response_perf_ns'],-1)])
+    assert len(rows)==len(native)==int(scalar(export,'request_count'))
+    active=0;epoch_peak=0;epoch_over_ns=0;last=min(x[0] for x in events)
+    for stamp,change in sorted(events):
+        if active>arm['concurrency']:epoch_over_ns+=stamp-last
+        active+=change;epoch_peak=max(epoch_peak,active);last=stamp
+    active=0;peak=0
+    for _,change in sorted(wire_events):active+=change;peak=max(peak,active)
+    audit['peak_client_inflight']=peak
+    audit['metadata_epoch_peak']=epoch_peak
+    audit['metadata_epoch_over_limit_total_ms']=epoch_over_ns/1e6
+    audit['complete_input_prefix']=int(set(x['sequence'] for x in rows)==set(range(len(rows))))
+    audit['cohort_count_difference']=abs(sum(x['cohort']=='NEW' for x in rows)-sum(x['cohort']=='REPEAT' for x in rows))
+    good=[x for x in rows if x['success']];origin=[x for x in good if x['origin']]
+    start_ns=min(x['start_ns'] for x in rows);end_ns=max(x['end_ns'] for x in rows)
+    dispatch_last=max(x['start_ns'] for x in rows)
+    receive_seconds=(end_ns-start_ns)/1e9;span_seconds=(dispatch_last-start_ns)/1e9
+    duration=scalar(export,'benchmark_duration')
+    def group(data):return dict(n=len(data),ttft_ms=stats(x['ttft_ms'] for x in data),tpot_ms=stats(x['tpot_ms'] for x in data),latency_ms=stats(x['latency_ms'] for x in data))
+    tails=sorted(good,key=lambda x:x['ttft_ms'],reverse=True)[:max(1,math.ceil(len(good)*.01))]
+    def stages(data):
+        return {key:stats(x['stage'][key] for x in data if x['stage'] and finite(x['stage'].get(key))) for key in
+            ['queue_wall_ms','prefill_wall_ms','first_content_decode_wait_ms','first_content_elapsed_ms','decode_wall_ms','generation_done_elapsed_ms','decode_sleep_sum_ms']}
+    cohorts={name:group([x for x in good if x['cohort']==name]) for name in ['NEW','REPEAT']}
+    samples=list(lines(folder/'telemetry.jsonl'))
+    resources={name:dict(peak_rss_bytes=max(p['rss_bytes'] for s in samples for p in s['processes'] if p['name']==name),
+        max_cpu_seconds=max(p['cpu_seconds'] for s in samples for p in s['processes'] if p['name']==name)) for name in {p['name'] for s in samples for p in s['processes']}}
+    native_timing=dict(first_request_start_unix=start_ns/1e9,last_request_start_unix=dispatch_last/1e9,
+        last_response_end_unix=end_ns/1e9,request_dispatch_span_seconds=span_seconds,
+        configured_dispatch_seconds=60,receive_span_seconds=receive_seconds,
+        drain_after_configured_window_seconds=max(0,receive_seconds-60),
+        client_start_to_first_request_seconds=start_ns/1e9-receipt['aiperf_started_unix'],
+        last_response_to_client_exit_seconds=receipt['aiperf_finished_unix']-end_ns/1e9)
+    failure_keys=['payload_mismatch','output_units_mismatch','new_reused','multiple_origin_stages','origin_stage_missing','unexpected_origin_for_cache','raw_native_ttft_mismatch','truth_request_mismatch','truth_answer_mismatch','truth_wrong_reuse','truth_fixture_origin_mismatch','truth_decode_mismatch','duplicate_do_calls_observed']
+    passed=all(audit[k]==0 for k in failure_keys) and peak==arm['concurrency'] and audit['complete_input_prefix']==1 and audit['cohort_count_difference']<=1 and len(good)==len(rows)
+    summary=dict(**arm,native_request_count=int(scalar(export,'request_count')),success_request_count=len(good),requests=len(rows),successes=len(good),errors=len(rows)-len(good),cancelled=sum(x['cancelled'] for x in rows),
+        status='PASS' if passed else 'AUDIT_FAILED',cohort_counts=dict(collections.Counter(x['cohort'] for x in rows)),all=group(good),origin=group(origin),cohorts=cohorts,raw_wire_ttft_ms=stats(x['raw_ttft_ms'] for x in good),
+        native_request_rps=scalar(export,'request_throughput'),success_rps=scalar(export,'request_throughput')*len(good)/len(rows),
+        success_rps_native_benchmark=len(good)/duration,
+        success_rps_receive_span=len(good)/receive_seconds,dispatch_rps=len(rows)/60,
+        output_work_units_per_second=sum(x['output_units'] for x in good)/duration,
+        native_benchmark_seconds=duration,native_percentiles={k:export.get(k) for k in ['time_to_first_token','inter_token_latency','request_latency']},
+        cache_paths=dict(collections.Counter((x['cache_status']+'/'+x['cache_layer']) for x in rows)),
+        cached_upstream_statuses=dict(collections.Counter(x['stage']['status'] for x in rows if x['cached'] and x['stage'])),
+        semantic_execution_core=l3config.get('execution_core','legacy'),serial_semantic=serial_semantic,
+        origin_backend_counts=dict(collections.Counter(x['backend'] for x in origin)),stage_times=stages(origin),
+        per_backend={backend:dict(**group([x for x in origin if x['backend']==backend]),stage_times=stages([x for x in origin if x['backend']==backend])) for backend in {x['backend'] for x in origin}},
+        slowest_one_percent=dict(n=len(tails),cohorts=dict(collections.Counter(x['cohort'] for x in tails)),
+            backends=dict(collections.Counter(x['backend'] for x in tails)),stage_times=stages(tails)),
+        timings=dict(**receipt['timings'],**native_timing),audit=dict(audit),resources=resources,
+        sampled_system_cpu_percent=stats(s['system_cpu_percent'] for s in samples),
+        raw_sha256=sha(artifact/'profile_export_raw.jsonl'),native_sha256=sha(artifact/'profile_export.jsonl'),analyzer_sha256=sha(Path(__file__)))
+    if arm['mode']!='direct':
+        summary['cache_before']=read(folder/'cache-before.json')['body'];summary['cache_after']=read(folder/'cache-after.json')['body']
+        summary['cache_delta']=delta(summary['cache_before'],summary['cache_after'])
+        summary['affinity_after']=read(folder/'affinity-after.json')['body']
+        summary['ratelimit_after']=read(folder/'ratelimit-after.json')['body']
+    before_nodes=read(folder/'nodes-before.json');after_nodes=read(folder/'nodes-after.json')
+    observed_cache_origins=[x for x in rows if x['cached'] and x['stage']]
+    summary['origin_cost_accounting']=dict(
+        observed_cache_origin_terminal_records=len(observed_cache_origins),
+        cache_origin_terminal_statuses=dict(collections.Counter(x['stage'].get('status','UNKNOWN') for x in observed_cache_origins)),
+        observed_cache_origin_generation_ms=stats(x['stage'].get('generation_done_elapsed_ms') for x in observed_cache_origins),
+        observed_cache_origin_decode_ms=stats(x['stage'].get('decode_wall_ms') for x in observed_cache_origins),
+        node_counter_deltas=[delta(a,b) for a,b in zip(before_nodes,after_nodes)],
+        post_client_inflight=receipt.get('post_client_origin_inflight'),
+        remote_release='UNKNOWN: local cancellation/headers are not proof of remote work release',
+        decode_time_warning='raw decode_wall_ms in cancelled records with no first content can include queue/prefill; flat mock_decode_ms is null for those records',
+        missing_terminal_record='UNKNOWN: no matched record is not proof that an adapter was never called',
+        note='matched terminal records describe backend receipt/termination; generation or decode fields can be absent on cancelled records')
+    summary['gateway_observed_fields']={key:stats(x['gateway_observation'].get(key) for x in rows if x['gateway_observation']) for key in sorted({k for x in rows if x['gateway_observation'] for k,v in x['gateway_observation'].items() if finite(v)})}
+    summary['timings']['analysis_seconds']=time.perf_counter()-start
+    save(f'runs/{arm["name"]}/analysis.json',summary)
+    save(f'runs/{arm["name"]}/requests-audited.json',rows)
+    return summary,rows
+
+def improvements(case,ref):
+    out={}
+    for key,value in [('ttft_p99_ms',case['all']['ttft_ms']['p99']),('ttft_p95_ms',case['all']['ttft_ms']['p95']),('ttft_p50_ms',case['all']['ttft_ms']['p50']),
+        ('ttft_p55_ms',case['all']['ttft_ms']['p55']),('ttft_mean_ms',case['all']['ttft_ms']['mean']),
+        ('tpot_mean_ms',case['all']['tpot_ms']['mean']),('origin_tpot_mean_ms',case['origin']['tpot_ms']['mean']),
+        ('latency_p99_ms',case['all']['latency_ms']['p99']),('latency_mean_ms',case['all']['latency_ms']['mean'])]:
+        if key.startswith('ttft_'):base=ref['all']['ttft_ms'][key.split('_')[1]]
+        elif key=='tpot_mean_ms':base=ref['all']['tpot_ms']['mean']
+        elif key=='origin_tpot_mean_ms':base=ref['origin']['tpot_ms']['mean']
+        else:base=ref['all']['latency_ms'][key.split('_')[1]]
+        out[key]=dict(absolute=base-value if base is not None and value is not None else None,
+            percent=100*(base-value)/base if finite(base) and finite(value) and base else None)
+    for key in ['success_rps','output_work_units_per_second']:
+        base=ref[key];value=case[key];out[key]=dict(absolute=value-base,percent=100*(value-base)/base if base else None)
+    return out
+
+def main():
+    manifest=read(R/'manifest.json');labels={x['session_id']:x for x in lines(LABELS)};inputs=list(lines(INPUT))
+    arms=[];allrows=[]
+    for arm in manifest['arms']:
+        path=R/'runs'/arm['name']/'receipt.json'
+        if not path.exists() or read(path)['state']!='complete':continue
+        if (path.parent/'analysis.json').exists() and read(path.parent/'analysis.json').get('analyzer_sha256')==sha(Path(__file__)):
+            s=read(path.parent/'analysis.json');rows=read(path.parent/'requests-audited.json')
+        else:s,rows=analyze_arm(arm,labels,inputs)
+        arms.append(s);allrows.extend(rows)
+    indexed={x['name']:x for x in arms}
+    for a in arms:
+        ref=a['reference']
+        if ref and ref in indexed:a['improvements']=improvements(a,indexed[ref])
+        change_ref=a.get('change_reference')
+        if change_ref and change_ref in indexed:a['vs_change_reference']=improvements(a,indexed[change_ref])
+        ending=f"C{a['concurrency']}_FULL_NO_L3_END"
+        if a['phase']=='B-full' and ending in indexed:a['vs_ending_l3_off']=improvements(a,indexed[ending])
+    windows=[]
+    for a in arms:
+        windows.append(dict(id=a['name'],concurrency=a['concurrency'],scenario=a['scenario'],block=a['block'],block_index=a['block_index'],order=a['order'],arm=a['arm'],pair_id=a['pair_id'],scene_pair_index=a['scene_pair_index'],sequence_global=a['sequence_global'],
+            native_request_count=a['native_request_count'],success_request_count=a['success_request_count'],request_count=a['requests'],rps=a['native_request_rps'],native_request_rps=a['native_request_rps'],native_benchmark_seconds=a['native_benchmark_seconds'],
+            ttft_p99=a['raw_wire_ttft_ms']['p99'],ttft_p95=a['raw_wire_ttft_ms']['p95'],ttft_p55=a['raw_wire_ttft_ms']['p55'],native_ttft_p99=(a['native_percentiles']['time_to_first_token'] or {}).get('p99'),native_ttft_p95=(a['native_percentiles']['time_to_first_token'] or {}).get('p95'),native_ttft_p55=(a['native_percentiles']['time_to_first_token'] or {}).get('p55'),tpot_all=a['all']['tpot_ms']['mean'],tpot_origin=a['origin']['tpot_ms']['mean'],
+            request_file=str(R/'runs'/a['name']/'requests-audited.json'),quality_status=a['status'],errors=a['errors'],new_reuse=a['audit'].get('new_reused',0)))
+    save('windows.json',windows)
+    save('summary.json',dict(manifest=manifest,arms=arms,completed=len(arms),planned=len(manifest['arms']),
+        all_audits_pass=all(a['status']=='PASS' for a in arms),quantile_method='nearest-rank ceil(N*p)',
+        all_complete=len(arms)==len(manifest['arms'])))
+    with (R/'improvements.csv').open('w',newline='',encoding='utf-8-sig') as f:
+        writer=csv.DictWriter(f,['arm','reference','metric','absolute_improvement','improvement_percent']);writer.writeheader()
+        for a in arms:
+            for key,v in a.get('improvements',{}).items():
+                writer.writerow(dict(arm=a['name'],reference=a['reference'],metric=key,absolute_improvement=v['absolute'],improvement_percent=v['percent']))
+    columns=['arm','title','reference','requests','errors','new','repeat','ttft_p99_ms','ttft_p95_ms','ttft_p55_ms','ttft_p50_ms','ttft_mean_ms',
+        'tpot_mean_ms','origin_tpot_mean_ms','latency_p99_ms','latency_mean_ms','rps','dispatch_rps','output_work_units_per_second']
+    with (R/'metrics.csv').open('w',newline='',encoding='utf-8-sig') as f:
+        writer=csv.DictWriter(f,columns+[x+'_improvement_pct' for x in ['ttft_p99_ms','ttft_p95_ms','ttft_p55_ms','tpot_mean_ms','origin_tpot_mean_ms','rps']]);writer.writeheader()
+        for a in arms:
+            row=dict(arm=a['name'],title=a['title'],reference=a['reference'],requests=a['requests'],errors=a['errors'],new=a['cohort_counts'].get('NEW',0),repeat=a['cohort_counts'].get('REPEAT',0),
+                **{f'ttft_{p}_ms':a['all']['ttft_ms'][p] for p in ['p99','p95','p55','p50','mean']},tpot_mean_ms=a['all']['tpot_ms']['mean'],origin_tpot_mean_ms=a['origin']['tpot_ms']['mean'],
+                latency_p99_ms=a['all']['latency_ms']['p99'],latency_mean_ms=a['all']['latency_ms']['mean'],rps=a['success_rps'],dispatch_rps=a['dispatch_rps'],output_work_units_per_second=a['output_work_units_per_second'])
+            for key,v in a.get('improvements',{}).items():
+                target=('rps' if key=='success_rps' else key)+'_improvement_pct'
+                if target in writer.fieldnames:row[target]=v['percent']
+            writer.writerow(row)
+    if arms:
+        columns=sorted({k for a in arms for k in a['timings']})
+        with (R/'phase-times.csv').open('w',newline='',encoding='utf-8-sig') as f:
+            writer=csv.DictWriter(f,['arm']+columns);writer.writeheader()
+            for a in arms:writer.writerow(dict(arm=a['name'],**a['timings']))
+        columns=[k for k in allrows[0] if k!='stage']
+        with (R/'requests.csv').open('w',newline='',encoding='utf-8-sig') as f:
+            writer=csv.DictWriter(f,columns);writer.writeheader()
+            for row in allrows:writer.writerow({k:row[k] for k in columns})
+    print(json.dumps([dict(arm=a['name'],n=a['requests'],p99=round(a['all']['ttft_ms']['p99'],3),tpot=round(a['all']['tpot_ms']['mean'],3),rps=round(a['success_rps'],3),audit=a['status']) for a in arms],ensure_ascii=False),flush=True)
+
+if __name__=='__main__':main()

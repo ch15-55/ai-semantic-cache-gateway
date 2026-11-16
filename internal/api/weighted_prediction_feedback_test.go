@@ -32,7 +32,8 @@ func TestWeightedTTFTFeedbackSurvivesMetricsWithDecisionLogsDisabled(t *testing.
 			t.Fatal(err)
 		}
 		fields := map[string]any{"status": 200, "stream": true, "cache_status": "MISS", "backend_id": view.ID,
-			"backend_generation_complete": true, "first_visible_ttft_ns": int64(60 * time.Millisecond)}
+			"backend_generation_complete": true, "first_visible_ttft_ns": int64(260 * time.Millisecond),
+			"upstream_first_visible_ttft_ns": int64(60 * time.Millisecond)}
 		s.recordDecisionEvidence(fields, dec, view.ID)
 		s.recordDecisionMetrics("m1", dec, fields)
 		s.recordRequestMetrics(fields, time.Now())

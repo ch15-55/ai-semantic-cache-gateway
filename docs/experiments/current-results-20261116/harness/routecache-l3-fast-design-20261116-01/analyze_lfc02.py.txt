@@ -1,0 +1,112 @@
+"""Offline verification/report for lfc02, without pooling previous runs."""
+import collections
+import hashlib
+import importlib.util
+import json
+import math
+from pathlib import Path
+import sys
+import time
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parent
+RUN = ROOT.parent / "rc4030-perf/lfc02"
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+spec = importlib.util.spec_from_file_location("compare_bounded", ROOT / "compare_v2.py")
+compare = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(compare)
+manifest = read(RUN / "manifest.json")
+compare.base.screen.verify_frozen(RUN, manifest)
+seal = read(ROOT / "source-seal-02/receipt.json")
+assert all(sha(ROOT / "candidate" / name) == digest for name, digest in seal["files"].items())
+assert sha(ROOT / "candidate/bin/gateway-l3-complete-v2.exe") == seal["binary_sha256"]
+closed = read(RUN / "runtime-ended.json")
+assert closed["complete"]
+arms = []
+evidence = {}
+for letter, label in [("A", "本批直连 RR 基线"), ("B", "有界完整判定 GPU v2")]:
+    folder = RUN / "runs" / ("C64_" + letter)
+    analysis = read(folder / "analysis.json")
+    rows = read(folder / "requests-audited.json")
+    repeat = [r for r in rows if r["cohort"] == "REPEAT"]
+    obs = lambda r: r.get("gateway_observation") or {}
+    q = sorted(obs(r)["semantic_query_ms"] for r in repeat if "semantic_query_ms" in obs(r))
+    hits = sum(bool(r["cached"]) for r in rows)
+    assert len(rows) == analysis["requests"] == analysis["successes"]
+    assert not analysis["errors"] and not analysis["audit"]["new_reused"]
+    arm = {"arm": letter, "label": label, "n": len(rows), "repeat_n": len(repeat), "hits": hits,
+        "repeat_hit_rate": hits / len(repeat), "all_hit_rate": hits / len(rows),
+        "ttft_p99_ms": analysis["all"]["ttft_ms"]["p99"],
+        "tpot_all_mean_ms": analysis["all"]["tpot_ms"]["mean"],
+        "tpot_origin_mean_ms": analysis["origin"]["tpot_ms"]["mean"],
+        "native_rps": analysis["native_request_rps"],
+        "query_repeat_mean_ms": sum(q) / len(q) if q else None,
+        "query_repeat_p95_ms": q[math.ceil(.95 * len(q)) - 1] if q else None,
+        "query_repeat_p99_ms": q[math.ceil(.99 * len(q)) - 1] if q else None,
+        "repeat_reasons": dict(collections.Counter(obs(r).get("semantic_reason") for r in repeat)),
+        "repeat_decision_complete": dict(collections.Counter(str(obs(r).get("semantic_decision_complete")) for r in repeat)),
+        "cache_upstream_started": analysis["audit"]["cache_upstream_started"],
+        "errors": analysis["errors"], "new_reused": analysis["audit"]["new_reused"]}
+    if letter == "B":
+        arm["p99_reduction"] = 1 - arm["ttft_p99_ms"] / arms[0]["ttft_p99_ms"]
+        arm["tpot_reduction"] = 1 - arm["tpot_all_mean_ms"] / arms[0]["tpot_all_mean_ms"]
+        arm["point_estimate_40_30"] = arm["p99_reduction"] >= .4 and arm["tpot_reduction"] >= .3
+        assert not arm["cache_upstream_started"]
+    arms.append(arm)
+    for name in ("analysis.json", "requests-audited.json", "closures.json", "processes.json"):
+        evidence[str((folder / name).relative_to(RUN))] = sha(folder / name)
+    assert all(not c.get("forced") for c in read(folder / "closures.json"))
+a, b = arms
+result = {"schema": "l3-bounded-complete-closeout-v2", "created_unix": time.time(),
+    "candidate_sha256": seal["binary_sha256"], "source_files_verified": len(seal["files"]),
+    "frozen_manifest_verified": True, "protocol_sha256": sha(RUN / "protocol.json"),
+    "arms": arms, "total_measured_requests": sum(x["n"] for x in arms), "excluded_primes": 8,
+    "runtime_seconds": closed["elapsed_seconds"], "evidence_sha256": evidence,
+    "formal_acceptance": False, "goal_status": "POINT_ESTIMATE_ONLY" if b["point_estimate_40_30"] else "NOT_REACHED",
+    "independent_factual_quality": "UNQUALIFIED_FOR_ORIGINAL_FIXED_MOCK", "real_generation_model": "NOT_TESTED",
+    "inference": "One 60s AB pair; no CI, no stability acceptance, no pooling with lfc01"}
+(ROOT / "RESULTS-V2.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+lines = ["# L3 有界完整判定 v2", "",
+    "已接纳的完整查询在有限资源内等待，不再因模型槽满或 2ms 性能等待截止提前退出。实际模型和向量并发仍为16，完整调用上限显式设64；过载、父取消、依赖故障仍单独记录。", "",
+    "## 本批 C64 AIPerf 结果", "",
+    "| 模式 | 请求 | TTFT P99 ms | 全请求 TPOT ms | 回源 TPOT ms | RPS | REPEAT 命中 |",
+    "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+for arm in arms:
+    lines.append(f'| {arm["label"]} | {arm["n"]} | {arm["ttft_p99_ms"]:.2f} | {arm["tpot_all_mean_ms"]:.2f} | {arm["tpot_origin_mean_ms"]:.2f} | {arm["native_rps"]:.2f} | {arm["hits"]}/{arm["repeat_n"]} ({arm["repeat_hit_rate"]:.2%}) |')
+lines += ["", f'相对本批直连基线：TTFT P99 降低 **{b["p99_reduction"]:.2%}**，TPOT 降低 **{b["tpot_reduction"]:.2%}**。40/30 点估计：{"满足，但未正式验收" if b["point_estimate_40_30"] else "未满足"}。',
+    "", f'REPEAT 完整判定计数：`{json.dumps(b["repeat_decision_complete"], ensure_ascii=False)}`；原因计数：`{json.dumps(b["repeat_reasons"], ensure_ascii=False)}`。',
+    "", f'REPEAT 查询平均 {b["query_repeat_mean_ms"]:.2f}ms，P95 {b["query_repeat_p95_ms"]:.0f}ms，P99 {b["query_repeat_p99_ms"]:.0f}ms。命中提前启动上游 {b["cache_upstream_started"]} 次。',
+    "", f'合计 {result["total_measured_requests"]} 个计量请求，8个预热请求排除。HTTP/SSE错误0、NEW复用0，自有进程无强杀关闭，运行结束端口已释放。源码{len(seal["files"])}文件及冻结清单离线验证通过。',
+    "", "## 工程验证与使用", "",
+    "v2 完整模式窄测通过（5.217秒），`go test ./... -count=1 -timeout 5m` 通过（48.740秒）；全仓构建、独立v2二进制构建、结构检查及diff检查通过。新增回归覆盖容量、长槽等待、共享等待者、父取消和真实Reset读门。首次小数容量解析失败已修复，原日志保留；本机race不可用，未宣称通过。",
+    "", "[v2实现交接与具体代码行](candidate/output/L3-COMPLETE-V2-HANDOFF.md)、[逐项验证收据](candidate/output/l3-complete-v2-validation.json)。原共享工作树未修改；本轮候选未合并或部署。", "",
+    "激活 `cache.l3.complete_lookup: true` 和 `cache.l3.complete_lookup_max_workflows: 64`，使用同版本 CUDA llama.cpp 运行原 embedding/reranker 权重。实际工作槽与完整调用容量分别管理，不能把64误称为64个GPU执行槽。默认模式仍保留原行为。",
+    "", "仍是固定生成 Mock，每臂单个60秒闭环窗口。TPOT含缓存回放零值，单位ms/模拟输出单位；独立事实质量与真实双卡模型部署未验收。所有来源、评分阈值和原负载保持；没有用S1–S4标签替代产品语义核对。", "",
+    f'当前TPOT距本批目标 {a["tpot_all_mean_ms"]*.7:.2f}ms 仍差 {b["tpot_all_mean_ms"]-a["tpot_all_mean_ms"]*.7:.2f}ms。主要拒绝项为low_margin {b["repeat_reasons"].get("low_margin",0)}次；当前代码已排除可识别的同答案重复项，但本窗口没有逐候选身份轨迹。后续应补候选来源/正文/身份核验，不能直接降低margin或删除真实竞争答案。', "",
+    "[第一轮 CPU/GPU 对照](REPORT.md)保留原结果；没有把不同轮次的基线、最优指标拼接成达标成绩。第一轮候选冲突诊断见 [只读证据](candidate/output/LFC01-READONLY-DIAGNOSIS.md)。", "",
+    f'二进制 SHA256：`{seal["binary_sha256"]}`。', "",
+    "- [机器可读结果](RESULTS-V2.json)",
+    "- [源码封存](source-seal-02/receipt.json)",
+    "- [配置样例](candidate/config/config.l3-complete.example.yaml)",
+    "- 原始实验：`${ARTIFACT_ROOT}/rc4030-perf/lfc02`", ""]
+(ROOT / "REPORT-V2.md").write_text("\n".join(lines), encoding="utf-8")
+status = read(ROOT / "STATUS.json")
+status.update(status="IMPLEMENTED_V2_VERIFIED", updated_unix=time.time(),
+    performance_comparison="COMPLETE_LFC01_AND_LFC02_SEPARATE", external_runtime="OWNED_RUN_CLOSED",
+    result=str(ROOT / "RESULTS-V2.json"), report=str(ROOT / "REPORT-V2.md"),
+    goal_status=result["goal_status"], formal_acceptance=False,
+    measured_p99_reduction=b["p99_reduction"], measured_tpot_reduction=b["tpot_reduction"],
+    agent_status="COMPLETE", candidate_binary=str(ROOT / "candidate/bin/gateway-l3-complete-v2.exe"),
+    candidate_sha256=seal["binary_sha256"])
+(ROOT / "STATUS.json").write_text(json.dumps(status, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print(json.dumps({"n": result["total_measured_requests"], "gpu": b, "goal": result["goal_status"]}, ensure_ascii=False))
