@@ -2294,6 +2294,9 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 		if probe, ok := firstTokenProbe(scored, epsilon); ok {
 			preferred, firstTokenProbeID = probe, probe.InstanceID
 			strategy = "first_token_stale_probe"
+			if !probe.TTFTSignalValid {
+				strategy = "first_token_cold_probe"
+			}
 		}
 	} else if serviceMode {
 		// ---- 服务曲线模式的选择顺序（冻结，不得颠倒）----
@@ -2471,6 +2474,9 @@ func (s *Scheduler) PickExcluding(model string, body []byte, exclude map[string]
 			decision.Cost = c.Cost
 			decision.Strategy = strategy
 			if firstTokenMode {
+				if firstTokenProbeID != "" && c.InstanceID != firstTokenProbeID {
+					decision.Strategy = "first_token_capacity_fallback"
+				}
 				decision.PredictedTTFTMS = c.PredictedTTFTMS
 			}
 			// 服务曲线：把**实际派发对象**的预测/预算/松弛读数写到决策层。

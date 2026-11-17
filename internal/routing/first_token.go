@@ -59,14 +59,18 @@ func firstTokenPreferred(sorted []ScoreBreakdown, epsilon float64) ScoreBreakdow
 		if candidate.Cost > limit {
 			break
 		}
-		if candidate.EffectiveInflight < best.EffectiveInflight {
+		// An imputed latency is not evidence that an unknown peer is equally
+		// fast. Its first sample is obtained through the bounded probe below.
+		if (!best.TTFTSignalValid && candidate.TTFTSignalValid) ||
+			(candidate.TTFTSignalValid == best.TTFTSignalValid && candidate.EffectiveInflight < best.EffectiveInflight) {
 			best = candidate
 		}
 	}
 	return best
 }
 
-// Probe only an idle, previously observed node outside the best latency band.
+// Probe idle unknown nodes before their imputed latency attracts normal traffic.
+// Previously observed nodes are probed only when stale and outside the best band.
 // Pick caps this particular reservation at one, including concurrent selectors.
 // A stale slow estimate cannot attract a burst merely by decaying to the median.
 func firstTokenProbe(sorted []ScoreBreakdown, epsilon float64) (ScoreBreakdown, bool) {
@@ -74,7 +78,13 @@ func firstTokenProbe(sorted []ScoreBreakdown, epsilon float64) (ScoreBreakdown, 
 	var oldest ScoreBreakdown
 	found := false
 	for _, candidate := range sorted {
-		if candidate.Cost <= limit || !candidate.TTFTSignalValid || candidate.EffectiveInflight != 0 ||
+		if candidate.EffectiveInflight != 0 {
+			continue
+		}
+		if !candidate.TTFTSignalValid {
+			return candidate, true
+		}
+		if candidate.Cost <= limit ||
 			candidate.TTFTSignalAgeMS < float64(stalenessFull/time.Millisecond) {
 			continue
 		}

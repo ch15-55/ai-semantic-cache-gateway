@@ -21,6 +21,7 @@
 | `internal/routing/knee.go` | ✅ 本模块（登记于 2026-09-27：第 5 步「分离式准入」——每实例独立维护的服务曲线拐点（knee concurrency）消费口、三项预算的 knee 推导与硬地板） |
 | `internal/routing/control.go`、`internal/routing/prefix_benefit.go` | ✅ 本模块（`control.go` 登记于 2026-09-26：AIMD 动态并发 + 尾保护 + 放大守卫；`prefix_benefit.go` 登记于 **2026-09-27**：第 8 项「前缀缓存 × 负载」联合决策——实际命中 token 的收益核算、`prefix_saving_ms / decode_pressure_ms` 比值、热点前缀的份额上限与软归属） |
 | `internal/routing/*_test.go` | ✅ 本模块 |
+| `internal/routing/adaptive_queue.go` | ✅ 本模块（2026-11-17：有界排队下按新完成请求探测执行槽位） |
 | `internal/routing/capability.go`、`internal/routing/capability_adapters.go`、`internal/routing/capability_timings.go` | ✅ 本模块（登记于 **2026-09-27**：**后端能力适配层**——12 个通用能力信号的三态语义（`available` / `invalid` / `unavailable`）、把"某一种引擎自报了什么"翻译成通用信号的后端适配器缝、以及**逐请求**计时（响应体 `timings` / `usage.prompt_tokens_details`）与 prefill 单价可估计性策略） |
 | `internal/routing/first_token.go`、`internal/routing/first_token_test.go` | ✅ 可选首字优先排序、陈旧节点探测与队列唤醒回归 |
 | `internal/routing/pools.go`、`internal/routing/pools_test.go`、`internal/routing/pools_scheduler_test.go` | ✅ 本模块（登记于 2026-10-29：TTFT/TPOT 双池切分——请求分池、候选过滤、跨池保留容量账本与新增忙原因 `跨池溢出` / `跨池保留容量`） |
@@ -135,6 +136,8 @@ CommitRegistered桥接；保留S1旧评分、原过滤/容量门、实际完成�
 `routing.input_isolation` 缺省关闭。打开后按 M6 估算输入长度把长请求放进 `members`，`reserved_slots` 留给长请求；`overflow=supplemental` 仅在池内节点排队后的预计首字慢于补充节点立即处理时才使用补充节点。不迁移已经发出的请求。新增忙原因 `长输入保留容量`，仍走 503/队列，不并入故障原因。`routing.admission.default.max_conns` 为 0 时不新增连接门；正数按在途请求计连接，维度 `connections`，与空闲连接池分开。满载仍返回 `ErrAllAtCapacity`，由既有队列映射 429/503，客户端取消仍为 499。
 
 已知慢节点的旧观测不会因回退到中位数而被乐观降低。复用既有20秒陈旧窗口：空闲、已有样本且位于最佳延迟带外的陈旧节点允许一次探测；该探测原子并发上限为1，防止并发选点把整个突发灌给陈旧节点。新样本更新后重新参与排序，未增加后台探测goroutine。
+
+2026-11-17：空闲且尚无有效 TTFT 样本的候选优先获得一次真实请求采样，策略记为 `first_token_cold_probe`，复用同一个原子单并发探测。固定首字平局带内优先有实测 TTFT 的候选，再在同类候选中比较在途量，避免将中位数填充值当作已知速度。已有节点均有样本后仍按原延迟与陈旧探测排序；探测抢占失败后按既有容量规则尝试其他候选，实际选择不同节点时记为 `first_token_capacity_fallback`。未知节点不永久隔离，不新增后台流量或配置字段，其他策略不变。
 
 全部候选的原子准入失败后复用既有 `Queue.Enqueue`；容量释放后复用 `FinishWork`/租约事件唤醒，并在任何字节发给后端前重新选点。快节点满而慢节点有容量时允许回退慢节点，不移动已执行推理、不新增第二套队列。连接池与单节点准入应按实际后端能力匹配配置；本策略不自动扩大容量，也不保证任意负载下P99达标。此版不预测“等满载快节点一个槽位”相对“立即发慢节点”的精确收益，仅在已有容量内优先，全部忙时才进入共享队列。
 
@@ -330,7 +333,7 @@ decode 项的冷启动偏置已由 `TPOTSource = cluster` 这一档处理：没�
 | `OverloadTransitionCount(instanceID string) int64` | **该实例的过载状态切换次数**（新增），供判断迟滞是否失效 |
 | `TokenBucketSnapshot() map[string]float64` | **各实例 Token 速率桶的剩余额度**（第 6 项新增）。未配置速率时为空 map |
 | `Queue() *Queue` | **网关等待队列**（第 6 项新增）。未启用时返回的对象 `Enabled()` 为 false |
-| `Enqueue(ctx, class, dispatch) EnqueueOutcome` | **一次入队 + 唤醒即原子复检**（第 6 步新增，`Queue` 的方法）。入队**只允许一次**；放行与"复检 + 选点 + 租约"是同一步 |
+| `Enqueue(ctx, class, dispatch) EnqueueOutcome` | **一次入队 + 唤醒即原子复检**（`Queue` 的方法）。入队**只允许一次**。合并释放事件唤醒后串行复检，成功才继续补槽，首次失败即停止；每批最多处理开始时的等待者数。长档保底、老化、原子租约和单请求复检上限不变。入队通知只启动兜底计时，不触发盲重试，也不重置已启动的计时。旧 `Wait` 路径仍每次只放行一个 |
 | `publishRelease(CapacityRelease)`（**不导出**） | **发布一次容量释放事件**（第 6 步新增）。按 `(instance, lane)` **合并唤醒**；只唤醒对应 lane/tier。⚠️ 修复 F11 后**收回包内**：包外模块无法独立发布事件，只能走 `FinishWork`，否则"只唤醒不释放"会以新的名字复活 |
 | `FinishWork(work WorkFinisher, instanceID, class)` | **M7 唯一的请求结束入口**（修复 F11 新增）。**一次调用**内先 `work.Finish()`（减少 inflight / Token / decode 计数）再发布释放事件，顺序写死在实现里。`WorkFinisher` 是 `interface{ Finish() }`，由 `*registry.WorkTicket` 直接满足（M7 不 import M4 类型） |
 | `NotifyCapacityRelease(instanceID, class)` | **Deprecated**（第 6 步引入、修复 F11 后保留的兼容入口）。它没有工作凭据 ⇒ 结构上无法保证"先减后发"。**新调用方一律用 `FinishWork`**；一旦 M11 改完，本方法应删除 |
@@ -1151,6 +1154,16 @@ deficit(i,c) < 0   这个组合被派发得比应得份额多，应当让给别�
 **向后兼容**：`FairShareConfig.Enabled` 默认 `false`。关闭时：赤字计数一次都不读、`fairShareChoose` 直接返回评分首选、`fairShareCommit` 不被调用。选点与成本分与改动前**逐位一致**。
 
 ### 动态并发控制（AIMD，`routing.adaptive`）
+
+**有界排队反馈模式（2026-11-17）**：当 `adaptive.enabled` 与 `queue.enabled` 同时打开，且 `tail_guard`、`amplification_guard` 均关闭时，使用 `adaptive_queue.go` 的 `queue_feedback` 控制器。下面的单信号 AIMD 描述仅适用于其余组合；专用保护器维持既有策略。
+
+- 每实例从 `initial_slots` 起步（0 取 `min_slots`）。上限同时服从 `max_slots`、`max_concurrency_per_instance`、按实例请求/解码预算及已启用的 knee 上限；更严格的硬上限优先于最小槽位。学到的槽位同时限制 `MaxInflightRequests` 与 `MaxDecodeStreams`，包括预填充和未提交的原子预留；缩容不取消已在执行的请求。
+- 只有实例满载且有新的完成请求才试增 `increase_step`。反馈来自 M4 `EWMASamples`、`LastSampleAt`、上游 `EWMATTFTMS`；有新鲜后端 Token 计时才辅助使用 `EWMATPOTMS`，不使用 SSE 数据块耗时。每窗口至少相隔 `cooldown_ms` 且新增 `worsen_windows` 个完成样本；重复调度或只读诊断不会重复学习。缺样本、陈旧/未来时间戳或无效值保持槽位。
+- `tail_alpha` 在此模式用于完成 RPS 的 EWMA；`baseline_tail_ms=0` 表示与前一接受窗口的吞吐和延迟比较。非零基线仍是 Token 时间约束，缺少同单位计时时停止扩槽。`target_utilization` 仍仅诊断，不参与决策。
+- 扩槽后等待至少一个按完成速率估计的请求驻留周期再测量。连续 `worsen_windows` 个窗口延迟变差且吞吐未增加，按 `decrease_factor` 回退；新增错误反馈在冷却后回退一次。负载下降则收回超过需求峰值加步长的槽位，最低保留启动预算；错误回退允许低于启动预算。调整是有界在线探测，不承诺任意后端的全局最优值或 P99 保证。
+- `ControlStateView` 增加 `AdaptiveMode`（`queue_feedback`）、`AdaptiveObservedRPS`、`AdaptiveProbe`、`AdaptiveSampleCount`；后者是当前测量窗口起点的完成计数。`TailValid=false` 仅表示缺少 Token 计时，不代表 TTFT/完成反馈不可用。既有指标名、拒绝枚举、队列容量及缓存复用门槛不变。
+- 探测期的比较基准保持不变；测量窗口也至少覆盖一个按已接受完成速率估计的请求周期，不能用短时批量完成峰值当持续容量。须连续 `worsen_windows` 个健康窗口才接受本次探测并继续扩槽；一个健康窗口不再重置比较基准。回退后的静置期同样覆盖回退前的估计请求周期。
+- 到达全局请求硬上限时，硬过滤先拦住全满实例；下一次可进入控制器的 `Pick` 通常只有“上限减一”条在途。此时计入正在候选选择的新请求作为满载需求证据，避免上限处永远学不到恶化；原子准入的实际在途计数和硬限制不变。
 
 **问题**：一个固定的 `max_concurrency_per_instance` 无法表达"这个实例现在能吃多少"。同一个实例在别的实例都空闲时能承受的并发，与它自己已经排了四十条时能承受的并发，差一个数量级。
 
@@ -2235,6 +2248,10 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 候选成本的稳定排序先排列紧凑索引，再按置换环移动完整诊断行，保留等分实例原序和全部 `ScoreBreakdown` 证据。tie 抽签分两次按原候选次序累计同一权重，不再分配下标与权重切片；候选集合、随机数消耗次数、累计浮点运算次序及准入不变。
 
 ## 变更记录
+
+- 2026-11-17：新增 `internal/routing/adaptive_queue.go` 有界排队反馈控制器和回归测试；启用条件、既有配置复用、硬上限、预填充准入及只读诊断语义见「动态并发控制」。专用 tail/amplification guard 与关闭面维持旧策略。
+
+2026-11-17：提高大队列下的有效容量利用率：合并事件与定时兜底都可在成功后连续补槽，首次失败即停，批次受开始时队列深度约束；不再每个空槽等一个重试间隔。新入队通知不会消耗老请求的复检额度或推迟兜底。取消后失败的复检不再把请求重新放回队列；取消已交付租约在队列锁外归还，避免容量释放自锁；取消摘除复用原数组并清空尾引用。开关、容量默认值、错误码、事件合并与复用正确性门槛均不变。
 
 2026-11-16：仅在 weighted_cost 的有效 TPOT 权重非零时优先消费新鲜、有限、非配置
 折算的 Token 口径进度信号；拒绝无时刻/未来/陈旧/缺失/非法与块口径替代，保留

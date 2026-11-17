@@ -159,3 +159,84 @@ func TestFirstTokenStaleProbeIsAtomicAndCanRecover(t *testing.T) {
 	}
 	lease.Cancel()
 }
+
+func TestFirstTokenColdProbeDiscoversEachIdleNode(t *testing.T) {
+	reg := buildRegistry(t, 32768, "a", "b", "c", "d")
+	for _, id := range []string{"a", "b", "c", "d"} {
+		reg.Get(id).ForceHealthy()
+	}
+	cfg := DefaultConfig()
+	cfg.Strategy = StrategyFirstToken
+	s, err := NewScheduler(cfg, reg, fakeEstimator{tokens: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	seen := map[string]bool{}
+	for i := 0; i < 4; i++ {
+		view, decision, lease, err := s.Pick("m1", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lease.Cancel()
+		if seen[view.ID] || decision.Strategy != "first_token_cold_probe" {
+			t.Fatalf("idle unknown node must get a real sample before another warm-node pick: %s, %s", view.ID, decision.Strategy)
+		}
+		seen[view.ID] = true
+		reg.Get(view.ID).OnRequestStart()
+		reg.Get(view.ID).OnRequestEnd(.2, 200+float64(i)*100, false)
+	}
+	_, decision, lease, err := s.Pick("m1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease.Cancel()
+	if decision.Strategy == "first_token_cold_probe" {
+		t.Fatal("observed nodes must return to normal latency ordering")
+	}
+}
+
+func TestFirstTokenColdProbeIsAtomicWithKnownCapacity(t *testing.T) {
+	reg := buildRegistry(t, 32768, "known", "unknown")
+	for _, id := range []string{"known", "unknown"} {
+		reg.Get(id).ForceHealthy()
+	}
+	reg.Get("known").OnRequestStart()
+	reg.Get("known").OnRequestEnd(.2, 200, false)
+	cfg := DefaultConfig()
+	cfg.Strategy = StrategyFirstToken
+	cfg.MaxConcurrencyPerInstance = 64
+	s, err := NewScheduler(cfg, reg, fakeEstimator{tokens: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.Close)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var leases []*Lease
+	probes := 0
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			view, _, lease, err := s.Pick("m1", nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			mu.Lock()
+			leases = append(leases, lease)
+			if view.ID == "unknown" {
+				probes++
+			}
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	for _, lease := range leases {
+		lease.Cancel()
+	}
+	if probes != 1 {
+		t.Fatalf("known node has capacity; unknown node should receive one probe, got %d", probes)
+	}
+}

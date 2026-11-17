@@ -172,11 +172,11 @@ func TestSemanticEmbeddingFlightBurstCopiesVectorsWithoutCompletedMemo(t *testin
 	}
 }
 
-func TestSemanticEmbeddingFlightKeyPreservesIdentityQuestionAndSevenFences(t *testing.T) {
+func TestSemanticEmbeddingFlightKeyPreservesIdentityQuestionAndContext(t *testing.T) {
 	base := SemanticServiceOptions{Endpoint: "endpoint", Model: "model", APIKey: "identity"}
 	query := semanticEmbeddingTestQuery()
 	key := semanticEmbeddingFlightKey(base, query)
-	for _, field := range []string{"endpoint", "model", "api_key", "question", "tenant", "model_scope", "revision", "knowledge", "constraint", "extra", "prompt"} {
+	for _, field := range []string{"endpoint", "model", "api_key", "question", "tenant", "model_scope", "revision", "knowledge", "extra", "prompt"} {
 		t.Run(field, func(t *testing.T) {
 			service, changed := base, query
 			switch field {
@@ -196,8 +196,6 @@ func TestSemanticEmbeddingFlightKeyPreservesIdentityQuestionAndSevenFences(t *te
 				changed.RevisionScope += "changed"
 			case "knowledge":
 				changed.KnowledgeScope += "changed"
-			case "constraint":
-				changed.ConstraintScope += "changed"
 			case "extra":
 				changed.ExtraScope += "changed"
 			case "prompt":
@@ -217,7 +215,7 @@ func TestSemanticEmbeddingFlightScopesDoNotMerge(t *testing.T) {
 	cache := &semanticCache{opts: opts}
 	base := semanticEmbeddingTestQuery()
 	queries := []semanticEntry{base}
-	for i := 0; i < 7; i++ {
+	for i := 0; i < 6; i++ {
 		query := base
 		switch i {
 		case 0:
@@ -229,10 +227,8 @@ func TestSemanticEmbeddingFlightScopesDoNotMerge(t *testing.T) {
 		case 3:
 			query.KnowledgeScope += "different"
 		case 4:
-			query.ConstraintScope += "different"
-		case 5:
 			query.ExtraScope += "different"
-		case 6:
+		case 5:
 			query.PromptScope += "different"
 		}
 		queries = append(queries, query)
@@ -251,7 +247,7 @@ func TestSemanticEmbeddingFlightScopesDoNotMerge(t *testing.T) {
 			t.Fatal(got.err)
 		}
 	}
-	if service.calls.Load() != 8 {
+	if service.calls.Load() != 7 {
 		t.Fatal("different query fences were merged")
 	}
 }

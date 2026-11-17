@@ -18,6 +18,9 @@ type semanticSearchFlights struct {
 	resetGeneration uint64
 	flights         map[semanticSearchFlightKey]*semanticSearchFlight
 	retired         map[*semanticSearchFlight]struct{}
+	// Keep completed work visible to publication until its last caller has
+	// checked freshness. It is never available to new callers as a result memo.
+	deliveries map[*semanticSearchFlight]struct{}
 }
 
 type semanticSearchFlightKey struct {
@@ -33,6 +36,8 @@ type semanticSearchFlight struct {
 	err             error
 	resetGeneration uint64
 	observation     *semanticWorkObservation
+	fence           string
+	refreshed       bool
 }
 
 var errSemanticSearchRefresh = errors.New("semantic search metadata refreshed")
@@ -122,12 +127,16 @@ func (f *semanticSearchFlights) runObserved(ctx context.Context, opts SemanticOp
 	if call == nil {
 		var cancel context.CancelFunc
 		workCtx, cancel = semanticWorkContext(context.WithoutCancel(ctx), opts.lookupQueryBudget())
-		call = &semanticSearchFlight{done: make(chan struct{}), cancel: cancel, resetGeneration: f.resetGeneration}
+		call = &semanticSearchFlight{done: make(chan struct{}), cancel: cancel, resetGeneration: f.resetGeneration, fence: semanticFenceKey(q)}
 		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if f.flights == nil {
 			f.flights = make(map[semanticSearchFlightKey]*semanticSearchFlight)
 		}
 		f.flights[key] = call
+		if f.deliveries == nil {
+			f.deliveries = make(map[*semanticSearchFlight]struct{})
+		}
+		f.deliveries[call] = struct{}{}
 	}
 	call.waiters++
 	f.mu.Unlock()
@@ -163,7 +172,7 @@ func (f *semanticSearchFlights) runObserved(ctx context.Context, opts SemanticOp
 			return semanticSearchOutcome{}, err
 		}
 		f.mu.Lock()
-		current := key.generation == f.generation
+		current := key.generation == f.generation && !call.refreshed
 		reset := call.resetGeneration != f.resetGeneration
 		f.mu.Unlock()
 		if !current {
@@ -194,7 +203,7 @@ func (f *semanticSearchFlights) work(ctx context.Context, store *qdrantSemanticS
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	err = semanticSharedBudgetError(ctx, err, budget, 0)
-	if key.generation != f.generation {
+	if key.generation != f.generation || call.refreshed {
 		err = context.Canceled
 		if call.resetGeneration == f.resetGeneration {
 			err = errSemanticSearchRefresh
@@ -216,6 +225,7 @@ func (f *semanticSearchFlights) leave(key semanticSearchFlightKey, call *semanti
 	defer f.mu.Unlock()
 	call.waiters--
 	if call.waiters == 0 {
+		delete(f.deliveries, call)
 		if f.flights[key] == call {
 			delete(f.flights, key)
 		}
@@ -258,6 +268,35 @@ func (f *semanticSearchFlights) refreshProfile(graceful bool) {
 	f.mu.Unlock()
 }
 
+// Profile IDs and Qdrant filters both contain all seven fences. A successful
+// profile write can only change retrievals in that fence; unrelated searches
+// must not restart. Index replacement and Reset still invalidate everything.
+func (f *semanticSearchFlights) refreshProfileEntry(graceful bool, entry semanticEntry) {
+	fence := semanticFenceKey(entry)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for call := range f.deliveries {
+		if call.fence == fence {
+			call.refreshed = true
+			if !graceful {
+				call.cancel()
+			}
+		}
+	}
+	for key, call := range f.flights {
+		if call.fence != fence {
+			continue
+		}
+		delete(f.flights, key)
+		if graceful {
+			if f.retired == nil {
+				f.retired = make(map[*semanticSearchFlight]struct{})
+			}
+			f.retired[call] = struct{}{}
+		}
+	}
+}
+
 func (f *semanticSearchFlights) invalidate(reset bool) {
 	f.mu.Lock()
 	f.generation++
@@ -272,6 +311,7 @@ func (f *semanticSearchFlights) invalidate(reset bool) {
 	}
 	f.flights = nil
 	f.retired = nil
+	f.deliveries = nil
 	f.mu.Unlock()
 }
 

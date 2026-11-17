@@ -637,6 +637,7 @@ func (g TailGuardConfig) TailGuardDescription() string {
 
 // controlState 是一个实例的动态并发 + 尾保护状态。
 type controlState struct {
+	queueAdaptive *adaptiveQueueState
 	// slots 是控制器当前允许的并发槽位。
 	slots int64
 	// initialized 表示 slots 已经被写入过初值。
@@ -1382,6 +1383,16 @@ func (s *Scheduler) controlObserveWithKnee(
 		}
 	}
 
+	// With bounded gateway waiting, learn from completed upstream requests.
+	// Dedicated tail/amplification guards retain their existing policy.
+	if queueAdaptiveEnabled(cfg) {
+		hardCap := int64(cfg.MaxConcurrencyPerInstance)
+		if limit := cfg.Admission.BudgetFor(v.ID).MaxInflightRequests; limit > 0 && (hardCap <= 0 || limit < hardCap) {
+			hardCap = limit
+		}
+		return s.adaptiveQueueObserve(v, localCfg, now, advance, s.effectiveInflight(v), hardCap)
+	}
+
 	// §1：纯 Token TPOT 只能来自 M11 流式收尾唯一产出的 `DecodeObservation`
 	// 的只读投影。这里只是**取用**，不做任何比值计算。
 	pure := s.pureTPOTFor(v.ID, now)
@@ -1993,6 +2004,14 @@ func (s *Scheduler) ControlSnapshot() map[string]ControlStateView {
 			EffectiveRecovery:   effectiveRecoveryRatio(s.cfg.TailGuard),
 			LastReadingSampleAt: st.lastReadingAt,
 		}
+		if q := st.queueAdaptive; q != nil {
+			view := out[id]
+			view.AdaptiveMode = "queue_feedback"
+			view.AdaptiveObservedRPS = q.rate
+			view.AdaptiveProbe = q.probing
+			view.AdaptiveSampleCount = q.windowSamples
+			out[id] = view
+		}
 	}
 	return out
 }
@@ -2006,17 +2025,21 @@ func (s *Scheduler) ControlSnapshot() map[string]ControlStateView {
 // **全部字段必须保持可比较**（标量或可比较结构）：`TestControlReadOnlyPathDoesNotAdvance`
 // 用 `==` 断言只读路径不改变状态，加一个切片或 map 会让该断言无法编译。
 type ControlStateView struct {
-	Slots        int64
-	InGuard      bool
-	GuardReason  string
-	GuardEntries int64
-	GuardExits   int64
-	Decreases    int64
-	Increases    int64
-	WorsenStreak int
-	StableStreak int
-	LastTailMS   float64
-	LastBaseMS   float64
+	AdaptiveMode        string
+	AdaptiveObservedRPS float64
+	AdaptiveProbe       bool
+	AdaptiveSampleCount int64
+	Slots               int64
+	InGuard             bool
+	GuardReason         string
+	GuardEntries        int64
+	GuardExits          int64
+	Decreases           int64
+	Increases           int64
+	WorsenStreak        int
+	StableStreak        int
+	LastTailMS          float64
+	LastBaseMS          float64
 
 	// ---- 放大守卫 ----
 

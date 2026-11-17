@@ -614,6 +614,11 @@ func (s *Scheduler) effectiveAdmissionBudget(
 		// 这个 min 现在是恒等变换——保留它是为了让"生效预算只有一个来源"
 		// 这件事在代码上仍然显式可见（而不是靠"上游一定夹过"的隐含前提）。
 		budget.MaxDecodeStreams = cv.effectiveStreamBudget(budget.MaxDecodeStreams)
+		// A queue-feedback slot covers the entire upstream request, including
+		// prefill. Decode-only limits would admit a burst before StartDecode.
+		if queueAdaptiveEnabled(cfg) && (budget.MaxInflightRequests <= 0 || cv.Slots < budget.MaxInflightRequests) {
+			budget.MaxInflightRequests = cv.Slots
+		}
 	}
 	if kneeActive {
 		// 三项预算**分离**地由 knee 推导，各自保留独立上限与独立拒绝原因：

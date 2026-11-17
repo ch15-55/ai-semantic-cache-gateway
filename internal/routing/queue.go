@@ -226,9 +226,8 @@ const (
 	DefaultQueueMaxWaitMS = 2000
 	// DefaultQueueRetryIntervalMS 是默认的放行节流间隔（毫秒）。
 	//
-	// 取 50：一次容量释放若唤醒全部等待者，它们会同时重新选点、同时失败，
-	// 等于把后端的瞬时竞争原样搬进调度器。50ms 让放行以"逐个试探"的
-	// 节奏进行，同时不至于让队列的吞吐成为瓶颈（20 次/秒的放行足够）。
+	// 取 50：无释放事件时最多每秒启动 20 次兜底复检；容量释放可立即唤醒，
+	// 成功后串行补满空槽，不以这个间隔限制吞吐，也不广播唤醒全部请求。
 	DefaultQueueRetryIntervalMS = 50
 	// DefaultQueueMaxRedispatchAttempts 是复检尝试上限的**下限**。
 	//
@@ -920,36 +919,54 @@ func (q *Queue) loop() {
 		<-timer.C
 	}
 	defer timer.Stop()
+	var tick <-chan time.Time
 	for {
+		fallback := false
 		select {
 		case <-q.stop:
 			return
 		case <-q.wake:
-		case <-timer.C:
+		case <-tick:
+			tick = nil
+			fallback = true
 		}
 
-		// 事件优先：把已合并的事件逐条消费，每条事件至多触发一次原子复检。
+		// 一次合并唤醒可补满多个空槽；每次仍经 Pick 原子预留，首次失败即停。
 		handled := false
 		for q.hasWaiters() && q.hasPendingEvents() {
-			if !q.step(true) {
+			select {
+			case <-q.stop:
+				return
+			default:
+			}
+			if !q.drain(true) {
 				break
 			}
 			handled = true
-			q.armThrottle(timer)
 		}
-		// work-conserving 兜底：没有事件时也要让空闲容量被用起来。
-		// `step(false)` 只会挑"已经不是刚入队"的等待者，因此刚入队的请求
-		// 不会被盲试一次（那正是"轮询重入"的形态）。
-		if !handled && q.hasWaiters() {
-			q.step(false)
+		// 入队通知只启动定时器，不能消耗已有等待者的复检额度，
+		// 也不能不断推迟已武装的兜底节拍。
+		if fallback && !handled && q.hasWaiters() {
+			q.drain(false)
 		}
 		if q.hasWaiters() {
-			q.armThrottle(timer)
+			if tick == nil {
+				q.armThrottle(timer)
+				tick = timer.C
+			}
+		} else {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			tick = nil
 		}
 	}
 }
 
-// armThrottle 武装节拍定时器（放行之间至少间隔 RetryIntervalMS）。
+// armThrottle 武装无释放事件时的兜底节拍，不限制成功派发的吞吐。
 //
 // 它只"武装"不等待：真正的等待发生在循环顶部的 select，因此事件到达时
 // 可以立刻打断节流——这正是事件驱动相对固定轮询的优势。
@@ -994,13 +1011,45 @@ func (q *Queue) step(eventDriven bool) bool {
 	if eventDriven {
 		target = q.nextTarget()
 	}
+	handled, _ := q.dispatchNext(target, !eventDriven)
+	return handled
+}
+
+// drain 使用一次唤醒填充空闲容量。成功才继续，失败即停止；批次最多
+// 处理开始时的等待者数，避免取消归还、新入队或持续释放造成无限循环。
+func (q *Queue) drain(eventDriven bool) bool {
+	target := LaneUnspecified
+	if eventDriven {
+		target = q.nextTarget()
+	}
+	q.mu.Lock()
+	limit := len(q.short) + len(q.long)
+	q.mu.Unlock()
+	handled := false
+	for i := 0; i < limit; i++ {
+		select {
+		case <-q.stop:
+			return handled
+		default:
+		}
+		processed, progress := q.dispatchNext(target, !eventDriven)
+		handled = handled || processed
+		if !progress {
+			break
+		}
+	}
+	return handled
+}
+
+func (q *Queue) dispatchNext(target QueryLane, blindGate bool) (bool, bool) {
+	eventDriven := !blindGate
 	w, targeted := q.popNext(target, !eventDriven)
 	if w == nil && eventDriven && target != LaneUnspecified {
 		// 事件指定的档位为空：**回退**到普通放行，不让容量空等。
 		w, _ = q.popNext(LaneUnspecified, false)
 	}
 	if w == nil {
-		return false
+		return false, false
 	}
 	// 记账分开：定向唤醒真的落到了目标档（TargetedGrants），
 	// 还是因为目标档为空/额度不够而回退到了另一档（FallbackGrants）。
@@ -1018,15 +1067,14 @@ func (q *Queue) step(eventDriven bool) bool {
 	if w.dispatch == nil {
 		// 既有 Wait 路径：放行即可（语义与引入本步之前一致）。
 		q.deliver(w, nil)
-		return true
+		return true, false // 未原子预留容量，不能据此连续放行。
 	}
 	// 到点仍未拿到容量的等待者不再消耗一次完整决策。
 	if !w.deadline.IsZero() && !time.Now().Before(w.deadline) {
 		q.timeout(w)
-		return true
+		return true, true
 	}
-	q.redispatch(w)
-	return true
+	return true, q.redispatch(w)
 }
 
 // nextTarget 取出一条待处理的容量释放事件对应的档位。
@@ -1258,8 +1306,14 @@ func (q *Queue) grantOne() bool {
 // 复检**在锁外**执行：`dispatch` 最终会调 `Scheduler.Pick`，而 Pick 要拿
 // 调度器锁；释放预留的路径是"持调度器锁 → 拿队列锁"，因此这里必须
 // 反过来把队列锁放掉，否则构成自锁死。
-func (q *Queue) redispatch(w *queueWaiter) {
+func (q *Queue) redispatch(w *queueWaiter) bool {
+	q.mu.Lock()
+	if w.state == waiterAbandoned {
+		q.mu.Unlock()
+		return true
+	}
 	w.attempts++
+	q.mu.Unlock()
 	view, dec, lease, err := w.dispatch()
 
 	q.mu.Lock()
@@ -1271,9 +1325,18 @@ func (q *Queue) redispatch(w *queueWaiter) {
 		w.grant = QueueGrant{View: view, Decision: dec, Lease: lease}
 		q.mu.Unlock()
 		q.deliver(w, nil)
-		return
+		return true
 	}
 	q.redispatchFailed++
+	if w.state == waiterAbandoned {
+		q.mu.Unlock()
+		return false
+	}
+	if q.closed {
+		q.mu.Unlock()
+		q.deliver(w, ErrQueueClosed)
+		return false
+	}
 	if dec != nil {
 		w.reason, w.detail = dominantCapacityReason(dec)
 	}
@@ -1288,13 +1351,14 @@ func (q *Queue) redispatch(w *queueWaiter) {
 			q.short = append([]*queueWaiter{w}, q.short...)
 		}
 		q.mu.Unlock()
-		return
+		return false
 	}
 	// 复检次数用尽（或错误性质已变）：以**明确的容量原因**收尾。
 	// 宁可给出一个"被哪一维预算挡住"的 503，也不要继续空转——
 	// 后者会同时恶化 queue_reentries 与端到端延迟，却换不来成功率。
 	q.mu.Unlock()
 	q.deliver(w, ErrQueueRedispatch)
+	return false
 }
 
 // timeout 把一个到点仍未拿到容量的等待者收尾（503 语义）。
@@ -1343,6 +1407,7 @@ func (q *Queue) deliver(w *queueWaiter, err error) {
 // 复检得到的租约），也可能已经被放行（此时放行已经发生，无法撤回，
 // 只损失一次放行机会，不会造成超卖）。
 func (q *Queue) abandon(w *queueWaiter) bool {
+	var lease *Lease
 	q.mu.Lock()
 	live := w.state == waiterPending || w.state == waiterDispatching
 	switch w.state {
@@ -1359,12 +1424,14 @@ func (q *Queue) abandon(w *queueWaiter) bool {
 		case <-w.ch:
 		default:
 		}
-		if w.grant.Lease != nil {
-			w.grant.Lease.Cancel()
-		}
+		lease = w.grant.Lease
 	}
 	w.state = waiterAbandoned
 	q.mu.Unlock()
+	// Cancel 会发布容量释放并再次获取 q.mu，必须在锁外执行。
+	if lease != nil {
+		lease.Cancel()
+	}
 	return live
 }
 
@@ -1387,7 +1454,9 @@ func (q *Queue) drop(w *queueWaiter) {
 func removeWaiter(list []*queueWaiter, w *queueWaiter) []*queueWaiter {
 	for i, it := range list {
 		if it == w {
-			return append(list[:i:i], list[i+1:]...)
+			copy(list[i:], list[i+1:])
+			list[len(list)-1] = nil
+			return list[:len(list)-1]
 		}
 	}
 	return list

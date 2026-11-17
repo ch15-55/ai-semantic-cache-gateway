@@ -319,7 +319,10 @@ func semanticEmbeddingFlightKey(service SemanticServiceOptions, query semanticEn
 	identity := sha256.Sum256([]byte(service.APIKey))
 	_, _ = digest.Write(identity[:])
 	writeSemanticRerankKey(digest, semanticEmbeddingModelQuestion(query))
-	for _, scope := range []string{query.TenantScope, query.ModelScope, query.RevisionScope, query.KnowledgeScope, query.ConstraintScope, query.ExtraScope, query.PromptScope} {
+	// Generation parameters are never sent to embedWithClient. Sharing only the
+	// vector across them avoids duplicate inference; retrieval and answer identity
+	// retain ConstraintScope and still apply all seven answer fences.
+	for _, scope := range []string{query.TenantScope, query.ModelScope, query.RevisionScope, query.KnowledgeScope, query.ExtraScope, query.PromptScope} {
 		writeSemanticRerankKey(digest, scope)
 	}
 	writeSemanticRerankKey(digest, query.Evidence)

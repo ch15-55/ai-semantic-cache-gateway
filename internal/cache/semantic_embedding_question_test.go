@@ -114,7 +114,7 @@ func TestSemanticEmbeddingFactContextKeysAndRawIdentity(t *testing.T) {
 	for _, change := range []func(*semanticEntry){
 		func(q *semanticEntry) { q.TenantScope = "other" }, func(q *semanticEntry) { q.ModelScope = "other" },
 		func(q *semanticEntry) { q.RevisionScope = "other" }, func(q *semanticEntry) { q.KnowledgeScope = "other" },
-		func(q *semanticEntry) { q.ConstraintScope = "other" }, func(q *semanticEntry) { q.ExtraScope = "other" },
+		func(q *semanticEntry) { q.ExtraScope = "other" },
 		func(q *semanticEntry) { q.PromptScope = "other" }, func(q *semanticEntry) { q.Evidence = "other" },
 		func(q *semanticEntry) { q.Session = "other" },
 		func(q *semanticEntry) { q.Question = "第三级缓存条目的当前存活时长是多少？" },

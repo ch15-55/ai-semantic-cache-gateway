@@ -927,8 +927,8 @@ func normalizeSemanticTuning(opts *SemanticOptions) {
 }
 
 // rememberEmbedding keeps the foreground computation for the profile worker.
-// Actual embedding input, service identity, fences, evidence and history form
-// the key; raw question/profile/answer identity is not changed.
+// Actual embedding input, service identity, non-generation scopes, evidence and
+// history form the key; raw question/profile/answer identity is not changed.
 func (s *semanticCache) rememberEmbedding(query semanticEntry, v []float64) {
 	if s == nil || query.Question == "" || len(v) == 0 || s.opts.ProfileQueueCapacity <= 0 {
 		return
@@ -1474,7 +1474,7 @@ func (s *semanticCache) profile(parent context.Context, task semanticTask) {
 			s.index.add(e)
 			s.cacheVectors.add(e, s.opts, vectorGeneration)
 		}
-		s.searchFlights.refreshProfile(s.opts.GracefulProfileSearchRefresh)
+		s.searchFlights.refreshProfileEntry(s.opts.GracefulProfileSearchRefresh, e)
 		// 新条目落库是负缓存唯一可能漏掉命中的时刻，整体清空是保守选择。
 		s.clearRepeatMiss()
 		// The profile worker already owns a dependency slot. Prime exact model
