@@ -90,6 +90,50 @@ func TestAnswerFixtureRejectsAmbiguousJSONAndFiles(t *testing.T) {
 	}
 }
 
+func TestPrehashedFixtureReturnsLengthOnBothTransports(t *testing.T) {
+	raw := strings.Replace(fixtureTestRequest, `"max_tokens":128`, `"max_tokens":8`, 1)
+	key, err := fixtureRequestKey([]byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc := `{"schema":"routecache-mock-answers-v2","entries":[{"request_sha256":"` + key + `","answer":"已达长度上限","finish_reason":"length"}]}`
+	fixture, err := loadAnswerFixture(fixtureTestFile(t, doc), 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := testEngine()
+	e.answerFixture = fixture
+	e.tpot = 0
+	var logs lockedBuffer
+	oldOutput := log.Writer()
+	log.SetOutput(&logs)
+	defer log.SetOutput(oldOutput)
+	for _, body := range []string{raw, strings.Replace(raw, `"stream":true`, `"stream":false`, 1)} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("X-Request-Id", "prehashed-length-fixture-test")
+		e.handleChat(rec, req)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"finish_reason":"length"`) {
+			t.Fatalf("length fixture response: status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for bytes.Count(logs.waitForByte(0), []byte(`"request_id":"prehashed-length-fixture-test"`)) < 2 {
+		if time.Now().After(deadline) {
+			t.Fatal("prehashed fixture stage logs did not drain")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	for _, bad := range []string{strings.ToUpper(key), key[:63]} {
+		if _, err := loadAnswerFixture(fixtureTestFile(t, strings.Replace(doc, key, bad, 1)), 1<<20); err == nil {
+			t.Fatalf("accepted malformed or noncanonical fixture hash %q", bad)
+		}
+	}
+	if _, err := loadAnswerFixture(fixtureTestFile(t, strings.Replace(doc, `"length"`, `"tool_calls"`, 1)), 1<<20); err == nil {
+		t.Fatal("accepted invalid fixture finish reason")
+	}
+}
+
 func TestAnswerFixtureRenderingPreservesDecodeWork(t *testing.T) {
 	for _, answer := range []string{"1800秒", "512维", "😀中文答案比一个工作单位长"} {
 		for _, units := range []int{1, 2, 8, 128} {

@@ -3,6 +3,7 @@ package cache
 import (
 	"bytes"
 	"encoding/json"
+	"maas-smart-gateway/internal/cache/legacyguard"
 	"strconv"
 	"strings"
 )
@@ -59,7 +60,7 @@ func (m *semanticAnswerMatcher) equivalent(entry semanticEntry) (bool, string) {
 	if !ok || !bytes.Equal(m.envelope, envelope) {
 		return false, "distinct"
 	}
-	if m.text == text {
+	if strings.TrimSpace(m.text) == strings.TrimSpace(text) {
 		return true, "decoded_text"
 	}
 	if m.query != nil && semanticProvenRectangleAnswers(*m.query, m.best, entry, m.text, text) {
@@ -153,7 +154,7 @@ func semanticAnswerStringWellFormed(raw []byte) bool {
 // Unknown configuration questions, echoed prompts and arbitrary prose do not
 // have this proof. All seven scopes and complete context metadata are required.
 func semanticProvenRectangleAnswers(q, a, b semanticEntry, left, right string) bool {
-	if !semanticRectangleTaskDetected(q.Question) {
+	if !legacyguard.DetectRectangle(q.Question) {
 		return false
 	}
 	for _, entry := range []semanticEntry{q, a, b} {
@@ -168,7 +169,7 @@ func semanticProvenRectangleAnswers(q, a, b semanticEntry, left, right string) b
 	}
 	questions := []string{q.Question, a.Question, b.Question}
 	for i, question := range questions {
-		proof, known := semanticGuardRectangle(question)
+		proof, known := semanticGuardRectangle(question, [...]bool{q.disableTaskAST, a.disableTaskAST, b.disableTaskAST}[i])
 		if !known || proof == nil {
 			return false
 		}
@@ -179,7 +180,7 @@ func semanticProvenRectangleAnswers(q, a, b semanticEntry, left, right string) b
 			answers = answers[1:]
 		}
 		for _, answer := range answers {
-			if !semanticGuardOutputContract(question, answer) || !semanticReuseAnswerContract(question, answer) || !proof.matches(answer) {
+			if !semanticGuardOutputContract(question, answer) || !legacyguard.CheckOutput(question, answer) || !proof.Matches(answer) {
 				return false
 			}
 		}

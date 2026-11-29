@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 )
 
-// SemanticRPCCalls counts actual HTTP-client invocations, including failed or
+// SemanticRPCCalls counts dependency client invocations, including failed or
 // canceled attempts. A memo/local hit does not increment these counters.
 type SemanticRPCCalls struct {
 	Embedding    int64 `json:"embedding"`
@@ -37,7 +37,10 @@ const (
 	semanticRPCCount
 )
 
-type semanticRPCCounters [2][semanticRPCCount]atomic.Int64
+type semanticRPCCounters struct {
+	calls        [2][semanticRPCCount]atomic.Int64
+	rerankActive atomic.Int64
+}
 type semanticRPCContextKey struct{}
 type semanticRPCContext struct {
 	counters   *semanticRPCCounters
@@ -67,7 +70,7 @@ func semanticRecordRPC(ctx context.Context, kind int) {
 		if state.background {
 			lane = 1
 		}
-		state.counters[lane][kind].Add(1)
+		state.counters.calls[lane][kind].Add(1)
 	}
 }
 
@@ -90,10 +93,11 @@ func semanticVectorRPCKind(method, path string) int {
 
 func (c *semanticRPCCounters) snapshot() SemanticRPCStats {
 	read := func(lane int) SemanticRPCCalls {
-		return SemanticRPCCalls{Embedding: c[lane][semanticRPCEmbedding].Load(), Rerank: c[lane][semanticRPCRerank].Load(),
-			VectorSearch: c[lane][semanticRPCSearch].Load(), VectorScroll: c[lane][semanticRPCScroll].Load(),
-			VectorPut: c[lane][semanticRPCPut].Load(), HeatWrite: c[lane][semanticRPCHeat].Load(),
-			VectorDelete: c[lane][semanticRPCDelete].Load(), VectorOther: c[lane][semanticRPCOther].Load()}
+		calls := &c.calls[lane]
+		return SemanticRPCCalls{Embedding: calls[semanticRPCEmbedding].Load(), Rerank: calls[semanticRPCRerank].Load(),
+			VectorSearch: calls[semanticRPCSearch].Load(), VectorScroll: calls[semanticRPCScroll].Load(),
+			VectorPut: calls[semanticRPCPut].Load(), HeatWrite: calls[semanticRPCHeat].Load(),
+			VectorDelete: calls[semanticRPCDelete].Load(), VectorOther: calls[semanticRPCOther].Load()}
 	}
 	return SemanticRPCStats{Lookup: read(0), Background: read(1)}
 }

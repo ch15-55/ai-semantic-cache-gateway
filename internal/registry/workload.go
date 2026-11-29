@@ -96,6 +96,7 @@ type WorkTicket struct {
 	expected int64
 	// outstanding 是当前仍计入实例 tokens_inflight 的量。
 	outstanding int64
+	prefill     int64
 	// generated 是最近一次上报的「已生成输出块（chunk）数」。
 	//
 	// 单位是**输出增量块**而不是精确 token：OpenAI 兼容实现（含本仓库的
@@ -122,16 +123,24 @@ type WorkTicket struct {
 // 负值按 0 处理：一个负数的工作量会把 tokens_inflight 拉低，
 // 让本该被判定为过载的实例看起来更空闲，方向是危险的。
 func (in *Instance) BeginWork(expectedTokens int64) *WorkTicket {
+	return in.BeginPrefillWork(expectedTokens, 0)
+}
+
+// BeginPrefillWork separates pending prompt work from the output token budget.
+func (in *Instance) BeginPrefillWork(expectedTokens, promptTokens int64) *WorkTicket {
 	if in == nil {
 		return nil
 	}
 	if expectedTokens < 0 {
 		expectedTokens = 0
 	}
-	t := &WorkTicket{inst: in, expected: expectedTokens, outstanding: expectedTokens}
+	promptTokens = max(0, min(promptTokens, expectedTokens))
+	t := &WorkTicket{inst: in, expected: expectedTokens, outstanding: expectedTokens, prefill: promptTokens}
 	in.mu.Lock()
 	in.signals.TokensInflight += expectedTokens
+	in.signals.PrefillInflightTokens += promptTokens
 	in.signals.UpdatedAt = time.Now()
+	in.publishWorkLocked()
 	in.mu.Unlock()
 	return t
 }
@@ -156,8 +165,11 @@ func (t *WorkTicket) StartDecode() {
 	// Otherwise Finish can settle started=true before ActiveDecode is added,
 	// leaving the subsequent increment permanently unbalanced.
 	t.inst.mu.Lock()
+	t.inst.signals.PrefillInflightTokens -= t.prefill
+	t.prefill = 0
 	t.inst.signals.ActiveDecode++
 	t.inst.signals.UpdatedAt = time.Now()
+	t.inst.publishWorkLocked()
 	t.inst.mu.Unlock()
 	t.mu.Unlock()
 }
@@ -209,8 +221,8 @@ func (t *WorkTicket) Advance(generatedTokens int64) {
 		t.lastAt = now
 	}
 	alpha := t.inst.instantTPOTAlpha
-	t.mu.Unlock()
 
+	// Settle the counter adjustment before Finish can release the remainder.
 	t.inst.mu.Lock()
 	t.inst.signals.TokensInflight += deltaOutstanding
 	if t.inst.signals.TokensInflight < 0 {
@@ -234,7 +246,12 @@ func (t *WorkTicket) Advance(generatedTokens int64) {
 	}
 	s := &t.inst.signals
 	s.UpdatedAt = now
+	if shouldSample {
+		t.inst.publishRoutingLocked()
+	}
+	t.inst.publishWorkLocked()
 	t.inst.mu.Unlock()
+	t.mu.Unlock()
 }
 
 // Finish 释放该请求占用的 Token 工作量，幂等。
@@ -255,11 +272,14 @@ func (t *WorkTicket) Finish() {
 	t.done = true
 	outstanding := t.outstanding
 	started := t.started
+	prefill := t.prefill
+	t.prefill = 0
 	t.outstanding = 0
 	t.mu.Unlock()
 
 	t.inst.mu.Lock()
 	t.inst.signals.TokensInflight -= outstanding
+	t.inst.signals.PrefillInflightTokens -= prefill
 	if t.inst.signals.TokensInflight < 0 {
 		t.inst.signals.TokensInflight = 0
 	}
@@ -267,6 +287,7 @@ func (t *WorkTicket) Finish() {
 		t.inst.signals.ActiveDecode--
 	}
 	t.inst.signals.UpdatedAt = time.Now()
+	t.inst.publishWorkLocked()
 	t.inst.mu.Unlock()
 }
 
@@ -363,6 +384,7 @@ func (in *Instance) OnPrefillSample(alpha float64, ttftMS float64, promptTokens 
 	// 却不产生任何 prefill 样本。
 	s.LastPrefillSampleAt = now
 	s.UpdatedAt = now
+	in.publishRoutingLocked()
 }
 
 // ---- 实时读接口（并发安全） ----
@@ -373,35 +395,28 @@ func (in *Instance) OnPrefillSample(alpha float64, ttftMS float64, promptTokens 
 // 后者是快照值，可能已经过期。Token 预算的准入判断必须用实时值，
 // 否则一批并发决策会基于同一份过期快照一起涌进同一个实例。
 func (in *Instance) TokensInflight() int64 {
-	in.mu.RLock()
-	defer in.mu.RUnlock()
-	return in.signals.TokensInflight
+	return in.LiveWorkSnapshot().TokensInflight
 }
 
 // ActiveDecode 返回该实例当前处于 decode 阶段的活跃请求数（实时值）。
 func (in *Instance) ActiveDecode() int64 {
-	in.mu.RLock()
-	defer in.mu.RUnlock()
-	return in.signals.ActiveDecode
+	return in.LiveWorkSnapshot().ActiveDecode
 }
 
 // LiveWorkCounters is a coherent read of the counters used for admission.
 type LiveWorkCounters struct {
-	Concurrency    int64
-	TokensInflight int64
-	ActiveDecode   int64
+	Concurrency           int64
+	TokensInflight        int64
+	ActiveDecode          int64
+	PrefillInflightTokens int64
 }
 
-// LiveWorkSnapshot reads live admission counters under one lock. It does not
-// copy observation windows or cache values between admission decisions.
+// LiveWorkSnapshot reads one published generation of the admission counters.
 func (in *Instance) LiveWorkSnapshot() LiveWorkCounters {
-	in.mu.RLock()
-	defer in.mu.RUnlock()
-	return LiveWorkCounters{
-		Concurrency:    in.signals.Concurrency,
-		TokensInflight: in.signals.TokensInflight,
-		ActiveDecode:   in.signals.ActiveDecode,
+	if snapshot := in.liveWork.Load(); snapshot != nil {
+		return snapshot.LiveWorkCounters
 	}
+	return LiveWorkCounters{}
 }
 
 // InstantTPOTMS 返回实时瞬时 TPOT（毫秒/输出块）与是否有样本。
@@ -432,6 +447,7 @@ func (in *Instance) SetTokensInflightForTest(tokens int64) {
 	in.mu.Lock()
 	in.signals.TokensInflight = tokens
 	in.signals.UpdatedAt = time.Now()
+	in.publishWorkLocked()
 	in.mu.Unlock()
 }
 
@@ -450,5 +466,6 @@ func (in *Instance) SetRecentTPOTForTest(window []float64) {
 	cp := make([]float64, len(window))
 	copy(cp, window)
 	in.signals.RecentTPOTMS = cp
+	in.publishRoutingLocked()
 	in.mu.Unlock()
 }

@@ -1,0 +1,6 @@
+cache:
+  l3:
+    task_ast_enabled: false
+collector:
+  require_backend_preflight: false
+  require_prefix_cache_metrics: false

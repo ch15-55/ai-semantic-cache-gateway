@@ -422,6 +422,7 @@ func TestLatencyPhasesEndToEnd(t *testing.T) {
 	s := phaseTestServer(t, &phaseStreamAdapter{gap: 5 * time.Millisecond}, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(streamChatBody))
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer sk-test")
 	rec := httptest.NewRecorder()
 	s.handleChatCompletions(rec, req)
@@ -460,6 +461,7 @@ func TestLatencyPhasesDisabledKeepsPathClean(t *testing.T) {
 		t.Fatal("关闭时不应创建分段缓冲")
 	}
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(streamChatBody))
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer sk-test")
 	rec := httptest.NewRecorder()
 	s.handleChatCompletions(rec, req)

@@ -239,6 +239,19 @@ func TestReadyzReportsCandidates(t *testing.T) {
 
 // TestReadyzUnavailableWhenNoEndpoint 验证没有候选实例时必须报 503，
 // 而不是假装就绪——否则负载均衡器会把流量打到一个无法服务的网关。
+func TestGlobalGatewayConcurrencyReturns429(t *testing.T) {
+	cfg := testConfig()
+	cfg.Gateway.MaxConcurrency = 1
+	s := testServer(cfg)
+	s.globalSlots <- struct{}{}
+	defer func() { <-s.globalSlots }()
+	rec := doChat(t, s, chatBody)
+	if rec.Code != http.StatusTooManyRequests || rec.Header().Get("Retry-After") != "1" ||
+		!strings.Contains(rec.Body.String(), "rate_limit_exceeded") {
+		t.Fatalf("status=%d retry=%q body=%s", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+}
+
 func TestReadyzUnavailableWhenNoEndpoint(t *testing.T) {
 	cfg := testConfig()
 	cfg.Models[0].Endpoints = nil

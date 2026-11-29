@@ -5,7 +5,7 @@ package cache
 // approver is not the on-call person. These rules inspect asserted values, never
 // bare topic words, and do not replace embedding, reranking, or their thresholds.
 //
-// claim:<property> is directional: a query explicitly asserting a property must
+// Most claim:<property> comparisons are directional: a query explicitly asserting a property must
 // find that property with the same value in the candidate. Missing query claims
 // impose no restriction. This deliberately loses recall when a true paraphrase
 // asserts a value in a grammar these narrow rules do not recognise on the stored
@@ -15,7 +15,124 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
+
+const (
+	semanticQueryTargetClaim = "claim:query_target"
+	semanticPolarityClaim    = "claim:polarity"
+	semanticConfirmationTail = `我没记错吧|没记错吧|没记错的话|没错吧|对不对|是不是这样|是这样吗|是否属实|请问属实吗|请问对吗|可以确认吗|确认一下|是否正确|对吧|是吗|对吗|有误吗`
+
+	semanticPositivePolarityCN = `允许|启用|开启|放行|开放|支持|同意|批准`
+	semanticNegativeWordCN     = `禁止|严禁|禁用|停用|关闭|拒绝|拦截|屏蔽|排除|取消`
+	semanticNegativePolarityCN = `不允许|不支持|不得|不可|` + semanticNegativeWordCN
+	semanticPositivePolarityEN = `\b(?:allows?|allowed|permits?|permitted|enables?|enabled|opens?|opened|supports?|supported|accepts?|accepted)\b`
+	semanticNegativePolarityEN = `\b(?:forbids?|forbidden|prohibits?|prohibited|disables?|disabled|den(?:y|ies|ied)|rejects?|rejected|blocks?|blocked)\b`
+)
+
+var (
+	semanticPositivePolarity          = "(?:" + semanticPositivePolarityCN + "|" + semanticPositivePolarityEN + ")"
+	semanticNegativePolarity          = "(?:" + semanticNegativePolarityCN + "|" + semanticNegativePolarityEN + ")"
+	semanticPolarityRE                = regexp.MustCompile("(?i)(" + semanticNegativePolarity + ")|(" + semanticPositivePolarity + ")")
+	semanticNegativePolarityRE        = regexp.MustCompile("(?i)" + semanticNegativePolarity)
+	semanticPolarityQuestionRE        = semanticPolarityQuestionPattern()
+	semanticPassivePolarityQuestionRE = regexp.MustCompile(`((?:会|将)(?:被|遭到)\s*)(?:` + semanticNegativeWordCN + `)([^，,。；;！？!?\n]*[吗么呢][?？]?)`)
+	semanticPolarityNominalRE         = regexp.MustCompile(`(?:` + semanticNegativeWordCN + `)(\s*(?:时间|时刻|日期|期限|原因|条件|步骤|比例|数量|上限|阈值|规则|字段|按钮|选项)\s*(?:是|为|[:：]|[?？]|$))`)
+	semanticPolarityCourtesyRE        = regexp.MustCompile(`(?i)^(?:(?:烦请|麻烦|劳驾|请)(?:你|您)?(?:帮忙|帮我|帮)?(?:核对|确认|检查|问一下|问|核实|查阅)?\s*|please\s+)`)
+	semanticPolarityConfirmRE         = regexp.MustCompile(`[\p{Z}\s，,；;。.!！?？、]+(?:` + semanticConfirmationTail + `)[\p{Z}\s。.!！?？]*$`)
+	semanticPredicateCourtesyRE       = regexp.MustCompile(`^(?:(?:请问一下|请问|借问一句|我记得|问一下|请教下|麻烦看下|麻烦核对|烦请确认|核对一下|确认下|请核对|请确认)[\p{Z}\s，,：:]+|请问|我记得)`)
+	semanticPermissionDenialRE        = regexp.MustCompile(`(?:不可以|不允许|不可|严禁|禁止)\s*被`)
+	semanticQueryTargetRE             = []*regexp.Regexp{
+		regexp.MustCompile(`(?:查询项|核对项|检索项|确认项|查询字段|核对字段|目标字段|返回字段|查询指标|核对指标|关注项|关注指标|查询属性|目标属性|查询目标)\s*(?:是|为|[:：])\s*([^，,。；;！？!?\s]+)`),
+		regexp.MustCompile(`(?:^|[，,。；;])\s*(?:要|需(?:要)?)(?:查询|核对|检索|确认)\s*([\p{Han}A-Za-z0-9_.-]+)\s*(?:[，,。；;！？!?]|$)`),
+		regexp.MustCompile(`的\s*([\p{Han}A-Za-z0-9_.-]+?)\s*(?:如何|怎么|怎样)(?:登记|记录|填写|填报)\s*[?？]`),
+		regexp.MustCompile(`(?:^|[，,；;])\s*(?:记录|登记|填写)\s*([\p{Han}A-Za-z0-9_.-]+)\s*[，,]\s*[\p{Han}A-Za-z0-9_.-]+\s*(?:计量)?单位\s*[是为:：]`),
+		regexp.MustCompile(`(?i)\b(?:query|target|requested|check)\s*(?:item|field|attribute|metric|property)\b\s*(?:is\b|=|:)\s*([A-Za-z0-9_.-]+)`),
+	}
+)
+
+func semanticPolarityQuestionPattern() *regexp.Regexp {
+	const choice = `\s*(?:还是|或者|或|/|\bor\b)\s*`
+	forms := []string{
+		"可不可以",
+		semanticPositivePolarity + choice + semanticNegativePolarity,
+		semanticNegativePolarity + choice + semanticPositivePolarity,
+	}
+	for _, word := range strings.Split(semanticPositivePolarityCN+"|"+semanticNegativePolarityCN, "|") {
+		_, size := utf8.DecodeRuneInString(word)
+		if !strings.HasPrefix(word, "不") {
+			forms = append(forms, word[:size]+"(?:"+word[size:]+")?不"+word)
+		}
+	}
+	return regexp.MustCompile("(?i)" + strings.Join(forms, "|"))
+}
+
+func semanticWithoutPolarityQuestions(text string) string {
+	// All alternatives need a negation or choice marker. The ASCII letters
+	// in "or" have no additional Unicode simple-fold partners.
+	if strings.ContainsAny(text, "不或/") || strings.Contains(text, "还是") ||
+		strings.Contains(text, "or") || strings.Contains(text, "OR") || strings.Contains(text, "Or") || strings.Contains(text, "oR") {
+		text = semanticPolarityQuestionRE.ReplaceAllString(text, " ")
+	}
+	if strings.Contains(text, "会被") || strings.Contains(text, "会遭到") ||
+		strings.Contains(text, "将被") || strings.Contains(text, "将遭到") {
+		text = semanticPassivePolarityQuestionRE.ReplaceAllString(text, "${1} ${2}")
+	}
+	return text
+}
+
+func semanticClaimPolarity(text string) string {
+	text = semanticWithoutPolarityQuestions(semanticStripConfirmationTail(text))
+	positive, negative := false, false
+	for _, match := range semanticPolarityRE.FindAllStringSubmatchIndex(text, -1) {
+		isNegative := match[2] >= 0
+		// An adjacent negator reverses a bare predicate, e.g. 未停用.
+		if strings.ContainsRune("不未无没非", runeAtBefore(text, match[0])) {
+			isNegative = !isNegative
+		}
+		negative = negative || isNegative
+		positive = positive || !isNegative
+	}
+	switch {
+	case positive && !negative:
+		return "positive"
+	case negative && !positive:
+		return "negative"
+	default:
+		return ""
+	}
+}
+
+func semanticStripConfirmationTail(text string) string {
+	return semanticPolarityConfirmRE.ReplaceAllString(text, "")
+}
+
+func semanticPredicateCore(text string) string {
+	text = semanticStripConfirmationTail(strings.TrimSpace(text))
+	text = semanticPredicateCourtesyRE.ReplaceAllString(text, "")
+	text = strings.TrimRight(strings.TrimSpace(text), "？?。！!")
+	return strings.Join(strings.Fields(text), " ")
+}
+
+// A confirmation particle and standalone courtesy are outside the predicate.
+// Retain the clause itself, including its action and scope.
+func semanticWordNegatedPredicates(text string) string {
+	text = semanticCanonicalNegation(text)
+	if !semanticNegativePolarityRE.MatchString(text) {
+		return ""
+	}
+	var claims []string
+	for _, clause := range semanticFactClauses(text) {
+		if !semanticNegativePolarityRE.MatchString(clause.text) {
+			continue
+		}
+		value := semanticPolarityCourtesyRE.ReplaceAllString(clause.text, "")
+		value = strings.TrimSpace(strings.TrimRight(value, "?？!！"))
+		value = strings.TrimRight(value, "吗么呢")
+		claims = append(claims, strings.Join(strings.Fields(value), " "))
+	}
+	return strings.Join(claims, "\n")
+}
 
 type semanticGuardRule struct {
 	property string
@@ -33,7 +150,7 @@ var semanticGuardRules = []semanticGuardRule{
 	{"risk", regexp.MustCompile(`风险(?:等级|级别)?\s*(?:是|为|[:：])\s*(极高|极低|较高|较低|高|中|低)`)},
 	{"risk", regexp.MustCompile(`(极高|极低|较高|较低|高|中|低)风险`)},
 	{"environment", regexp.MustCompile(`(预发布|预发|预生产|生产|测试|开发|灰度|线上|线下)环境`)},
-	{"owner_team", regexp.MustCompile(`(?:由|归|属于|owner\s*(?:是|为)|负责团队\s*(?:是|为)|责任团队\s*(?:是|为))\s*([\p{Han}A-Za-z0-9_-]+?(?:组|团队))`)},
+	{"owner_team", regexp.MustCompile(`(?:归属团队\s*(?:是|为)|由|归|属于|owner\s*(?:是|为)|负责团队\s*(?:是|为)|责任团队\s*(?:是|为))\s*([\p{Han}A-Za-z0-9_-]+?(?:组|团队))`)},
 	{"owner_team", regexp.MustCompile(`(?:owner|负责人|维护团队)\s*(?:是|为)\s*([\p{Han}A-Za-z0-9_-]+?(?:组|团队))`)},
 	{"tenant", regexp.MustCompile(`租户\s+([A-Za-z0-9][A-Za-z0-9_.-]*)`)},
 	{"tenant", regexp.MustCompile(`([A-Za-z0-9][A-Za-z0-9_.-]*)\s*(?:这个|该)?租户`)},
@@ -78,6 +195,28 @@ func semanticGuardResponseSource(text string) string {
 		return "cache"
 	}
 	return "origin"
+}
+
+func semanticQueryTargets(text string) string {
+	values := make(map[string]struct{}, 1)
+	for language, pattern := range semanticQueryTargetRE {
+		for _, match := range pattern.FindAllStringSubmatch(text, -1) {
+			value := strings.ToLower(strings.TrimRight(match[1], ".吗么呢吧"))
+			switch {
+			case language < len(semanticQueryTargetRE)-1:
+				size := utf8.RuneCountInString(value)
+				if size < 2 || size > 24 || strings.HasPrefix(value, "什么") || strings.HasPrefix(value, "哪") || value == "何项" || value == "为何" {
+					continue
+				}
+			default:
+				if len(value) < 2 || len(value) > 32 || value == "what" || value == "which" {
+					continue
+				}
+			}
+			values[value] = struct{}{}
+		}
+	}
+	return joinSortedSet(values)
 }
 
 // semanticGuardSlots extracts transient claims from original question text.
@@ -146,6 +285,8 @@ func semanticGuardSlots(text string) map[string]string {
 			add("claim:"+rule.property, value)
 		}
 	}
+	add(semanticQueryTargetClaim, semanticQueryTargets(text))
+	add(semanticPolarityClaim, semanticClaimPolarity(negationAssertion(text)))
 	add("claim:response_source", semanticGuardResponseSource(text))
 	// Bind amounts only inside a clause that actually states a monetary value.
 	// Topic-only text such as “退款机制有哪些” creates no monetary claim.
@@ -205,7 +346,8 @@ func semanticGuardSlots(text string) map[string]string {
 
 // semanticClaimMismatch is a post-hit veto only. It neither drops competing
 // candidates nor changes scores/margins, and never accepts a rejected hit.
-func semanticClaimMismatch(queryText, entryText string) bool {
+func semanticClaimMismatch(queryText, entryText string, model ...bool) bool {
+	equivalence := len(model) > 0 && model[0]
 	// A negative status modifying a subject is not a negative predicate:
 	// “未命中的请求会写入” and “未命中的请求不会写入” assert opposites.
 	// Recheck transiently so profiles written with the old slots remain safe.
@@ -215,8 +357,16 @@ func semanticClaimMismatch(queryText, entryText string) bool {
 		return true
 	}
 	query, entry := semanticGuardSlots(queryText), semanticGuardSlots(entryText)
+	if q, e := query[semanticQueryTargetClaim], entry[semanticQueryTargetClaim]; q != e &&
+		(!equivalence || (q != "" && e != "")) {
+		return true
+	}
+	if q, e := query[semanticPolarityClaim], entry[semanticPolarityClaim]; !equivalence && q != "" && e != "" && q != e {
+		return true
+	}
 	for key, value := range query {
-		if !strings.HasPrefix(key, "claim:") && key != string(slotTier) {
+		if key == semanticPolarityClaim || key == semanticQueryTargetClaim ||
+			(!strings.HasPrefix(key, "claim:") && key != string(slotTier)) {
 			continue
 		}
 		other, found := entry[key]

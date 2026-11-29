@@ -507,9 +507,9 @@ func (s *Scheduler) pickCapacityWeightedPredictionGuardTie(ties []ScoreBreakdown
 	if len(near) < 2 || total <= 0 || math.IsInf(total, 0) || math.IsNaN(total) {
 		return ScoreBreakdown{}, false
 	}
-	s.mu.Lock()
+	s.rndMu.Lock()
 	r := s.rnd.Float64() * total
-	s.mu.Unlock()
+	s.rndMu.Unlock()
 	for _, candidate := range near {
 		r -= candidate.PredictionGuardCapacityTokensPS
 		if r < 0 {

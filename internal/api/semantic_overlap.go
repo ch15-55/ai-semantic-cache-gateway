@@ -96,9 +96,10 @@ func (o *semanticOverlap) close() {
 }
 
 func (s *Server) overlapJoin(ctx context.Context, lookup cache.LookupResult, fields map[string]any,
-	w http.ResponseWriter, requestID string, start time.Time) (*cache.JoinHandle, bool) {
+	w http.ResponseWriter, requestID string, start time.Time, req chatRequest) (*cache.JoinHandle, bool) {
 	entered := time.Now()
 	joined, err := s.cache.Join(ctx, lookup.Key, true, lookup.Input)
+	fields["gateway_cache_join_ms"] = time.Since(entered).Seconds() * 1000
 	if err != nil {
 		return nil, false
 	}
@@ -108,12 +109,16 @@ func (s *Server) overlapJoin(ctx context.Context, lookup cache.LookupResult, fie
 		fields["cache_delivery_mode"] = joined.DeliveryMode
 		fields["delivery_mode"] = joined.DeliveryMode
 		return joined.Handle, false
+	case cache.JoinUpstreamFailure:
+		s.serveJoinedUpstreamFailure(w, fields, start, joined)
+		return nil, true
 	case cache.JoinStoredHit, cache.JoinWaiter:
 		fields["cache_delivery_mode"] = joined.DeliveryMode
 		fields["delivery_mode"] = joined.DeliveryMode
 		outcome := "STORED_HIT"
 		if joined.Status == cache.JoinWaiter {
 			outcome = "MERGE_WAITER"
+			joined.Layer = "merge"
 			fields["cache_join_enter_unix_ns"] = entered.UnixNano()
 			fields["cache_join_wake_unix_ns"] = time.Now().UnixNano()
 			if joined.Entry != nil {
@@ -121,7 +126,7 @@ func (s *Server) overlapJoin(ctx context.Context, lookup cache.LookupResult, fie
 			}
 		}
 		s.recordCacheHit(fields, cache.LookupResult{Hit: true, Entry: joined.Entry, Layer: joined.Layer,
-			Key: lookup.Key, Decision: lookup.Decision}, start, w, requestID, true, outcome)
+			Key: lookup.Key, Decision: lookup.Decision}, start, w, requestID, req, outcome)
 		return nil, true
 	default:
 		return nil, false
@@ -160,6 +165,9 @@ func (s *Server) observeSemanticResult(fields map[string]any, w http.ResponseWri
 	w.Header().Set(headerSemanticQueryMS, itoa64(int64(l3MS)))
 	if s.metrics != nil {
 		s.metrics.ObserveL3QueryLatency(metrics.L3StageTotal, l3MS)
+		if semantic.Reason == "multimodal" {
+			s.metrics.RecordL3InputSkip(semantic.Reason)
+		}
 	}
 	if semantic.Shadow {
 		fields["semantic_shadow"] = true

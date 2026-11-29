@@ -25,18 +25,21 @@ func (w *responseCommit) Unwrap() http.ResponseWriter { return w.ResponseWriter 
 
 type flushingResponseCommit struct {
 	*responseCommit
-	flusher http.Flusher
 }
 
 func (w *flushingResponseCommit) Flush() {
+	_ = w.FlushError()
+}
+
+func (w *flushingResponseCommit) FlushError() error {
 	w.committed = true
-	w.flusher.Flush()
+	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func trackResponseCommit(w http.ResponseWriter) (http.ResponseWriter, *responseCommit) {
 	state := &responseCommit{ResponseWriter: w}
-	if flusher, ok := w.(http.Flusher); ok {
-		return &flushingResponseCommit{responseCommit: state, flusher: flusher}, state
+	if _, ok := w.(http.Flusher); ok {
+		return &flushingResponseCommit{responseCommit: state}, state
 	}
 	return state, state
 }

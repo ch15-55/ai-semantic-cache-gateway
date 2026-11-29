@@ -11,6 +11,7 @@ package api
 // ---
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -25,6 +26,7 @@ import (
 	"time"
 
 	"maas-smart-gateway/internal/accesslog"
+	"maas-smart-gateway/internal/cache"
 	"maas-smart-gateway/internal/metrics"
 	"maas-smart-gateway/internal/registry"
 	"maas-smart-gateway/internal/routing"
@@ -758,6 +760,38 @@ func TestCacheReplayProducesNoUsableDecodeObservation(t *testing.T) {
 	if n := counterValue(t, m, "routecache_decode_observation_total",
 		map[string]string{"reason": metrics.DecodeReasonCacheReplay}); n != 1 {
 		t.Errorf("decode_observation_total{reason=cache_replay} 应为 1，实际 %v", n)
+	}
+}
+
+func TestReplayLayersPublishOneObservationPerAccessLog(t *testing.T) {
+	s, m, _ := projectionTestServer(t)
+	var logs bytes.Buffer
+	s.log = accesslog.New(&logs, accesslog.LevelInfo)
+	decoder := json.NewDecoder(&logs)
+	for i, layer := range []string{"L1", "L2", "L3", "merge"} {
+		outcome := "STORED_HIT"
+		if layer == "merge" {
+			outcome = "MERGE_WAITER"
+		}
+		fields := map[string]any{"model": "m1", "stream": i%2 == 1}
+		reply := httptest.NewRecorder()
+		entry := &cache.Entry{Value: []byte(closureJSON(closureAnswer, "stop")), StoredAt: time.Now()}
+		s.recordCacheHit(fields, cache.LookupResult{Entry: entry, Layer: layer}, time.Now(),
+			reply, "fixture", chatRequest{Stream: i%2 == 1}, outcome)
+		var row map[string]any
+		if err := decoder.Decode(&row); err != nil {
+			t.Fatal(err)
+		}
+		if row["cache_layer"] != layer || row["decode_observation_reason"] != metrics.DecodeReasonCacheReplay || row["tpot_pure_valid"] != false {
+			t.Fatalf("wrong replay access log for %s: %+v", layer, row)
+		}
+		n := counterValue(t, m, "routecache_decode_observation_total", map[string]string{"reason": metrics.DecodeReasonCacheReplay, "backend": "cache"})
+		if n != float64(i+1) {
+			t.Fatalf("%s observations=%v, want %d", layer, n, i+1)
+		}
+	}
+	if got := histogramCount(t, m, "routecache_decode_tpot_seconds"); got != 0 {
+		t.Fatalf("replay entered TPOT: %d", got)
 	}
 }
 

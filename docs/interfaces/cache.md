@@ -1,5 +1,32 @@
 # 接口文档 · M8 多级缓存
 
+## v3.0 语义候选与护栏
+
+- 等价判等模式支持 `full`、`generic_only`、`model_only`。默认模式包含通用结构守卫、[领域策略](guardpolicy.md)和模型核验。通用模式应用结构、数值、单位、版本、比较、极性和明确范围。模型消融保留租户、会话、检索最低分与答案完整性围栏。
+- 外置领域策略为启动配置，规则拒绝在本地诊断中以规则组名归因。
+- [双语检索](../../internal/cache/semantic_bilingual_bridge.go)在索引和查询注入规范概念词元。跨脚本且共享至少两个概念时，独立稀疏 RRF 权重为 1.18。多概念词元只提供候选证据。仍按稠密底线、显式数字与型号、等价阈值和不同答案边际核验。既有 Redis 词法字段和向量围栏可继续读取，概念词元随画像写入，存量可按运维窗口重建。
+- [标签规范化](tagutil.md)与租户、代次、反向索引各自保持原有接口。
+
+## 双轨回放、工具结果与多模态
+
+- L3 对超过 16 KiB 的完整用户问题跳过语义比较与学习。此上限也应用于检索返回的既有候选。
+- 精确缓存保存 `reasoning_content`、`content` 和 `usage`。SSE 回放重建完整事件并保持两个字段的文本。裁剪生成本次响应的副本。带思考文本的结果只进入精确缓存。
+- `deny_tools: true` 时，显式 `read_only_tools` 和已开启的注解识别都可批准工具。自动识别接受布尔值 `annotations.readOnlyHint: true` 或 `x-read-only: true`。`destructiveHint: true`、相关注解类型错误或任一未获批准工具会令整个请求 BYPASS。工具声明可在函数对象或外层声明承载注解。 [MCP 工具注解](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/)
+- 工具结果按身份解析出的租户、工具名和递归排序后的 JSON 参数建立独立键。替换结果时更新标签关联和 TTL。标签由写入绑定，查找可省略。Redis 使用独立命名空间和原子容量控制。`/admin/cache/invalidate-tags` 同步作废对应租户的工具结果。
+- 图像数据 URI 的 SHA-256 指纹基于解码字节和媒体声明。远程图像按原始 URL 引用及 `detail` 等描述字段取指纹。图像指纹进入精确键和块前缀链，图像所在消息开始使用 SHA-256 块。普通文本块维持原键格式。L3 语义检索跳过多模态请求。
+
+### 工程化配置
+
+- 分片 L1 的 `l1_admissions` 计入成功由窗口晋升至主区的候选，`l1_rejected` 计入主区拒绝的候选。`L1.Evictions` 计入被已准入候选替换的有效条目。
+- Redis Stack FT.SEARCH 有独立的阶段期限。Embedding 与向量检索分别累计依赖超时，首个超时之后启动的新请求才能确认故障。同一阶段成功会清除该阶段的超时证据。启用快速通道时，可选重排超时计入失败和超时统计，当前请求回源。调用方整体预算用尽也单独计入超时。
+
+- `StrictCompletionEnabled` 独立于语义答案验证。当前流照常交付。共享和持久化只接受完整、非空的单候选 assistant 文本和明确的 `stop`。
+- `JoinHandle.Complete` 和 `StoreDeferred` 区分已写入、排队、放弃和失败。异步写使用有界队列与固定工作线程，同一键的写入保持顺序。完成态合并者可立即读取结果，Reset 防止已排队的旧值重新进入缓存。
+- 正值 L1 分片数启用字节受控的 W-TinyLFU。各分片用四行 4-bit 计数和减半衰减。窗口容纳新条目，主区由 probation 和 protected 两段维护。开启 Zstd 后仅保留比原文小的压缩结果，解压在分片锁外执行。
+- 合并索引可按精确请求键分片。同键共享同一个队列，峰值活跃流数和内存预算仍按网关实例累计。
+- Redis 精确层用可选 Zstd 兼容读取旧 JSON，使用 `GETEX` 续期，epoch 切换采用独立 Redis 命名空间。Redis Stack 向量层采用 HNSW、原生 TTL 和集合容量上限，继续复核全部隔离围栏。
+- L3 可启用单轮、时效、温度、余弦与字符长度比门控。精确层温度拒绝后可进入 L3-only 路径，该路径禁止精确读、写和合并。普通 L3 命中按精确键回填，无需再入向量库。
+
 后台 metadata Load 的 Reset 代号从 RPC 发起前一直绑定到 CPU 构建和完整发布；旧代完成不改变 Reset 后 readiness、freshness 或新代条目。
 
 2026-11-13 后台画像与索引生命周期修正：非空画像 backlog 共用首次等待的既有 `max(QueryBudget, IndexRefresh)` 窗口，不对每个已积压任务重新等待；仍为单 worker、同一依赖并发上限，并保留一个额外前台名额。队列满仍非阻塞丢弃，只有真实 Put 成功才增加 stores。metadata Load 保留原独立 I/O 预算；本地全量索引构建使用原 owned RunSemantic 父 ctx 逐条检查取消，不借用 Load 的 15s 子截止，也不剥离 shutdown 所有权；quiesce 后完成已准入 RPC，但中止未发布的本地快照构建，不启动可选向量预热或后续 schema 维护。取消/Reset 后保留原完整快照，不发布半成品。已发布的派生槽位/关键词仅在 ID、原问题/证据/完整会话摘要、上下文证明、七围栏与原 slots 全部相同时复用；任一推导依赖变化重新验证，发布数据不变更。分数、画像 ID、TTL、真实查询和最终命中围栏不变。
@@ -49,6 +76,40 @@ embedding、reranker、Qdrant 共享 HTTP 客户端均禁止自动重定向，3x
 
 ## 对外接口
 
+### v3-2 跨网关合并与 L3 依赖池
+
+- 启用 `cache.singleflight.distributed` 后，同一进程只派一个协调者为精确键申请带续期的 `SET NX PX` 锁。同进程请求跟随本地 flight。跨副本使用完整结果回放，同进程仍可按配置使用流式 fanout。
+- 跨网关跟随者先确认订阅 `rc:sf:{K}`，再安静读取 Redis L2。Leader 在共享写入完成后通过令牌校验脚本释放锁并发布 `ready`。失败发布 `failed`，跟随者立即竞选接管。使用轮询补偿未收到的通知，并在接管前后重新检查 L2。Redis 故障或等待预算耗尽时继续本地合并，可能有额外回源。
+- Embedding 和 Reranker 各自维护端点池，端点拥有独立在途计数与熔断状态。冷却期内跳过故障端点，冷却后有请求时允许一个半开探针。一次调用在剩余预算允许时最多切换一次，备用端点须处于关闭状态，两个尝试使用同一截止时间。
+- 端点池覆盖前台、探针及后台画像依赖调用。运行中整个池不可用时，L3 按既有规则走普通回源。启动就绪探针仍校验 Embedding、向量库与 Reranker 的接口契约。
+
+SemanticInput.QueryBudget 与 SemanticInput.SyncBudget 可延长单次前台查询和同步期限。零值继承装配值，调用方的较早期限仍生效。共享重排工作使用该次查询的预算，重排 HTTP 超时和文档槽保护仍在 RPC 边界执行。Orchestrator.SemanticRerankAvailable() 提供新重排工作是否可准入的快照。
+
+Reranker 文档槽位服从查询上下文。启用 `min_rpc_budget_ms` 时，准入等待预留新 RPC 的最小预算，已识别的前置预算拒绝计入 `skips.rerank_pre_rpc_budget`。实际发起的重排 RPC 单独按 `cache.l3.breaker` 计票，发出后的查询期限或服务端超时计入 `rerank_rpc_timeouts`。启用文档槽时，取消或超时批次用 `min(reranker.timeout_ms, breaker.open_ms)` 排空。连续失败达到阈值才触发完整冷却，完整冷却结束后放行一个探测批次。Reset 清空投票和统计，仍遵守物理排空期限。
+
+Blueprint 可启用 `Reranker.MaxConcurrentDocuments`。每条待排文档占一个实际重排槽，共享计算的等待者复用同一批。等待占用在线查询预算，`reranker.timeout_ms` 从 HTTP 发出起计。实际重排槽有上限，开启后可选投机与画像预排让位给在线请求。启动探活用配置的 shortlist 文档数向同一真实 `/rerank` 入口提交合成批，验证完整评分响应后才允许监听。
+
+Redis Stack 按实际 Embedding 和 KNN 查询分别准入，共用 `max_concurrent_queries` 的并发池。配置 `vector_store.search_concurrency` 后 KNN 使用独立池。在线重排使用其文档池，未设置文档上限时使用同等容量的独立 RPC 池。重排熔断时返回 `reranker_breaker_open` 并增加 `skips.rerank_breaker_open`，检索和高余弦直出照常执行。
+
+重排输入归一化可移除独立取值问句前的礼貌引导，并统一句末独立确认尾词。带证据的文档保留原始文本。评分 memo 按实际提交的查询与文档计算，文档的七围栏仍纳入计算身份。候选、槽位、目标以及回放授权读取原始内容。
+
+`Reranker.DeduplicateEquivalentAnswers` 按既有请求内比较器合并两两可验证等价且目标校验结论相同的候选，使用原始 dense cosine 最高的代表。每种不同答案均进入重排。混合答案中，如果被合并的条目凭 `semantic × 1` 上界仍可能成为首位或改变通过 margin 的结论，则完整重排原 shortlist，仍执行绝对分数、margin、目标、槽位、答案校验和终态复核。
+
+Redis `fence_only` 可设 `ProfileEmbeddingBatchSize` 为 2–4。空闲的单一后台 worker 从队列按 FIFO 收集已经等候的画像，不额外等待凑批。复用已计算的向量和批内相同计算身份，缺失向量在在线语义查询结束后批量请求。等待使用画像 Embedding 预算且不占在线槽。响应索引须完整且唯一，写入依次执行原画像代际和生命周期检查。
+
+正计数继续发起当前 Redis KNN 查询。两次读取之间可由其他副本新增竞争答案、覆盖或过期。把首次围栏返回的向量直接当作最终候选会改变及时可见的竞争集合。
+
+`Stage1Options.FenceOnly` 是 Redis Stack 的第一阶段模式。它在 `local_budget_us` 内用与后续 HNSW 相同的七个 TAG 检查候选是否存在。启动探测要求 `ON_TIMEOUT FAIL`，只有完整成功的零计数返回 `no_fence_entries` 并计入 `stage1_no_fence_entries`。存在任意围栏条目、查询超时、失败或结果不可解析时，沿用完整 Embedding、HNSW 与安全校验。该模式不依赖本地索引快照，探测计入 `rpc.lookup.vector_other`，回源结果照常异步建档。
+
+开启请求级观测时，重排 worker 记录本次模型请求的 `documents`、不同输入数量 `unique_documents` 和网关侧提交时在途调用数 `concurrent_rpcs_at_start`。仅记录数值，文档计数上限 65,535，并发计数上限 255。文档计数与排序记录实际提交的批次。`gate_wait_ns` 覆盖网关准入等待。`work_ns` 覆盖 HTTP 提交到返回的时间，包含服务侧等待与模型推理。
+
+- L3 在线查询和后台画像 Embedding 请求分别带 `X-RouteCache-Embedding-Priority: lookup` 和 `background`，并携带相应的截止时间。后台优先取查询已经计算的向量。单条画像路径在在线 Embedding 活跃或熔断打开时放弃仍需 Embedding RPC 的画像。
+- Redis Stack 使用原问题文本发起 Embedding。向量在途合并与画像复用以相同原文及隔离身份为前提。启用 `fast_accept_cosine` 后，符合完整响应、单轮、低温、无工具、时效、长度和通用槽位门控的候选可按实测余弦及不同答案间距直接回放。直出仍要求原文长度比在 `[0.80, 1.25]` 与配置区间的交集内，否定句还须对齐命题。余弦灰区与近邻不同答案走重排。灰区只有一个可验证的相同答案时，重排其最佳候选；不同答案竞争时保留候选。
+- Redis Stack 按原问题的 Unicode rune 数写入并索引 `q_len`。配置长度比时在 Redis KNN 前应用数值范围，并用解码后的原问题复核。可写的既有索引就地补充字段，旧哈希保留读取路径。
+- Redis Stack 判等模式中，`sparse_candidates` 大于 0 时，独立查询 HNSW 与词法索引，按 RRF 合并后使用 `fused_candidates` 限制候选池。词法索引包含英文和数字词元、中文二元组及型号、版本等关键实体。两路共用检索预算、七重围栏、长度和 Stage-1 ID 条件，并在解码后复核围栏与到期时间。词法分数只参与候选排序。未达稠密下限的词法候选须至少达到下限的 90%，且双方明确的端点、带数字的型号或量值等槽位须一致，才可进入判等。此类候选回放还须达到至少 0.95 的判等归一分数，并通过确定性约束、答案检查及不同答案的原有 margin。显式时长按统一单位比较，HTTP 扩展头名按大小写无关的完整标识比较。
+- 混合模式使用独立的 `routecache:sem-v<epoch>:<collection>:hybrid1:` Redis 命名空间，由可写实例初始化并按正常写回逐步预热。设 `sparse_candidates: 0` 切换到兼容的 Dense 命名空间，此时 `fused_candidates` 须小于或等于 `dense_candidates`。混合只读实例要求同版本索引已经初始化。
+- 共用候选槽位约束短陈述中的引号实体、明确赋值和单位换算的源值、源单位与目标单位。采用解析出的值作比较，显式的内联资料和提问段绑定完整原文。候选从已有条目的问题文本重新构造这些槽位，覆盖第一阶段索引、快接收和重排接受。
+
 ### Embedding 计算身份（2026-11-17）
 
 Embedding 在途合并、完成向量 memo 与前台到后台画像的向量复用采用同一计算身份：实际模型输入、Embedding endpoint/模型/凭据摘要、租户、生成模型及版本、知识版本、Extra、系统提示词、Evidence 和 Session。生成参数 `ConstraintScope` 不参与此向量计算身份，因为 Embedding HTTP 请求仅发送 `model/input`，不会发送 seed、temperature 等生成参数。相同计算输入可跨生成参数共享一次推理及其有限向量副本；仍按原容量、TTL、取消与 Reset 代际管理。
@@ -59,7 +120,9 @@ Embedding 在途合并、完成向量 memo 与前台到后台画像的向量复�
 
 ### L3 可验证答案等价（2026-11-16）
 
-普通查询与 reuse enforce 的 margin 使用同一个请求内答案比较器。原字节相等、严格响应身份相等保持；新增仅适用于已严格识别的单个完整 `stop` assistant 纯文本响应：所有非正文语义字段一致时，解码后完全相同的正文不再因 JSON 字符串转义方式不同而竞争。未配对 UTF-16 surrogate 拒绝进入该等价路径，避免 JSON 解码替换字符制造相等。存储字节、`semanticAnswerIdentity` 原有 primitive-token 身份与实际返回正文均不改。
+普通查询与 reuse enforce 的 margin 共用请求内答案比较器。原字节和严格响应身份仍可直接比较。对已严格识别的单个完整 `stop` assistant 纯文本响应，非正文语义字段一致时，解码后使用 `strings.TrimSpace` 比较正文。内部空白仍参与比较，回放使用原始字节。未配对 UTF-16 surrogate 拒绝进入正文比较。
+
+固定星期使用 `weekday` 槽位。周、星期、礼拜后缀和完整英文星期名归一为 `mon` 至 `sun`。查询与候选均显式给出星期且集合不同时拒绝复用，历史画像也从原问题与证据重新提取。判等路径还检查保修、保障、套餐等词附近的显式档位。两侧均有档位而集合不同时拒绝复用，单侧省略交给原有判定。
 
 正文确实不同，仅在当前查询和两条源问题均无 Evidence/Session、完整上下文元数据已证明且七围栏完整相同，并由既有矩形任务求值器对原问题、每条答案、物理单位和输出合同逐一验证后，允许不同正确数值表示属于同一答案。此证明当前只覆盖既有矩形面积/周长/对角线平方有限语法，不推断配置值、不移除 Mock 回显、不把模型相似度或 REPEAT 标签当证明。未知格式、额外正文、错误值/单位、不同响应模型或未知任务继续作为竞争者。
 
@@ -666,6 +729,12 @@ L3 查询
 
 代价是刻意接受的、也是必须写明的：同形状的**真改写**同样会回源——`tst-neg-halfopen-limited-traffic-p1`（「熔断半开时会限制试探请求的数量吗？」）对同一条 `only|some` 种子就被这条对称口径拦下。查询侧与条目侧在槽位层面无法区分（两者都是「无极性 + 无自身量词」），真正的区分信号在**重排通道**（正确对 sigmoid `0.884`、错答对 `0.624`），而重排独立阈值需要 M0 新增字段（见变更记录的待决项）。按「错答一票否决、少一次命中只损失性能」的口径，这里选择保守方向。
 
+#### 请求计量单位、词级极性与显式查询目标
+
+句中计量限定沿用已知单位表归一。不同请求单位在检索后的槽位比较中拒绝。独立单位分句和数量问句沿用原规则。词级许可及开关极性保留在断言中，正反疑问和选择疑问不产生否定断言。带词级否定的可比命题保留其动作及范围。
+
+显式查询项、字段、指标和属性按完整字段值对称比较。值不同或单侧缺失均拒绝回放。快通道和重排共用目标复核。旧画像按原始问句重算单位及可识别的词级极性，现有配置与分数、候选和分差规则沿用。
+
 #### 答案适用性复核（场景维度与答案形态维度）
 
 2026-10-30 新增两条**命中后**的适用性维度（`internal/cache/semantic_applicability.go`），与上面的目标一致性校验并列：不通过同样记 `target_mismatch` 并回源；不淘汰竞争候选、不改分数与 margin、不接受任何已被拒绝的命中。它们修的是两类「分数够高但答案不适用」的错误复用。
@@ -715,6 +784,8 @@ L3 查询
 **请求事实硬门**：`semantic_question_fact.go` 从实际原问题提取单个明确的主体与所问属性关系。覆盖缓存的存活时长、条目容量/当前数量/字节容量，单个嵌入向量的维数，向量集合的条目或向量数量/容量，以及重排调用的输入候选数量/上限。复用既有缓存对象识别、单位归一和基础层级槽位；「缓存能保留多久」与「缓存能保留多少条记录」不因同含“保留”而成为同一属性，「每个向量的坐标分量数」不与「集合中向量记录数」混同。向量的模长、范数、精度和未说明是配置维数的“长度”不推断成维数。
 
 缓存“有效时间”“失效窗口”在缓存主体下归为存活时长，明确的跨副本层指代可复用既有层级。打分/排序别名仅在候选输入、单次处理与数量关系齐全时归入重排输入事实，实际数量和支持上限仍分离；重排模型输出向量的维数不推断成存储嵌入向量维数。由标点或“以及/并且”等明确连接的独立未覆盖请求分句与已知事实共存时，无论先后均保守回源；纯礼貌解释/致谢尾句不增加请求事实，确认尾句只绑定前一主体上下文。
+
+内联计量单位只参与所属子句的事实识别。独立单位声明为紧邻的前一子句提供单位依据，且计入整条请求的显式单位槽位。尾随的纯输出指令不继承前一个问句的计量单位，独立追问和额外取值指令仍可使事实判定为不明确。
 
 事实同时绑定主体、属性及明确的缓存层级。查询明确的事实与条目事实不一致走既有 `slot_conflict`；查询有事实而条目无覆盖，或任一侧存在无法可靠绑定的计量关系，走既有 `missing_slot`。层级缺失保持原方向性：查询明确层级须被条目覆盖，查询省略层级不会由事实门凭空要求它。多事实、多层交叉关系、“分别”以及容量单位不明等输入可保守回源，不将全句出现的主体、属性和层级集合随意配对；背景提及的维度或缓存不自动成为所问属性。完全未分类的普通问句保留未知事实，不从候选、答案或标签反推查询类型，事实无冲突也不代表最终 HIT。
 
@@ -830,6 +901,7 @@ const (
     JoinWaiter                          // 加入已有调用，result 中已带结果
     JoinNotApplicable                   // 不参与合并，按普通未命中路径处理
     JoinStoredHit                       // 初始 lookup miss 后、leader 创建前发现精确条目已提交
+    JoinUpstreamFailure                 // 已加入的等待者收到共享的上游 HTTP 500
 )
 
 type JoinResult struct {
@@ -840,6 +912,7 @@ type JoinResult struct {
 	Handle       *JoinHandle
 	Subscription *LiveSubscription // 仅 JoinLive 的 live leader/waiter 有值
 	Err          error
+	Failure      *UpstreamFailure // JoinUpstreamFailure 的只读正文及 Content-Type、Cache-Control
 }
 ```
 
@@ -848,6 +921,9 @@ type JoinResult struct {
 | `(JoinHandle) Complete(value []byte, contentType string, bypassOnly bool)` | leader 成功后调用：写缓存并唤醒等待者 |
 | `(JoinHandle) CompleteUncacheable(err error)` | 上游完整但响应不能重建/超出 cache collector 上限时：不写缓存，live subscribers 正常结束，complete-replay waiters 重新处理 |
 | `(JoinHandle) Fail(err error)` | leader 失败后调用：唤醒等待者 |
+| `(JoinHandle) FailUpstream500(failure UpstreamFailure)` | 为已加入的完整回放等待者发布最终 HTTP 500，随后释放 key。正文须保持只读，结果从不入库 |
+| `(JoinHandle) Context() context.Context` | 完整回放的生成生命周期由 leader 与等待者共同持有，全部离开、请求结算或网关关闭时取消 |
+| `(JoinHandle) DetachLeader()` | leader HTTP 写入失败时结束其参与，仍在等待的参与者继续共享生成 |
 
 `JoinLive(ctx, key, cacheable, FanoutOptions)` 是显式 SSE 扩展：只在 M0 `cache.singleflight.delivery_mode=live_fanout`、请求可 flush 且请求为流式时调用。它返回 leader/waiter 的 `LiveSubscription`；`JoinHandle.Context()` 是 producer 所有的 context，最后一个 subscriber 离开或网关 shutdown 时取消。leader 通过 `PublishSSE(frame)` 发布**完整 SSE event frame**。subscriber 从 sequence 1 回放完整 prefix，再按顺序读取 live tail。达到 per-flight/global journal、queue、subscriber 或 active-flight 上限时，新请求退回 complete replay；已在流中的慢 subscriber 单独得到 resource-limit error 并摘除。订阅者网络写不得由 M8 执行。
 
@@ -857,9 +933,7 @@ type JoinResult struct {
 
 为什么必须原子：原实现是普通 `bool` 的「检查后置位」，两个调用方（流式回放协程里的 `Complete`，与请求路径上的兜底 `Fail`）可能同时通过检查，然后**都去 `close` 同一个 channel**——Go 会直接 panic（`close of closed channel`），**整个网关进程退出**。
 
-**leader 失败不拖垮等待者**：leader 失败时，等待者收到 `JoinNotApplicable` + `Err`，**不跟随 leader 的错误**，而是回到普通未命中路径自行处理。否则「一个请求失败会拖垮一整批等待者」。
-
-**调用方断开不影响 leader**：等待者超时离开不影响其他等待者，leader 仍跑到底（`op_*` 系列测试守着）。
+调用方使用 `Fail` 发布其他失败时，等待者收到 `JoinNotApplicable` 与 `Err`，按普通未命中处理。已加入的等待者仅在版本围栏仍有效时收到 `FailUpstream500` 发布的响应。随后相同请求可创建新 flight。
 
 **口径修正（2026-09-27）：合并命中不再冒充 L2 命中。** 等待者复用的是 leader 的结果，它**没有读 L2**；改造前 waiter 分支同时累加 `hits` 与 `layerHits[1]`（L2），于是 `/debug/cache` 的 L2 命中数被合并数污染——而「该不该上 Redis」正是看这个数。现在：
 
@@ -1073,6 +1147,22 @@ Gateway 的显式 `-semantic-shutdown-drain 8s` 模式采用一个总 deadline�
 | 状态 | `Lookup` 累加计数并更新有界频率估计；`Store` 先检查版本围栏，再写 L2、条件写 L1；`Reset` 清空数据与统计，但保留生效版本围栏 |
 | 磁盘 | ❌ 不写磁盘 |
 
+### 文档标签精准作废
+
+开启 `cache.tags.enabled` 后，可用 `X-RouteCache-Cache-Tags: doc:alpha, tenant:t1:kb-42`，也可在请求 JSON 的 `metadata.routecache_cache_tags` 或顶层 `routecache_cache_tags` 传字符串数组。网关合并两处来源，去除首尾空白、排序和去重。标签区分大小写，以 ASCII 字母或数字开头，其余字符允许字母、数字、冒号、点、下划线、连字符和斜杠。网关在转发前仅剥离专用字段，保留其他 OpenAI 请求字段。
+
+请求标签代表答案依赖的文档集合。精确键、合并键和 L3 语义围栏包含集合及其代次。同一租户的同义改写须携带相同标签集合才能复用。租户由网关鉴权与可信代理规则确认。Redis 代次保留 24 小时并在访问时续期。代次缺失时生成新值，避免恢复旧命名空间。
+
+`POST /admin/cache/invalidate-tags` 复用管理密钥鉴权，请求格式为 `{"tenant":"tenant-a","tags":["doc:alpha"]}`。显式管理密钥可以指定目标租户。使用业务密钥作为管理鉴权回退时，仅允许清理该业务密钥确认的租户。成功返回 `tags_processed`、`l1_deleted`、`l2_deleted`、`l3_deleted`、`duration_ms` 和 `layer_outcomes`。依赖错误返回 503 和同一格式回执，可按原请求重试。
+
+L1 在条目淘汰或过期时同步回收倒排成员。L2 以 `rc:tag:<scope>:<tag>` 保存带 TTL 的 Redis 集合，`scope` 由缓存命名空间和租户派生。L3 在画像存储和 Redis Search TAG 字段均写入标签。管理作废更新所选标签代次，成批删除对应 Redis 键和索引集合，并清除本地 Stage-1、向量候选及决策备忘。跨副本通知负责回收本地记录，其他副本的请求也以 Redis 中的新代次立即隔离旧值。管理回执汇总当前副本与所连存储实际删除的条目。
+
+作废完成后提交的新请求无法读到旧代次，先前已发出的响应仍按原请求生命周期完成。旧代次在途回写须通过代次验证。多个标签命中同一条目时按一个删除计数。共享 Redis 的 L2 和 L3 可分别使用独立数据库或实例，因此部分失败会分层返回。
+
+### L3 判等并发
+
+每个判等端点维护独立的在途上限。初始上限取 16、配置的查询并发和启用的文档并发中的最小值。实际调用完成后更新 16 个样本的 P90、延迟 EWMA 与超时率 EWMA。请求超时、侧车返回过载或延迟超过配置超时的三分之二时，上限在冷却窗口内最多折半一次。持续低延迟且仍有用满上限的需求时，每次只恢复一个名额。达到上限或处于冷却时走原有快速回源，依赖熔断继续处理实际调用失败。
+
 ## 禁止事项
 
 1. **不得把「不确定安全」的请求当成可缓存。** 遇到新的请求特征时，默认选择是绕过，而不是赌它安全。
@@ -1099,7 +1189,33 @@ L3 调试 stage 字段 speculation_started 记录在第二阶段发起的预测�
 
 `stack_close.gateway_log_gzip` 记录 original/encoded 两组 bytes/SHA、独立 decoded bytes/SHA/CRC、原 writer 与父 actor 身份、写句柄关闭/文件稳定/明文删除证明、aggregate cap 与 CPU/wall。成功 `gateway_access_logs` 指向 `.log.gz`；source audit 必须按完整解码的原字节读取并核 SHA，不能过滤未知行、诊断、向量或失败。它不是性能优化或放宽来源规则。
 
+## 引擎 KV 驻留
+
+网关将 TTL 前缀观察留在亲和目录和原有 Redis 共享键空间。引擎事件更新进程内的实例驻留视图，供路由计算连续命中块数。 [前缀亲和协议](prefix.md#引擎-kv-事件)
+
 ## 变更记录
+
+2026-11-27：固定星期与显式保修档位进入 L3 护栏，严格识别的纯文本答案按首尾空白归一去重。完整回放共享生成的参与者生命周期与最终 HTTP 500。
+
+2026-11-26 新增短陈述的实体、赋值、换算方向和内联资料请求约束。
+
+2026-11-25 语义查询、重排共享工作和向量检索贯通单次查询预算。
+
+- 2026-11-24：拆分取消批次的短排空与连续失败的完整冷却，报告前置重排预算拒绝。
+
+- 2026-11-24：Redis Stack 拆分依赖准入，新增重排熔断、取消冷却和实际 RPC 超时计数。统一中文确认尾词和否定谓词比较，补齐容量单位、整体量词、团队别名及明确的输出格式判定。
+
+- 2026-11-22：扩展句中计量单位词法、词级极性和双语显式查询目标守卫，覆盖正反疑问、同义改写及快通道与重排。
+
+- 2026-11-22：支持按文档排队的重排、合成批次探活、带分差上界复核的等价答案合并，以及 Redis 围栏画像批量 Embedding。
+
+- 2026-11-22：新增 Redis Stack 七围栏空桶检查及重排输入、并发标量观测。
+
+2026-11-22 修复带尾随输出指令的计量问句被误记为 `missing_slot` 的问题，统一问号后的单位声明切分与事实子句边界。
+
+2026-11-22 区分 L1 候选准入统计与容量淘汰，为 Redis Stack 搜索设置独立期限，并扩展通用计量单位识别。
+
+2026-11-22 增加基于原文 Embedding 的 Redis Stack 快速通道，区分疑问助词与实际否定，按显式请求单位对齐槽位。灰区使用独立的余弦及重排阈值。保留 Embedding 双优先级队列及 Redis 长度前置过滤。
 
 2026-11-17：Embedding 计算键不再包含未发送给该模型的生成参数；前台、在途共享与画像向量复用统一采用实际计算身份。保留其余身份隔离及全部答案七围栏、当前向量检索、TTL/取消/Reset；增加 C32 不同 seed 合并、独立取消/向量副本，以及不同生成参数的 MISS/独立答案/画像记录回归。不增加配置或更改服务处理能力。
 
@@ -1263,6 +1379,7 @@ L3 调试 stage 字段 speculation_started 记录在第二阶段发起的预测�
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-22 | Reranker 槽位队列预留最小 RPC 预算，执行前再次检查查询上下文。预算不足仍按查询超时记录。 |
 | 2026-10-08 | L3 查询的相同完整输入可共享在途 embedding，结果不保留供后续查询复用；等待者取消、Reset、容量与预算沿用现有参数。查询/父请求预算耗尽仍记 failure/timeout、failure-open 回源，但不喂依赖熔断；上下文仍有预算时的真实服务超时及错误继续触发依赖熔断。增加缓存重启生命周期、当前运行模式、显式向量存储后端及未命中写入触发条件属性，阻止不同属性答案串用；增加独立有界向量元数据快照，在真实 embedding 后预测完整有序重排批次，与原始检索并行，并增加开始/采用/废弃诊断计数。后台 profile 等待第二阶段查询连续空闲一个现有 QueryBudget 窗口，尚无查询或已空闲即刻继续，关闭取消；当前任务保留，既有队列满丢弃计数不变。阈值、45ms查询预算、候选数量和其他模块不变。 |
 | 2026-10-07 | L3 精确重排分数复用增加有界在途请求合并；独立等待者取消、共享预算、全部退出取消与 Reset 断开旧任务。新增显式默认开启/关闭主张复核，字段改名等不同属性不能替代默认状态答案。无新配置字段、阈值或候选数量变化；并发收益与非并发首次查询分别验证。 |
 | 2026-10-07 | L3 唯一候选在第二阶段准入后并行重排，逐字核对当前检索文档后复用；增加有界、按完整有序输入隔离的重排分数 memo，取消和 Reset 阻止在途回填。补充显式存储类型主张：热、温、冷、归档存储的取值不兼容时拒绝回放，开放式存储问题不产生主张。阈值、预算、配置默认值和公共签名不变；重复输入收益与首次查询分别验证。 |
@@ -1307,3 +1424,9 @@ Drain 的 `ProfileFailures` 是独立且单调的后台 profile 失败总数；�
 v13 导出补充：source_selected 的 actual_point_id 保持null，实际ID摘要另列 actual_point_id_sha256；原有id/has_id的摘要字段也显式标名。纳秒整数不经float64转换，非有限数值标UNKNOWN。候选集摘要绑定ID与本次profile payload快照；未返回向量时vector digest未知。普通hybrid/shortlist输出集合可比，逐ID hybrid丢弃细因仍UNKNOWN，不由汇总slot计数补造。正常准入与reuse准入分别记录既有有界observer，不改变其判定顺序。
 
 2026-11-14 诊断契约校正：raw point ID按字段语义摘要，shadow/enforce路径分开；enqueue scope断言与opaque wire契约对齐。只增加观测控制，不改复用策略。
+
+### 多语言判等与符号任务
+
+`embedding.language_mode: multilingual` 启用判等请求头 `X-RouteCache-Cross-Lingual: 1`。判等评分缓存按提示词模式隔离。llama 判等侧车对同书写组合沿用原提示词。跨汉字和拉丁书写组合使用加权有效长度，单语组合沿用字符比。Redis 多语查询在召回后执行成对比较，旧索引中的原始 `q_len` 仍供单语查询使用。跨脚本候选经过模型判等。
+
+`task_ast_enabled` 控制 [M22 符号解析](taskast.md)。默认保留已发行的结构化任务行为，显式关闭时依旧检查通用事实、范围和候选答案。

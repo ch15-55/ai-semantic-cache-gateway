@@ -193,6 +193,7 @@ func TestCapacityObserverRealHandlerOffOnWithoutLegacyObservation(t *testing.T) 
 			var log bytes.Buffer
 			s.log = accesslog.New(&log, accesslog.LevelInfo)
 			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(chatBody))
+			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Authorization", "Bearer sk-test")
 			writer := httptest.NewRecorder()
 			s.Handler().ServeHTTP(writer, request)

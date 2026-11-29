@@ -273,6 +273,116 @@ func waitFor(t *testing.T, what string, timeout time.Duration, cond func() bool)
 
 // TestMetricsModelNameLabelIsConfigurable 验证 model_name 标签可配置，
 // 且默认值与历史行为一致（"mock"）。
+func TestLongSystemPrefixCacheBlockModeAndLegacy(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		blockRunes    int
+		hits, queries string
+		rate          string
+	}{
+		{"block mode", 512, "14", "32", "0.4375"},
+		{"legacy", 0, "0", "2", "0.0000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := testEngine()
+			e.baseLatency, e.tpot = time.Millisecond, 0
+			e.tokensMin, e.tokensMax = 1, 1
+			e.prefixCacheBlockRunes = tc.blockRunes
+
+			var logs lockedBuffer
+			oldOutput, oldFlags, oldPrefix := log.Writer(), log.Flags(), log.Prefix()
+			log.SetOutput(&logs)
+			log.SetFlags(0)
+			log.SetPrefix("")
+			t.Cleanup(func() { log.SetOutput(oldOutput); log.SetFlags(oldFlags); log.SetPrefix(oldPrefix) })
+
+			systemPrefix := strings.Repeat("同", 7282)
+			prefill := func(id, suffix string) float64 {
+				t.Helper()
+				body, err := json.Marshal(chatRequest{
+					Model: "mock",
+					Messages: []chatMessage{
+						{Role: "system", Content: systemPrefix + strings.Repeat(suffix, 109)},
+						{Role: "user", Content: "共同的问题"},
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+				id = t.Name() + "/" + id
+				request.Header.Set("X-Request-Id", id)
+				rec := httptest.NewRecorder()
+				e.handleChat(rec, request)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+				}
+				deadline := time.Now().Add(2 * time.Second)
+				for time.Now().Before(deadline) {
+					for _, line := range bytes.Split(logs.waitForByte(0), []byte{'\n'}) {
+						var stage requestStageLog
+						if json.Unmarshal(line, &stage) == nil && stage.RequestID == id {
+							return stage.PrefillRuleMS
+						}
+					}
+					time.Sleep(time.Millisecond)
+				}
+				t.Fatalf("missing prefill timing for %s", id)
+				return 0
+			}
+
+			cold, changed := prefill("first", "甲"), prefill("changed", "乙")
+			if cold <= 0 || (tc.blockRunes == 0 && changed != cold) ||
+				(tc.blockRunes > 0 && !(changed > 0 && changed < cold*0.4)) {
+				t.Fatalf("mode=%d cold prefill=%g ms changed suffix prefill=%g ms", tc.blockRunes, cold, changed)
+			}
+			metrics := renderMetrics(t, e)
+			for key, want := range map[string]string{
+				"vllm:prefix_cache_hits_total":    tc.hits,
+				"vllm:prefix_cache_queries_total": tc.queries,
+				"vllm:gpu_prefix_cache_hit_rate":  tc.rate,
+			} {
+				if _, got, ok := metricSample(t, metrics, key); !ok || got != want {
+					t.Fatalf("%s = %q, want %q", key, got, want)
+				}
+			}
+
+			if exact := prefill("exact", "乙"); !(exact > 0 && exact < cold*0.3) {
+				t.Fatalf("exact repeat prefill=%g ms, cold=%g ms", exact, cold)
+			}
+			reset := httptest.NewRecorder()
+			e.handleAdmin(reset, httptest.NewRequest(http.MethodPost, "/admin/reset", nil))
+			if reset.Code != http.StatusOK {
+				t.Fatalf("reset failed: %s", reset.Body.String())
+			}
+			if after := prefill("after-reset", "乙"); after != cold {
+				t.Fatalf("reset retained prefix blocks: prefill=%g ms, cold=%g ms", after, cold)
+			}
+		})
+	}
+}
+
+func TestMockBlockPrefixCacheLRUAndContinuousHits(t *testing.T) {
+	e := testEngine()
+	e.prefixCapacity = 1
+	e.prefixCacheBlockRunes = 512
+	blocks := make([]string, 16)
+	for i := range blocks {
+		blocks[i] = fmt.Sprintf("block-%d", i)
+	}
+	e.storePrefixBlocks("mock", blocks)
+	if hits := e.cachedPrefixBlocks(blocks[:1]); hits != 1 {
+		t.Fatalf("oldest block in a full pool: %d hits", hits)
+	}
+	e.storePrefixBlocks("mock", []string{"new"})
+	if len(e.prefixBlockEntries) != 16 || e.prefixBlockEntries[blocks[1]] != nil {
+		t.Fatal("expected LRU to evict the oldest untouched block")
+	}
+	if hits := e.cachedPrefixBlocks([]string{blocks[0], blocks[1], blocks[2]}); hits != 1 {
+		t.Fatalf("block after a missing prefix counted as a hit: %d", hits)
+	}
+}
+
 func TestMetricsModelNameLabelIsConfigurable(t *testing.T) {
 	e := testEngine()
 
@@ -659,5 +769,30 @@ func TestInflightCoversPrefillAndDecodeLifetime(t *testing.T) {
 	}
 	if got := e.inflight.Load(); got != 0 {
 		t.Fatalf("request must leave inflight after response completion, got %d", got)
+	}
+}
+
+func TestGPUCacheUsagePercScalesHighConcurrency(t *testing.T) {
+	// Low queueThreshold keeps legacy inflight/32.0 denominator.
+	low := newEngine("low")
+	low.queueThreshold = 16
+	low.maxInflight = 200
+	low.inflight.Store(16)
+	recLow := httptest.NewRecorder()
+	low.handleMetrics(recLow, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if !strings.Contains(recLow.Body.String(), "vllm:gpu_cache_usage_perc{model_name=\"mock\",node=\"low\"} 0.5000") {
+		t.Fatalf("expected 0.5000 for inflight=16/32, got:\n%s", recLow.Body.String())
+	}
+
+	// High queueThreshold (>32) scales denominator by max(maxInflight, queueThreshold*1.5).
+	high := newEngine("high")
+	high.queueThreshold = 125
+	high.maxInflight = 125
+	high.inflight.Store(125)
+	recHigh := httptest.NewRecorder()
+	high.handleMetrics(recHigh, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	// 125 / 187.5 = 0.6667
+	if !strings.Contains(recHigh.Body.String(), "vllm:gpu_cache_usage_perc{model_name=\"mock\",node=\"high\"} 0.6667") {
+		t.Fatalf("expected 0.6667 for inflight=125/187.5, got:\n%s", recHigh.Body.String())
 	}
 }

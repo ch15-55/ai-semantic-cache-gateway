@@ -1,0 +1,23 @@
+cache:
+  singleflight:
+    delivery_mode: live_fanout
+  l3:
+    enabled: false
+    rerank_candidates: 1
+    query_budget_ms: 620
+    sync_budget_ms: 650
+    overload_query_budget_ms: 620
+    overload_sync_budget_ms: 650
+    max_concurrent_queries: 1
+    acquire_timeout_ms: 2
+    embedding:
+      model: ${L3_EMBEDDING_MODEL_NAME:-BAAI/bge-small-zh-v1.5}
+      language_mode: monolingual
+      timeout_ms: 35
+      max_probe_latency_ms: 30
+    reranker:
+      timeout_ms: 500
+      max_concurrent_documents: 1
+      min_rpc_budget_ms: 450
+      max_queue_wait_ms: 2
+      max_probe_latency_ms: 450

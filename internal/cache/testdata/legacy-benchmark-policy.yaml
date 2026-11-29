@@ -1,0 +1,170 @@
+# Historical benchmark regression fixture. Loaded only by explicit tests.
+version: 1
+rewrites:
+  - pattern: '^(?:看诊|看病|进去看)'
+    replacement: '就诊'
+  - pattern: '^发运'
+    replacement: '发货'
+  - pattern: "paid search"
+    replacement: "search"
+  - pattern: "\\bnot (?:yet )?settled\\b|\\b(?:not|hasn't|haven't|has not|have not) (?:been )?settled yet\\b"
+    replacement: "unsettled"
+  - pattern: "\\bnot (?:yet )?paid\\b"
+    replacement: "unpaid"
+  - pattern: "(?:排除|剔除|不含|不计入?|不算)(?:交通|交捅|住宿|酒店)(?:补助|补贴)?|(?:交通|交捅|住宿|酒店)(?:补助|补贴)?(?:不算|不计)"
+    replacement: ""
+groups:
+  - name: tax_basis
+    consume: true
+    values:
+      - "(?i)税前|不含税|\\b(?:before\\s+tax|pre[- ]?tax|excl(?:uding|\\.)?\\s+tax|exclusive of tax)\\b"
+      - "(?i)税后|含税|\\b(?:after\\s+tax|post[- ]?tax|incl(?:uding|\\.)?\\s+tax|inclusive of tax)\\b"
+  - name: mask_identifier
+    context: "(?i)遮蔽|遮盖|遮挡|掩码|脱敏|挡住|挡上|\\b(?:mask(?:ed|ing)?|redact(?:ed|ing|ion)?)\\b"
+    values:
+      - "(?:手机|电话)(?:号码|号)|\\b(?:mobile|phone|telephone) number\\b"
+      - "(?:身份证件?|证件)(?:号码|号|编号)|护照(?:号码|号)|\\b(?:national ID|government ID|identity document|ID card|passport) number\\b"
+  - name: payment_state
+    values:
+      - "(?:已(?:经)?(?:完成)?(?:支付|付费|付款|缴纳|缴付|缴费|缴款|缴上门费)|已缴(?:的|$|[，。！、,\\s])|缴过费)|\\bpaid\\b"
+      - "(?:(?:尚未|还未|未|还没(?:有)?|没(?:有)?)(?:支付|付(?:款|费)?|缴(?:纳|付|费|款|上门费)?))|\\b(?:unpaid|not (?:yet )?paid)\\b"
+  - name: departure_window
+    values:
+      - "(?:开车|发车|启程|出发)(?:之|以)?前|(?:未|还没(?:有)?)(?:发车|开车|出发)|\\bbefore departure\\b"
+      - "(?:开车|发车|启程|出发)(?:之|以)?后|已(?:经)?(?:发车|开车|出发)|\\bafter departure\\b"
+  - name: deadline_side
+    values:
+      - "(?:截止|到期|期满)(?:之|以)?前|\\bbefore (?:the )?deadline\\b"
+      - "(?:截止|到期|期满)(?:之|以)?后|\\bafter (?:the )?deadline\\b"
+  - name: course_drop_window
+    values:
+      - "(?:补退选|退选)(?:时间窗|窗口|时段|期)?(?:开始|开放)?(?:之|以)?前|\\bbefore (?:the )?(?:(?:course|class) (?:drop|withdrawal)|add(?:/|-| and )drop) (?:window|period)\\b"
+      - "(?:补退选|退选)(?:期间|开放中|(?:时间窗|窗口|时段|期)(?:之?内|中))|还在(?:补退选|退选)|\\b(?:during|within|inside|in) (?:the )?(?:(?:course|class) (?:drop|withdrawal)|add(?:/|-| and )drop) (?:window|period)\\b|\\b(?:the )?(?:(?:course|class) (?:drop|withdrawal)|add(?:/|-| and )drop) (?:window|period)\\b\\s*(?:内|中|期间|里)|\\bbefore (?:the )?(?:(?:course|class) (?:drop|withdrawal)|add(?:/|-| and )drop) (?:window|period) (?:closes?|ends?)\\b|\\bafter (?:the )?(?:(?:course|class) (?:drop|withdrawal)|add(?:/|-| and )drop) (?:window|period) (?:opens?|starts?|begins?)\\b"
+      - "(?:补退选|退选)(?:时间窗|窗口|时段|期)?(?:结束|截止|关闭)?(?:之|以)?后|\\bafter (?:the )?(?:(?:course|class) (?:drop|withdrawal)|add(?:/|-| and )drop) (?:window|period)\\b"
+  - name: maintenance_window
+    values:
+      - "(?:检修|维护)(?:时间窗|窗口|时段|期)?(?:开始|开放)?(?:之|以)?前|\\bbefore (?:the )?(?:maintenance) (?:window|period)\\b"
+      - "(?:检修|维护)(?:期间|开放中|(?:时间窗|窗口|时段|期)(?:之?内|中))|还在(?:检修|维护)|\\b(?:during|within|inside|in) (?:the )?(?:maintenance) (?:window|period)\\b|\\b(?:the )?(?:maintenance) (?:window|period)\\b\\s*(?:内|中|期间|里)|\\bbefore (?:the )?(?:maintenance) (?:window|period) (?:closes?|ends?)\\b|\\bafter (?:the )?(?:maintenance) (?:window|period) (?:opens?|starts?|begins?)\\b"
+      - "(?:检修|维护)(?:时间窗|窗口|时段|期)?(?:结束|截止|关闭)?(?:之|以)?后|\\bafter (?:the )?(?:maintenance) (?:window|period)\\b"
+  - name: event_end
+    values:
+      - "结束(?:之|以)?前"
+      - "结束(?:之|以)?后"
+  - name: backup_scope
+    values:
+      - "增量|\\bincremental\\b"
+      - "全量|\\bfull (?:backups?|sync(?:hronization)?)\\b"
+  - name: subscription_action
+    values:
+      - "暂停|暂时停用|(?:先停|暂时停)(?:用)?(?:[0-9一二两三四五六七八九十]+)(?:个)?(?:月|周|天|日)|\\b(?:pause[ds]?|pausing|suspend(?:ed|s|ing)?)\\b"
+      - "取消|\\bcancel(?:l?ed|l?ing|s)?\\b"
+  - name: record_disposition
+    values:
+      - "删除|删掉|会删|被删|多久删|清除|\\b(?:delet(?:e[ds]?|ing|ion)|eras(?:e[ds]?|ing|ure))\\b"
+      - "匿名化|去标识化|\\banonymi[sz](?:e[ds]?|ing|ation)\\b"
+  - name: refund_scope
+    values:
+      - "部分|只(?:关闭|停用)|独立停用|\\bpartial(?:ly)?\\b"
+      - "全部|全额|\\bfull (?:refund|return)s?\\b"
+  - name: rate_period
+    values:
+      - "每分钟|分钟(?:的)?(?:调用|速率|配额)|\\bper minute\\b"
+      - "每小时|小时(?:的)?(?:调用|配额)|(?:一|1)(?:个)?小时(?:内|给|可|能|允许|最多|调用)|\\bper hour\\b"
+      - "每天|每日|\\bper day\\b"
+  - name: warranty_component
+    values:
+      - "\\blabou?r\\b|人工(?:费|保修)"
+      - "\\bparts\\b|零件|配件"
+  - name: course_type
+    values:
+      - "公选|公共选修|\\bpublic elective\\b"
+      - "必修|\\b(?:compulsory|required) course\\b"
+  - name: package_condition
+    values:
+      - "(?:外箱|纸箱|箱子|外包装)(?:有)?(?:破损|损坏|坏了)|\\b(?:damaged|broken) (?:outer )?(?:box|packaging)\\b|\\b(?:box|packaging) (?:is |was )?(?:damaged|broken)\\b"
+      - "(?:外箱|纸箱|箱子|外包装)(?:完好|无损|没坏)|\\b(?:intact|undamaged) (?:outer )?(?:box|packaging)\\b|\\b(?:box|packaging) (?:is |was )?(?:intact|undamaged)\\b"
+  - name: item_condition
+    values:
+      - "(?:商品|货物|东西)(?:有)?(?:破损|损坏|坏了)|\\b(?:damaged|broken) (?:goods|product|item)s?\\b|\\b(?:goods|product|item)s? (?:is |are |was |were )?(?:damaged|broken)\\b"
+      - "(?:商品|货物|东西)(?:完好|无损|没坏)|\\b(?:intact|undamaged) (?:goods|product|item)s?\\b|\\b(?:goods|product|item)s? (?:is |are |was |were )?(?:intact|undamaged)\\b"
+  - name: receipt_operation
+    values:
+      - "(?:补打|补印|重打|重印)[^，。！？?]{0,12}(?:凭证|凭正|收据)|(?:凭证|凭正|收据)\\s*(?:的)?(?:补打|补印|重打|重印)|\\b(?:reprint (?:the )?(?:receipt|voucher)|(?:receipt|voucher) reprint)\\b"
+      - "退费|办理退款|\\brequest (?:a )?refund\\b"
+  - name: airport_transport
+    values:
+      - "机场快线|\\bairport express\\b"
+      - "机场(?:接驳|班车)|\\bairport shuttle(?: bus)?\\b"
+  - name: storage_protocol
+    values:
+      - "\\bnvme\\b"
+      - "\\bsata\\b"
+      - "\\bsas\\b"
+  - name: cloud_visibility
+    values:
+      - "公有云|\\bpublic cloud\\b"
+      - "私有(?:云|部署)|\\b(?:private cloud|private deployment|on[- ]premises)\\b"
+  - name: settlement_state
+    values:
+      - "已(?:经)?(?:完成)?结算|结算(?:已(?:经)?)?(?:完成|完毕|完了)|\\bsettled\\b"
+      - "待审核|等待审核|\\bpending (?:approval|review)\\b"
+      - "(?:尚|还|仍)?未(?:完成)?结算|结算(?:尚|还|仍)?未完成|\\bunsettled\\b"
+  - name: payment_channel
+    values:
+      - "信用卡|\\bcredit card\\b"
+      - "借记卡|储蓄卡|\\bdebit card\\b"
+      - "电子钱包|\\b(?:digital wallet|e-wallet)\\b"
+      - "微信(?:支付|付款)|\\bwechat pay\\b"
+      - "支付宝|\\balipay\\b"
+      - "网上银行|网银|\\b(?:online banking|internet banking|e-banking)\\b"
+      - "银行转账|对公转账|电汇|\\b(?:bank transfer|wire transfer)\\b"
+      - "银联|云闪付|\\bunionpay\\b"
+      - "现金|\\bcash\\b"
+      - "\\bapple pay\\b"
+      - "\\bpaypal\\b"
+  - name: recurrence
+    values:
+      - "每周|\\bweekly\\b"
+      - "每月|\\b(?:monthly|every month)\\b"
+  - name: address_role
+    values:
+      - "收货地址|收件地址|配送地址|\\b(?:shipping|delivery) address\\b"
+      - "账单地址|\\bbilling address\\b"
+  - name: cashflow_type
+    values:
+      - "经营现金流|\\boperating cash flow\\b"
+      - "投资现金流|\\binvesting cash flow\\b"
+      - "筹资现金流|\\bfinancing cash flow\\b"
+  - name: allowance_type
+    values:
+      - "(?:交通|交捅)(?:补助|补贴)|\\b(?:travel|transportation) allowance\\b"
+      - "(?:住宿|酒店)(?:补助|补贴)|\\baccommodation allowance\\b"
+  - name: utilization_metric
+    values:
+      - "\\bcpu\\b|处理器使用率"
+      - "内存使用率|\\bmemory (?:usage|utilization)\\b"
+  - name: attribution_mode
+    values:
+      - "(?:助攻|辅助)转化|\\bassist(?:ed)? conversions?\\b|\\bconversions?\\b[^.?!]{0,40}\\bassist(?:ed)?\\b"
+      - "末次点击转化|\\blast[- ]click conversions?\\b"
+  - name: identifier_region
+    values:
+      - "中间[0-9一二两三四五六七八九十]+位|\\bmiddle (?:[0-9]+|four) digits\\b"
+      - "(?:最后|后)[0-9一二两三四五六七八九十]+位|\\blast (?:[0-9]+|four) digits\\b"
+  - name: database_role
+    values:
+      - "只读副本|读副本|\\b(?:read[- ]only|read) replica\\b"
+      - "主数据库|主库|\\bprimary (?:database|replica)\\b"
+  - name: invoice_color
+    values:
+      - "红[字子]发票|\\bred[- ]letter invoice\\b"
+      - "蓝字发票|\\bblue[- ]letter invoice\\b"
+  - name: service_tier
+    consume: true
+    compare_sets: true
+    values:
+      - "\\b(?:standard|regular|basic)[ -]+(?:(?:limited|service|support|labor|labour)[ -]+)?(?:warranty|warranties|coverage|plans?|tiers?|editions?|subscriptions?)\\b|(?:标准|基础)\\s*(?:级|版|型|的)?\\s*(?:保修|延保|套餐|服务|保障)"
+      - "\\b(?:extended)[ -]+(?:(?:limited|service|support|labor|labour)[ -]+)?(?:warranty|warranties|coverage|plans?|tiers?|editions?|subscriptions?)\\b|(?:延长)\\s*(?:级|版|型|的)?\\s*(?:保修|延保|套餐|服务|保障)|延保"
+      - "\\b(?:premium)[ -]+(?:(?:limited|service|support|labor|labour)[ -]+)?(?:warranty|warranties|coverage|plans?|tiers?|editions?|subscriptions?)\\b|(?:高级|尊享)\\s*(?:级|版|型|的)?\\s*(?:保修|延保|套餐|服务|保障)"
+      - "\\b(?:pro)[ -]+(?:(?:limited|service|support|labor|labour)[ -]+)?(?:warranty|warranties|coverage|plans?|tiers?|editions?|subscriptions?)\\b"
+      - "\\b(?:enterprise)[ -]+(?:(?:limited|service|support|labor|labour)[ -]+)?(?:warranty|warranties|coverage|plans?|tiers?|editions?|subscriptions?)\\b|(?:企业)\\s*(?:级|版|型|的)?\\s*(?:保修|延保|套餐|服务|保障)"

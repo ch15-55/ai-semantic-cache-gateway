@@ -1,11 +1,15 @@
 package cache
 
 import (
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-// semanticRerankQuery removes only an explicitly delimited question preamble.
+var semanticRerankValueCourtesyRE = regexp.MustCompile(`^(?:(?:能否|可否|烦请)说明|(?:请|麻烦)(?:帮忙确认|查一下|核对|明确|告知|说明)|想查询)\s*`)
+
+// semanticRerankQuery removes a delimited preamble or a courtesy phrase
+// introducing an independently recognizable value question.
 // Retrieval, slot checks and answer validation continue to use the raw question.
 // Output instructions, quoted material and the question body stay intact.
 func semanticRerankQuery(question string) string {
@@ -17,7 +21,7 @@ func semanticRerankQuery(question string) string {
 	for {
 		separator := strings.IndexAny(query, "：:")
 		if separator < 0 {
-			return query
+			return semanticRerankCourtesyQuestion(query)
 		}
 		_, width := utf8.DecodeRuneInString(query[separator:])
 		prefix, body := query[:separator], query[separator+width:]
@@ -33,4 +37,29 @@ func semanticRerankQuery(question string) string {
 			return query
 		}
 	}
+}
+
+func semanticRerankCourtesyQuestion(question string) string {
+	if strings.ContainsAny(question, "\n\r`\"'“”‘’「」『』《》«»") {
+		return question
+	}
+	if prefix := semanticRerankValueCourtesyRE.FindStringIndex(question); prefix != nil {
+		body := question[prefix[1]:]
+		if (strings.ContainsAny(body, "？?") || semanticFactCountRE.MatchString(body)) &&
+			semanticQuestionForm(body) == semanticFormValue && semanticQuestionForm(question) == semanticFormValue {
+			question = body
+		}
+	}
+	if core := semanticStripConfirmationTail(question); core != question && semanticQuestionForm(question) == semanticFormPolar {
+		return core + "，对吗？"
+	}
+	return question
+}
+
+func semanticRerankDocument(entry semanticEntry) string {
+	question := entry.Question
+	if entry.Evidence == "" {
+		question = semanticRerankCourtesyQuestion(question)
+	}
+	return question + "\n" + entry.Evidence
 }

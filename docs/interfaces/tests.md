@@ -102,7 +102,7 @@ Windows 执行 .NET 10.0.403 restore/build、固定 10.0.14 自包含 publish、
 
 源码包 v2 含真实候选文件、`SOURCE-MANIFEST.json`、包含新增/二进制/删除/行尾差异的原始字节补丁、基线 tar 及原始 Git commit object。`.git` 缺失重建要求外部可信 manifest SHA256：重新计算 commit/tree/blob 身份，在隔离临时目录实际应用完整补丁，再逐文件验证 SHA；不会只读取 `verified` 元数据。Git 构建则逐文件捕获实际 dirty/new 内容，不用 HEAD 冒称工作树已提交。CI 额外从实际 ZIP 无 `.git` 重建四个 Linux 程序并对比原二进制 SHA；包归档整体字节复现和发布者签名不作自动通过声明。
 
-实际版本/字节数/SHA清单打印到作业日志和 step summary；大安装包与小型 self-check/安装/源包验证回执、日志、截图分开 artifacts。截图只在真实 WPF 控件实际运行/渲染后产生；没有交互会话或未执行的页面矩阵明确 pending。初始页截图、纯 self-check 或 Linux HTTP 检查均不能代替完整 Windows 界面验收。交接见 [CI说明](../desktop-acceptance/guides/ci-handoff.md)。
+实际版本/字节数/SHA清单打印到作业日志和 step summary；大安装包与小型 self-check/安装/源包验证回执、日志、截图分开 artifacts。截图只在真实 WPF 控件实际运行/渲染后产生；没有交互会话或未执行的页面矩阵明确 pending。初始页截图、纯 self-check 或 Linux HTTP 检查均不能代替完整 Windows 界面验收。历史交接归档路径为 `docs/desktop-acceptance/guides/ci-handoff.md`。
 
 2026-11-02：新增 `.github/workflows/local-model-acceptance.yml` 与 `deploy/acceptance/verify-local-models.py`，在独立 hosted Linux CPU 上以固定 SHA 的真实 SmolLM2 GGUF 验证有界发现、所属原生进程、网关完整 SSE、幂等加载、活动期间卸载拒绝、排空、停止、重启历史和保留权重。引擎资源 manifest 与源码候选绑定，所有服务为本作业新建且使用独占 loopback 端口；不需要用户模型或租赁服务器权限。该检查不产生正式 D/O 或性能 PASS。`.github/workflows/l3-acceptance.yml` 单独验证真实 embedding/reranker/Qdrant 与 L3 完整流、命中和隔离；安装导入不得写入未登记 bytecode。两个工作流的失败与产物分别保留。
 
@@ -456,7 +456,7 @@ pwsh -File tests/run-all.ps1 -IncludeBenchmark  # 外加压测资产（约 10 �
 pwsh -File tests/structure-gate.ps1
 ```
 
-**为什么它是回归的一部分而不是可选项**：本仓库允许「只读自己模块 + 按接口文档调用其他模块」的并行开发，前提是总纲、17 份模块接口文档、源码边界声明头、agent 薄壳这四件事一直齐全。这四件事任何一处缺失都不会让功能测试变红，所以必须单独设一道门。
+结构门禁将发布包的模块边界、接口文档与 Go 源码卫生纳入回归。
 
 **它是纯静态的**：不需要服务在跑，因此放在回归最前面——结构坏了就不必再谈功能验证。
 
@@ -478,7 +478,7 @@ pwsh -File tests/gateway-visual-test.ps1 -SkipBuild   # 复用已有 bin/，跳�
 pwsh -File tests/gateway-visual-test.ps1 -Attach      # 只测不启停（服务已在跑时用）
 ```
 
-**双击入口**：仓库根的 [`run-gateway-test.cmd`](../../run-gateway-test.cmd) 是给不熟悉命令行的人用的薄启动器——双击即跑，跑完自动用浏览器打开报告。它只做三件事：用 `%~dp0` 推导仓库根、检查 `pwsh` 是否存在、转调本脚本并加 `-Open`；**不含任何测试逻辑**，改测试请改本脚本。附加参数会原样透传（`run-gateway-test.cmd -SkipBuild`）。
+**双击入口**：仓库根的 `run-gateway-test.cmd` 是给不熟悉命令行的人用的薄启动器——双击即跑，跑完自动用浏览器打开报告。它只做三件事：用 `%~dp0` 推导仓库根、检查 `pwsh` 是否存在、转调本脚本并加 `-Open`；**不含任何测试逻辑**，改测试请改本脚本。附加参数会原样透传（`run-gateway-test.cmd -SkipBuild`）。
 
 ⚠️ 该 `.cmd` **刻意只用 ASCII**：`cmd.exe` 是逐行按当前控制台代码页重读批处理文件的，写中文会被拆坏、进而破坏解析，`chcp 65001` 也救不回来（实测会把整个文件解析成一堆 `is not recognized as an internal or external command`）。所有面向人的中文输出都留在本脚本里，由 `pwsh` 按 UTF-8 正确读取。
 
@@ -595,7 +595,7 @@ pwsh -File tests/gateway-visual-test.ps1 -Attach      # 只测不启停（服务
 | 2. Set up Go | 按 `go.mod` 的 `go` 指令装 Go（`go-version-file: go.mod`），避免 CI 与开发者本机两套版本各行其是。**只用于第 5 步编译结构校验工具** |
 | 3. 校验必需治理文件 + Python 语法 + 方案同步 | 检查必需治理与正式方案文件存在，对 `tools/documents/*.py` 跑 `py_compile`，并运行 `verify_project_plan_sync.py`；缓存契约文档、方案生成源、同步清单和 DOCX 任一不同步都会失败 |
 | 4. 拒绝机器特有绝对路径 | 扫描 `cmd`、`internal`、`services`、`tools`、`tests`、`deploy`、`config` 下扩展名为 `.go` / `.py` / `.ps1` / `.sh` / `.yml` / `.yaml` / `.json` 的文件，命中以下模式即失败：Windows 盘符绝对路径、`/Users/`、`/home/<用户>/`。**`*.example.*` 文件跳过** |
-| 5. 结构校验（模块边界） | 调用 `tests/structure-gate.ps1`（内部编译并运行 `tools/structurecheck`），校验总纲与各模块接口文档的必需章节、源码边界声明头、agent 薄壳文件、Markdown 链接与锚点 |
+| 5. 结构校验（模块边界） | 调用 `tests/structure-gate.ps1`（内部编译并运行 `tools/structurecheck`），校验总纲与各模块接口文档的必需章节、源码边界声明、Markdown 链接与锚点、Go 行数和 gofmt |
 
 **这个工作流故意不做的事**：不构建、不运行网关与 Mock（它不知道如何起服务），不跑任何功能或压测套件。它只做**静态治理校验**。真正的功能验证靠 `tests/run-all.ps1` 人工执行。
 
@@ -782,4 +782,4 @@ L3 离线回归与 Ed25519 准入测试统一使用 `tests/l3-acceptance/require
 
 ## DG22＋P 工程复现
 
-最终网关构建、B24 回退和离线入口测试见[工程构建说明](../../deploy/final/README.md)。验收进度、原始数据与归档校验见[项目交接](../../deliverables/gateway-handoff-20261108/README.md)。
+最终网关构建、B24 回退和离线入口测试见[发布包构建与部署](../../deploy/README.md)。历史验收证据随原交接材料归档。

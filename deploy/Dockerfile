@@ -7,34 +7,22 @@
 #     routecache-gateway:latest -config /app/config/config.dev.yaml
 
 # ---------- 构建阶段 ----------
-FROM golang:1.27-alpine AS builder
+# 离线评审可用 GO_BUILDER_IMAGE 覆写已预载的 Go 1.27.4 镜像。
+ARG GO_BUILDER_IMAGE=golang:1.27-alpine
+FROM ${GO_BUILDER_IMAGE} AS builder
 
-# 国内网络访问 proxy.golang.org 会超时；构建时可通过 --build-arg 覆盖。
-ARG GOPROXY=https://goproxy.cn,direct
-ENV GOPROXY=${GOPROXY} CGO_ENABLED=0 GOOS=linux
+ENV GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off CGO_ENABLED=0 GOOS=linux
 
 WORKDIR /src
 
-# 先只拷贝依赖描述文件，让依赖层可以被缓存。
-# 说明：COPY 的源路径由 Docker 规范强制为构建上下文相对路径，无法写成绝对路径；
-# 构建上下文本身通过上面的绝对路径给出，因此整体行为与磁盘位置无关。
-COPY go.mod go.sum ./
-RUN go mod download
-
 COPY . .
 
-# -trimpath 去掉本机绝对路径（对应 NFR-06：不依赖参赛者本机路径）
-# -s -w 去掉符号表与调试信息，缩小镜像体积
-#
-# 同时构建压测工具与轮询基线：把它们放进同一个镜像，评审才能用
-# **一条 compose 命令**既起服务、又跑出对照数据（见 compose 的 demo profile）。
-# 若只打网关，评审还得自己准备压测工具，"一键演示"就无从谈起。
-#
-# 目标使用 Go 模块导入路径（maas-smart-gateway/...）；这不是宿主文件系统绝对路径。
-RUN go build -trimpath -ldflags "-s -w" -o /out/gateway      maas-smart-gateway/cmd/gateway && \
-    go build -trimpath -ldflags "-s -w" -o /out/mock-backend maas-smart-gateway/services/mock-backend && \
-    go build -trimpath -ldflags "-s -w" -o /out/loadgen      maas-smart-gateway/tools/loadgen && \
-    go build -trimpath -ldflags "-s -w" -o /out/baseline     maas-smart-gateway/tools/baseline
+# 网关与控制台随镜像交付，Mock 和压测工具供评审编排使用。
+RUN go build -mod=vendor -buildvcs=false -trimpath -tags=timetzdata -ldflags="-s -w -X main.version=3.0.0" -o /out/gateway ./cmd/gateway && \
+    go build -mod=vendor -buildvcs=false -trimpath -tags=timetzdata -ldflags="-s -w" -o /out/cockpit ./tools/cockpit && \
+    go build -mod=vendor -buildvcs=false -trimpath -tags=timetzdata -ldflags="-s -w" -o /out/mock-backend ./services/mock-backend && \
+    go build -mod=vendor -buildvcs=false -trimpath -tags=timetzdata -ldflags="-s -w" -o /out/loadgen ./tools/loadgen && \
+    go build -mod=vendor -buildvcs=false -trimpath -tags=timetzdata -ldflags="-s -w" -o /out/baseline ./tools/baseline
 
 # ---------- 运行阶段 ----------
 FROM alpine:3.20
@@ -45,16 +33,10 @@ RUN apk add --no-cache ca-certificates wget tzdata && \
 
 WORKDIR /app
 
-COPY --from=builder /out/gateway      /app/gateway
-COPY --from=builder /out/mock-backend /app/mock-backend
-COPY --from=builder /out/loadgen      /app/loadgen
-COPY --from=builder /out/baseline     /app/baseline
+COPY --from=builder /out/ /app/
 
-# 只拷贝脱敏后的配置样例与容器配置，绝不把开发配置或密钥打进镜像。
-# 注意：config.docker.yaml 含 ${VAR:-default} 占位符，由程序在启动时展开，
-# 因此它本身不含任何真实密钥，可以安全入镜像。
-# config.review.yaml 是评审演示配置（L3 关闭、无真实密钥），同样可以入镜像。
-COPY config/config.example.yaml config/config.docker.yaml config/config.review.yaml /app/config/
+COPY config/config.example.yaml config/config.docker.yaml config/config.review.yaml \
+     config/config.ppu32k.*.yaml config/semantic-guard-default.yaml /app/config/
 
 USER gateway
 

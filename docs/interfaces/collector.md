@@ -1,5 +1,7 @@
 # 接口文档 · M5 负载采集
 
+工程化配置每 200 ms 调度指标采集并触发一次异常节点判定。实际采集周期受采集时延影响。健康探测独立推进半开恢复。
+
 ## 职责与边界
 
 负责**周期性地把「后端现在什么样」变成 M4 里的信号**，分两条独立循环：
@@ -20,6 +22,8 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+探活通过注册表报告健康变化。网关日志事件 `breaker_transition` 包含 `reason`、`previous`、`breaker`、`healthy`、`live_instances` 和 `serving_instances`。有主动探活异常时附 `probe_error`。
 
 ### 被动容量观察闭环（2026-11-14，待窗口验证）
 
@@ -231,6 +235,7 @@ vLLM 已知实例的后端模型名时，GPU、运行数、队列及全部前缀
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-22 | 探活、被动摘除、半开和推理试探统一使用带原因的 `breaker_transition`。停止采集时的取消不会计入主动探活失败。 |
 | 2026-09-20 | 首次编写。冻结契约：健康探测与负载采集为两条独立循环且失败后果不同；`Run` 阻塞且立即先跑一轮；`Run` 前必须用 `SetModelName` / `SetMetricsSource` 登记；adapter 解析顺序为实例级 → 全局 → auto 探测；解析不出的字段不得写成 0 而必须用 `registry.None[T]()` 的无效位；采集失败保留旧值并降置信度、按实例去重告警一次；`MetricsFieldStats` 为字段级累计计数且部分字段永久无效属预期；`DefaultConfig` 的 3s/5s/2s/2s/1MiB 取值。 |
 | 2026-09-23 | 校准 vLLM 前缀缓存真实信号：成对采集同源 hits / queries counter，已知模型时所有 vLLM 指标严格按 `model_name` 过滤；计数器重置由 M4 的增量命中率语义处理。 |
 | 2026-09-25 | **新增 decode 负载采集**（TPOT 感知路由的数据源）：`BackendMetrics` 新增 `DecodeQueue` / `DecodingTokens` / `KVCacheUsage` / `TPOTSecondsSum` / `TPOTSampleCount` 五个字段，vLLM 与 llama.cpp adapter 分别解析；新增 `DecodeFieldStats()`，decode 字段不计入既有「指标有效率」口径；新增 `MetricsFieldCount` 之外的有效位语义说明与「缺失绝不清零」的硬约束。**未改动任何既有字段、adapter 名称或采集周期。** 实测记录：本机 Mock 暴露 `vllm:num_requests_running` / `num_requests_waiting` / `gpu_cache_usage_perc` / `prefix_cache_hits_total` / `prefix_cache_queries_total` / `gpu_prefix_cache_hit_rate`；llama.cpp b11050 暴露 `prompt_tokens_total` / `prompt_tokens_cached_total` / `prompt_seconds_total` / `tokens_predicted_total` / `tokens_predicted_seconds_total` / `n_decode_total` / `n_tokens_max` / `spec_decode_*` / `prompt_tokens_seconds` / `predicted_tokens_seconds` / `requests_processing` / `requests_deferred` / `n_busy_slots_per_decode`——**两者都不暴露 TPOT 直方图与「当前生成 Token 总数」**，因此 TPOT 的主来源是网关请求路径（M11 → M4），M5 采集的后端 TPOT 只作兜底。 |

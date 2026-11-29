@@ -98,11 +98,25 @@ func (s *Server) handleAdminModels(w http.ResponseWriter, r *http.Request) {
 		if position == len(models) {
 			models = append(models, mc)
 		} else {
+			// The topology API cannot read or write credentials. Keep the
+			// file-configured key only for the same endpoint and address.
+			for i := range mc.Endpoints {
+				for _, previous := range models[position].Endpoints {
+					if mc.Endpoints[i].ID == previous.ID && mc.Endpoints[i].URL == previous.URL {
+						mc.Endpoints[i].APIKey = previous.APIKey
+						break
+					}
+				}
+			}
 			models[position] = mc
 		}
 		models, err = config.NormalizeModels(models)
 		if err != nil {
 			WriteError(w, ErrBadJSON("invalid model topology: "+err.Error()))
+			return
+		}
+		if err := s.cfg.Load().Routing.DisaggregatedPD.ValidateTopology(models); err != nil {
+			WriteError(w, ErrBadJSON(err.Error()))
 			return
 		}
 		mc = models[position]
@@ -139,10 +153,14 @@ func (s *Server) handleAdminModels(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, ErrMissingParam("name"))
 			return
 		}
+		if s.cfg.Load().Routing.Cascade.UsesTarget(name) {
+			WriteError(w, ErrBadJSON("model is a target of an enabled cascade rule"))
+			return
+		}
 		removed := s.reg.RemoveModel(name)
 		if s.cache != nil {
 			// 下线模型也要加围栏，防止已发出的旧请求在完成时把 L1 又填回来。
-			s.cache.RetireModel(name)
+			s.retirePhysicalModel(name)
 		}
 		s.mutateConfig(func(c *config.Config) {
 			kept := c.Models[:0]
@@ -223,6 +241,14 @@ func (s *Server) handleAdminReload(w http.ResponseWriter, r *http.Request) {
 	// 绝不会把结果写进新版本；配置回滚时把 cache_revision 改回目标版本
 	// 并 reload 即可切回对应命名空间。
 	if current := s.cfg.Load(); current != nil {
+		if err := current.Routing.Cascade.ValidateTargets(fresh.Models); err != nil {
+			WriteError(w, ErrBadJSON(err.Error()))
+			return
+		}
+		if err := current.Routing.DisaggregatedPD.ValidateTopology(fresh.Models); err != nil {
+			WriteError(w, ErrBadJSON(err.Error()))
+			return
+		}
 		s.activateCacheTopologyVersions(current.Models, fresh.Models)
 	}
 	diff := s.reg.ApplyTopology(fresh.Models)
@@ -259,9 +285,17 @@ func (s *Server) activateCacheTopologyVersions(before, after []config.ModelConfi
 	}
 	for name := range old {
 		if _, exists := seen[name]; !exists {
-			s.cache.RetireModel(name)
+			s.retirePhysicalModel(name)
 		}
 	}
+}
+
+func (s *Server) retirePhysicalModel(name string) {
+	if cfg := s.cfg.Load(); cfg != nil && cfg.Routing.Cascade.Rule(name) != nil {
+		s.cache.ActivateModelVersion(name, name)
+		return
+	}
+	s.cache.RetireModel(name)
 }
 
 // mutateConfig 以"复制-修改-原子替换"的方式更新配置视图。
@@ -278,6 +312,7 @@ func (s *Server) mutateConfig(fn func(*config.Config)) {
 	fresh := *old
 	fresh.Models = append([]config.ModelConfig(nil), old.Models...)
 	fn(&fresh)
+	s.syncKVEventTargets(fresh.Models)
 	s.cfg.Store(&fresh)
 }
 
@@ -288,7 +323,7 @@ func (s *Server) topologySnapshot() []map[string]any {
 		insts := s.reg.Instances(name)
 		eps := make([]map[string]any, 0, len(insts))
 		for _, v := range insts {
-			eps = append(eps, map[string]any{
+			endpoint := map[string]any{
 				"id":           v.ID,
 				"url":          v.URL,
 				"weight":       v.Weight,
@@ -297,7 +332,11 @@ func (s *Server) topologySnapshot() []map[string]any {
 				"inflight":     v.Signals.Concurrency,
 				"ewma_ttft_ms": v.Signals.EWMATTFTMS,
 				"max_context":  v.MaxCtx,
-			})
+			}
+			if v.Role != "" {
+				endpoint["role"] = v.Role
+			}
+			eps = append(eps, endpoint)
 		}
 		mc, _ := s.reg.ModelConfig(name)
 		out = append(out, map[string]any{

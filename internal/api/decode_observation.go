@@ -194,6 +194,12 @@ func inclusiveTPOTMS(genMS float64, completionTokens int64) (float64, bool) {
 	return genMS / decodeMSFloor(completionTokens), true
 }
 
+// MeanTokenIntervalMS computes the mean interval after the first token.
+// Callers supply the elapsed window in milliseconds and the total output count.
+func MeanTokenIntervalMS(genMS float64, completionTokens int64) (float64, bool) {
+	return inclusiveTPOTMS(genMS, completionTokens)
+}
+
 // caliberPureDecode 是访问日志 `tpot_caliber` 的唯一取值（枚举只有一个值）。
 //
 // 为什么是一个只有一个取值的枚举而不是一个布尔：口径是一个**名字**，
@@ -364,6 +370,9 @@ func (s *Server) publishDecodeObservation(
 	if inst != nil && inst.ID != "" {
 		backendID = inst.ID
 	}
+	if obs.Reason == metrics.DecodeReasonCacheReplay {
+		backendID = "cache"
+	}
 
 	// ① 访问日志：同一个对象 + 向后兼容的扁平字段。
 	fields["decode_observation"] = obs
@@ -403,7 +412,7 @@ func (s *Server) publishDecodeObservation(
 	}
 
 	// ④ ?explain= 的近期信号 + ③ 滚动窗口（P95 / P99 与直方图必须同源）。
-	if s.stats != nil {
+	if s.stats != nil && obs.Reason != metrics.DecodeReasonCacheReplay {
 		s.stats.observeDecode(s.metrics, backendID, model, class, obs)
 	}
 }

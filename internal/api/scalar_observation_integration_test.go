@@ -102,6 +102,7 @@ func scalarHandle(t *testing.T, enabled bool, adapter backend.Adapter, cancel, u
 	var log bytes.Buffer
 	s.log = accesslog.New(&log, accesslog.LevelInfo)
 	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(streamChatBody))
+	r.Header.Set("Content-Type", "application/json")
 	if !unauthorized {
 		r.Header.Set("Authorization", "Bearer sk-test")
 	}
@@ -195,7 +196,7 @@ func TestScalarCacheReplayHasNoUpstreamEvents(t *testing.T) {
 		start := time.Now()
 		fields := map[string]any{"request_id": "cache-request", scalarObservationField: &scalarObservation{origin: start}, "handler_enter_unix_ns": start.UnixNano()}
 		w := httptest.NewRecorder()
-		s.recordCacheHit(fields, cache.LookupResult{Entry: &cache.Entry{Value: []byte(`{"choices":[{"message":{"content":"cached"}}]}`), ContentType: "application/json", StoredAt: start}, Layer: "L2"}, start, w, "cache-request", stream, "STORED_HIT")
+		s.recordCacheHit(fields, cache.LookupResult{Entry: &cache.Entry{Value: []byte(`{"choices":[{"message":{"content":"cached"}}]}`), ContentType: "application/json", StoredAt: start}, Layer: "L2"}, start, w, "cache-request", chatRequest{Stream: stream}, "STORED_HIT")
 		var r scalarAccessRecord
 		if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &r); err != nil {
 			t.Fatal(err)

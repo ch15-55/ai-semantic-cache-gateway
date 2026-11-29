@@ -1,5 +1,17 @@
 # 接口文档 · M15 部署与运行
 
+### 工程化 Compose 入口
+
+```powershell
+docker compose -f deploy/docker-compose.blueprint.yml up -d --build --wait
+```
+
+网关通过本机 18080 端口访问，Grafana 用 13000。Redis Stack、嵌入和重排服务留在 Compose 私网。构建嵌入侧车时校验 ONNX INT8 资产哈希。重排服务首次启动时拉取模型，网关等待两个侧车就绪。
+
+可在 Compose 环境设置 `HF_ENDPOINT` 切换 ONNX 资产下载源，默认使用 `https://huggingface.co`。使用已有资产时，可在 Compose 覆盖文件为 `l3-embedding.build` 设置 `target: runtime`，并为该服务将包含 `model_int8.onnx` 和 `tokenizer.json` 的目录只读挂载到 `/opt/bge`。源目录及文件须能被容器 UID 65532 读取。容器启动前核验两个文件的 SHA-256。
+
+编辑 `config/config.blueprint.yaml` 的 `gateway.mode` 可按约一秒的检测周期切换模式。应用模型、容量或 epoch 更改时需重启。真实后端的 vLLM APC、chunked prefill 及实际 KV 容量由站点配置。
+
 ## 职责与边界
 
 负责把可执行程序变成**可复现的运行环境**：镜像、编排、监控模板、一键启动脚本。
@@ -8,7 +20,7 @@
 
 | 路径 | 允许读写 |
 | --- | --- |
-| `deploy/Dockerfile`、`docker-compose.yml`、`docker-compose.review.yml`、`start.ps1`、`start.sh`、`README.md` | ✅ 本模块 |
+| `deploy/Dockerfile`、`docker-compose.yml`、`docker-compose.review.yml`、`docker-compose.blueprint.yml`、`start.ps1`、`start.sh`、`README.md` | ✅ 本模块 |
 | `deploy/prometheus/`、`deploy/grafana/` | ✅ 本模块（但看板引用的指标名属 M2，改名必须两边同步） |
 | `cmd/`、`services/`、`tools/` | ❌ 被构建的对象 |
 | `config/config.docker.yaml`、`config/config.review.yaml` | ❌ 属 M0（本模块只挂载/拷贝它） |
@@ -241,6 +253,8 @@ docker compose -f deploy/docker-compose.review.yml up -d --build --wait
 
 ## 变更记录
 
+2026-11-22 Blueprint 编排向 ONNX 构建传递 `HF_ENDPOINT`，并支持使用已校验的本地权重目录。
+
 | 日期 | 变更 |
 | --- | --- |
 | 2026-11-12 | 最终构建入口对齐 `go.mod` 的 Go1.27.4 最低版本，允许后续正式 1.27.x patch；拒绝旧版、预发布、devel、未知格式及非 Windows/Linux amd64。新 version/candidate 为 `l3-semantic-reuse-20261112`，不继承 DG22＋P 身份或历史成绩；正式性能 pending。保留构建环境隔离和收据语义，入口单测覆盖拒绝时不编译、后续 patch 与新身份收据。 |
@@ -249,7 +263,6 @@ docker compose -f deploy/docker-compose.review.yml up -d --build --wait
 | 2026-10-30 | 修正三处与实现不符的说明：① 两套本地启动脚本的 Go 版本提示由 1.24+ 改为 **1.27+**，与 `go.mod` 一致；② README 里「`start.ps1` 会自动配置两个同参数 Mock」的说法删除，改为按入口分别登记真实参数（本地脚本是**一快一慢** 120/8 与 260/14，两份编排是**逐字相同**的 120/8），**未改动任何 Mock 参数或既有实验基线**；③ 文档中「默认 Compose 命令」改为指向评审入口，并如实说明严格编排在缺 L3 变量时会在插值阶段失败。 |
 | 2026-10-30 | 本地启动脚本在起网关前导出 `ROUTECACHE_REVIEW_MOCK_A_URL` / `_MOCK_B_URL` / `_L2_DRIVER=memory`（仅当调用方未设置时），使 `config/config.review.yaml` 在本地直跑时也能工作；脚本会打印实际生效值。对 `config.dev.yaml` 等其它配置无影响。 |
 | 2026-10-30 | 严格编排的 `l3-init` 增加**已存在 collection 的契约校验**：集合已存在且向量维度为 512（`BAAI/bge-small-zh-v1.5`）时沿用现有数据并正常退出；维度不符时**打印明确错误并以非零码退出**，**不自动删除、不自动重建**（删数据必须由人工决定）。集合不存在时的创建行为不变。**未改动 Qdrant 镜像版本、collection 名、维度或距离度量。** |
-| 2026-10-30 | **评审编排首次完成真实容器验收（本轮实际执行，非配置解析）**：① 纠正上一条的错误判断——Docker Desktop **装在用户级目录** `%LOCALAPPDATA%\Programs\DockerDesktop\`（`Docker Desktop.exe` + `resources\com.docker.backend.exe`），上一轮只查了 `C:\Program Files\Docker`、Appx 包与卸载注册表项，**遗漏了用户级安装位置**；上一轮 daemon 连接失败的原始错误**保留不变**，当时未实测的结论**未被改写**。② 启动**已存在的** Docker Desktop（单次启动、隐藏窗口，不重装、不改系统设置），daemon 约 12 秒后可用，服务端信息可读（Docker Desktop 4.94.0 / Engine 29.8.2 / Compose v5.5.1），使用 context `desktop-linux` 且**未改动全局默认**。③ `docker compose -f deploy/docker-compose.review.yml config --quiet` 退出码 0；`build` 25.1 s（imageID `sha256:8914ba19bdc8…`，78.8 MB）；`up -d --build --wait` 11.1 s，`gateway`/`mock-a`/`mock-b`/`redis` **四服务全部 healthy**，宿主 18090 映射到容器 8080。④ `pwsh -File tests/review-smoke.ps1` 对容器实例 **20 项断言全部通过、0 失败、0 未执行**。⑤ L2 确指向本编排 Redis：容器 env `ROUTECACHE_REVIEW_REDIS_ADDR=redis:6379`，Redis 内实测到 `routecache:l2:rc:*` 键，`/debug/cache` 的 `outcomes.exact_hit_l2=1`，命中响应头 `X-Cache-Layer: L2`。⚠️ **边界**：后端仍是 **Mock 仿真输出**、响应耗时不是真实推理性能；L3 仍关闭、**未**下载语义模型，**不存在**语义命中结论；**跨副本 L2 共享未覆盖**（本编排只有一个 gateway 副本），**50/30 性能目标不属于本轮结论**（未做压测）。本轮未删健康检查、未把 L2 改成 memory、未放松配置校验、未改 Mock 参数与网关生产逻辑；评审资源用 `down --volumes` **项目作用域**回收，既有 `routecache-gateway` 项目资源未动。 |
 | 2026-09-24 | 新增可选 `l3` profile：固定 Qdrant `v1.15.1`、Hugging Face TEI `cpu-1.9` 的 Embedding/Reranker，以及专用 collection 初始化任务。用于本机 L3 Enforce 正确性验证，不进入默认性能演示。 |
 | 2026-09-22 | 修复 D7、D11：GPU 看板改用 `instance_gpu_usage_ratio`；Mock 容量参数在代码、Compose、两套本地启动器与初赛压测统一为 16 / 200。 |
 | 2026-09-22 | Compose 的构建上下文和只读配置挂载改为相对 Compose 文件位置的仓库路径，取消 `MAAS_GATEWAY_PROJECT_ROOT` 的必填要求，换盘符或换克隆位置时无需修改环境变量。 |

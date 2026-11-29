@@ -71,14 +71,14 @@ func TestSecurityRejectedModelNamesCannotAllocateMetricSeries(t *testing.T) {
 	m := metrics.New()
 	s.EnableMetrics(m)
 	for i := 0; i < 12; i++ {
-		w := postChat(s, fmt.Sprintf(`{"model":"unconfigured-%d","messages":[]}`, i))
+		w := postChat(s, fmt.Sprintf(`{"model":"unconfigured-%d","messages":[{"role":"user","content":"fixture"}]}`, i))
 		if w.Code != http.StatusNotFound {
 			t.Fatalf("unconfigured model: status=%d", w.Code)
 		}
 	}
 	// A configured model still enters its normal metric dimension even when
 	// it has no available backend.
-	postChat(s, `{"model":"m1","messages":[]}`)
+	postChat(s, `{"model":"m1","messages":[{"role":"user","content":"fixture"}]}`)
 	families, err := m.Registry().Gather()
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +133,11 @@ func TestSecurityAdminModelRejectsOversizedAndTrailingJSONBeforeMutation(t *test
 			s := securityAdminServer()
 			s.cfg.Load().Server.MaxRequestBodyBytes = tc.limit
 			w := securityAdminPost(s, tc.body)
-			if w.Code != http.StatusBadRequest || decodeAPIError(t, w).Error.Code != tc.code {
+			wantStatus := http.StatusBadRequest
+			if tc.code == "request_too_large" {
+				wantStatus = http.StatusRequestEntityTooLarge
+			}
+			if w.Code != wantStatus || decodeAPIError(t, w).Error.Code != tc.code {
 				t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 			}
 			if len(s.cfg.Load().Models) != 1 || len(s.reg.Models()) != 1 {
@@ -207,7 +211,7 @@ func (securityPanicAdapter) Health(context.Context, string, string) error { retu
 
 func TestSecurityPanicBeforeResponseReturnsServerError(t *testing.T) {
 	s := New(testConfig(), nil, securityPanicAdapter{}, routing.NewWeightedRoundRobin())
-	w := postChat(s, `{"model":"m1","messages":[]}`)
+	w := postChat(s, `{"model":"m1","messages":[{"role":"user","content":"fixture"}]}`)
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("recovered panic returned status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -261,7 +265,8 @@ func (w *securityWritePanic) Write(body []byte) (int, error) {
 
 func TestSecurityPanicAfterResponseCommitDoesNotAppendJSONError(t *testing.T) {
 	s := New(testConfig(), nil, &scalarStaticAdapter{}, routing.NewWeightedRoundRobin())
-	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m1","messages":[]}`))
+	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m1","messages":[{"role":"user","content":"fixture"}]}`))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer sk-test")
 	recorder := httptest.NewRecorder()
 	s.Handler().ServeHTTP(&securityWritePanic{recorder}, r)
@@ -295,6 +300,7 @@ func TestSecurityMalformedGenerationParameterCannotHitValidCache(t *testing.T) {
 	s.EnableCache(o)
 	body := `{"model":"m1","messages":[{"role":"user","content":"same prompt"}],"temperature":0}`
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer sk-test")
 	var req chatRequest
 	if err := json.Unmarshal([]byte(body), &req); err != nil {

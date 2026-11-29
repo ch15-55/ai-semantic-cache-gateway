@@ -224,6 +224,7 @@ func (*overlapResponseWriter) SetWriteDeadline(time.Time) error { return nil }
 
 func overlapRequestStream(s *Server, ctx context.Context, stream bool) (*httptest.ResponseRecorder, <-chan struct{}) {
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(fmt.Sprintf(`{"model":"m1","messages":[{"role":"user","content":%q}],"stream":%t,"temperature":0,"max_tokens":64}`, overlapQuestion, stream))).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer sk-test")
 	w, done := httptest.NewRecorder(), make(chan struct{})
 	go func() { defer close(done); s.handleChatCompletions(&overlapResponseWriter{w}, r) }()

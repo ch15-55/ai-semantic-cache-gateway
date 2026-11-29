@@ -257,16 +257,13 @@ func (s *Scheduler) OverloadTransitionCount(instanceID string) int64 {
 // 与 TotalReserved（并发名额）配对存在：Token 预算的溢出与并发名额的泄漏
 // 是两类不同的事故，只看其中一个会把排查方向带偏。
 func (s *Scheduler) ReservedTokens() int64 {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	var total int64
-	now := time.Now()
-	for id, r := range s.reserved {
-		if r.count > 0 && now.Sub(r.updatedAt) > reservationTTL {
-			delete(s.reserved, id)
-			continue
+	for i := range s.reservations {
+		if snapshot := s.reservations[i].reservations.Load(); snapshot != nil {
+			for _, r := range *snapshot {
+				total += r.tokens
+			}
 		}
-		total += r.tokens
 	}
 	return total
 }

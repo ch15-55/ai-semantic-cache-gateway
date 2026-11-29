@@ -1,13 +1,14 @@
 package cache
 
 import (
+	"maas-smart-gateway/internal/cache/legacyguard"
 	"strings"
 	"testing"
 )
 
 func TestSemanticRectangleRelationsBindDimensionsAndRequestedUnits(t *testing.T) {
 	base := "长方形长 17 厘米、宽 9 厘米，求面积，单位用平方厘米。"
-	identity := semanticTaskRelationValue(base)
+	identity := legacyguard.Relation(base)
 	if identity == "" || identity == "?" {
 		t.Fatal("complete rectangle task was not bound")
 	}
@@ -18,7 +19,7 @@ func TestSemanticRectangleRelationsBindDimensionsAndRequestedUnits(t *testing.T)
 		"长方形长 17 厘米、宽 9 毫米，求面积，单位用平方厘米。",
 		"长方形长 17 厘米、宽 9 厘米，求面积，单位用平方米。",
 	} {
-		other := semanticTaskRelationValue(question)
+		other := legacyguard.Relation(question)
 		if other == "" || other == "?" || other == identity {
 			t.Fatal("a different target, edge role, or unit did not have its own complete relation")
 		}
@@ -34,7 +35,7 @@ func TestSemanticRectangleRelationsBindDimensionsAndRequestedUnits(t *testing.T)
 		"长方形长 17 cm、宽 9 cm，求面积，单位用 cm²。",
 		"长方形长 17 cm、宽 9 cm，求面积，单位用 cm2。",
 	} {
-		if got := semanticTaskRelationValue(question); got != identity {
+		if got := legacyguard.Relation(question); got != identity {
 			t.Fatalf("explicit equivalent units/roles changed the task: %q", got)
 		}
 	}
@@ -58,7 +59,7 @@ func TestSemanticRectangleRelationsRejectUnsupportedGeometry(t *testing.T) {
 		"长方形长 17 厘米，求面积，单位用平方厘米。",
 		"长方形的面积为 17 平方厘米，求周长，单位用厘米。",
 	} {
-		if got := semanticTaskRelationValue(question); got != "?" {
+		if got := legacyguard.Relation(question); got != "?" {
 			t.Fatalf("unsupported detected geometry was normalized: %q", got)
 		}
 		if slots := extractSlots(question); semanticSlotMismatch(slots, slots) != semanticSlotMissing {
@@ -72,7 +73,7 @@ func TestSemanticRectangleRelationsRejectUnsupportedGeometry(t *testing.T) {
 		"矩形有 4 个直角，如何证明对角线性质？",
 		"长方体的体积公式是什么？",
 	} {
-		if got := semanticTaskRelationValue(question); got != "" {
+		if got := legacyguard.Relation(question); got != "" {
 			t.Fatal("ordinary geometry knowledge question became a numeric task")
 		}
 	}
@@ -97,9 +98,9 @@ func TestSemanticRectangleRelationsDeriveFromLegacyQuestions(t *testing.T) {
 		// A stale or forged serialized identity must not overwrite what this
 		// candidate's actual question asks, including outside stage-one planning.
 		entry.Question = pair.opposite
-		entry.Slots[string(slotTaskRelation)] = semanticTaskRelationValue(pair.source)
+		entry.Slots[string(slotTaskRelation)] = legacyguard.Relation(pair.source)
 		derived := semanticEntryQuestionFactSlots(entry)
-		if derived[string(slotTaskRelation)] != semanticTaskRelationValue(pair.opposite) || semanticSlotMismatch(query.Slots, derived) == semanticSlotMatch {
+		if derived[string(slotTaskRelation)] != legacyguard.Relation(pair.opposite) || semanticSlotMismatch(query.Slots, derived) == semanticSlotMatch {
 			t.Fatal("stale rectangle relation escaped candidate-side recomputation")
 		}
 	}

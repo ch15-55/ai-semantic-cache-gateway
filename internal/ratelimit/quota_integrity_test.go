@@ -65,14 +65,29 @@ func TestGlobalOnlyLimitRetainsInflightTenantDuringPurge(t *testing.T) {
 	if !l.Acquire("long-running").Allowed {
 		t.Fatal("first request rejected")
 	}
-	l.mu.Lock()
-	l.windows["long-running"].lastSeen = time.Now().Add(-2 * time.Second)
-	l.mu.Unlock()
+	shard := l.shardFor("long-running")
+	shard.windows["long-running"].lastSeen = time.Now().Add(-2 * time.Second).UnixNano()
 	if removed := l.PurgeIdle(); removed != 0 {
 		t.Fatalf("purged %d tenants while a global-only request was inflight", removed)
 	}
 	l.Release("long-running")
 	if l.Stats().GlobalInflight != 0 {
 		t.Fatal("global capacity leaked after release")
+	}
+}
+
+func TestGlobalQPSRetryAfterUsesWindowRemainder(t *testing.T) {
+	l := New(Config{Enabled: true, GlobalQPS: 1})
+	const remaining = 750 * time.Millisecond
+	w := &globalQPSWindow{end: time.Now().Add(remaining)}
+	w.count.Store(1)
+	l.globalWindow.Store(w)
+	if result := l.Acquire("tenant"); result.Allowed || result.Dimension != "global_qps" ||
+		result.RetryAfter < time.Millisecond || result.RetryAfter > remaining {
+		t.Fatalf("expected remaining global window: %+v", result)
+	}
+	expired := &globalQPSWindow{end: time.Now().Add(-time.Second)}
+	if got := expired.throttled(1).RetryAfter; got != time.Millisecond {
+		t.Fatalf("expired retry interval = %v", got)
 	}
 }

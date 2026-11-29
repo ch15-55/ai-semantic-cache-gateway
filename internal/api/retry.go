@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net/http"
@@ -90,9 +91,6 @@ func (b *retryBudget) Snapshot() float64 {
 	return b.tokens
 }
 
-// errRetryNotAllowed 表示本次失败不满足重试条件。
-var errRetryNotAllowed = errors.New("该失败不满足重试条件")
-
 // retryableStatus 判断上游状态码是否值得换一个实例重试。
 //
 // 只包含"后端明确表示自己此刻不可用"的三种：
@@ -112,12 +110,17 @@ func retryableStatus(code int) bool {
 	return false
 }
 
+func (s *Server) retryableStatus(code int) bool {
+	cfg := s.cfg.Load()
+	return retryableStatus(code) || cfg != nil && cfg.Retry.RetryUpstream5xx && code >= 500 && code < 600
+}
+
 // shouldRetry 判定一次失败是否应当重试。
 //
 // 参数说明：
 //
 //	attempt     已经尝试过的次数（0 表示这是第一次失败）
-//	r           原始请求，用于判断客户端是否已经离开
+//	r           本次推理的请求，用于判断是否仍在等待
 //	attempted   已经尝试过的实例集合，用于排除
 //	remaining   剩余候选实例数；为 0 时重试没有意义
 //	err         适配器返回的错误；nil 表示是状态码失败
@@ -139,13 +142,12 @@ func (s *Server) shouldRetry(
 	if attempt >= maxRetries {
 		return errors.New("已达重试次数上限")
 	}
-	// 客户端已经离开：重试只会白烧一次推理。
-	//
-	// 注意判断依据是 r.Context() 而不是上游错误的内容：网关的 ctx 直接
-	// 派生自 r.Context() 且中间没有独立超时，因此 r.Context() 结束
-	// 只可能来自客户端断开或服务关闭。
+	// 没有参与者继续等待时不重试。
 	if r.Context().Err() != nil {
 		return errors.New("客户端已取消")
+	}
+	if errors.Is(err, errFirstChunkAfterHeadersTimeout) {
+		return errFirstChunkAfterHeadersTimeout
 	}
 	if backend.IsLocalResourceError(err) {
 		return errors.New("网关本机连接资源耗尽")
@@ -157,7 +159,7 @@ func (s *Server) shouldRetry(
 	// 先判定"这次失败在语义上是否可重放"，再判定预算——
 	// 顺序不能反：预算判定会**消耗**令牌，若先扣令牌再发现这次失败
 	// 本来就不可重试，令牌就被白白吃掉了。
-	if err == nil && !retryableStatus(status) {
+	if err == nil && !s.retryableStatus(status) {
 		// 4xx 与 500 之类的"确定性失败"：换节点结果一样，
 		// 或者请求可能已经产生了副作用。
 		return errors.New("状态码不可重试: " + http.StatusText(status))
@@ -185,13 +187,22 @@ const maxRetries = 1
 // 用于判断重试是否有意义：全部实例都试过了还重试，
 // 只会把同一个失败再经历一遍。这里只统计**健康**实例——
 // 熔断打开或已被摘除的实例不该被算作"还可以试"。
-func (s *Server) instancesRemaining(model string, attempted map[string]bool) int {
+func (s *Server) instancesRemaining(model string, attempted map[string]bool, baseline bool, pool routing.PDPool) int {
+	if baseline {
+		n := 0
+		for _, candidate := range s.candidatesFor(model) {
+			if !attempted[candidate.ID] {
+				n++
+			}
+		}
+		return n
+	}
 	if s.reg == nil {
 		return 0
 	}
 	n := 0
 	for _, v := range s.reg.Instances(model) {
-		if attempted[v.ID] || !v.Healthy || v.Breaker == registry.BreakerOpen {
+		if attempted[v.ID] || !v.Healthy || v.Breaker == registry.BreakerOpen || !pool.Matches(v.Role) {
 			continue
 		}
 		n++
@@ -208,20 +219,23 @@ func (s *Server) instancesRemaining(model string, attempted map[string]bool) int
 // 返回的租约由调用方按生产顺序使用（OnRequestStart → Commit），
 // 与首次选点完全一致，避免"重试路径少了一层准入"这种不对称。
 func (s *Server) pickForRetry(
+	ctx context.Context,
 	model string,
 	body []byte,
 	attempted map[string]bool,
-) (endpointID, endpointURL string, inst *registry.Instance, decision *routing.Decision, lease *routing.Lease, err error) {
-	if s.sched != nil && s.reg != nil {
-		view, dec, l, perr := s.sched.PickExcluding(model, body, attempted)
+	dynamic bool,
+	pool routing.PDPool,
+) (routing.Candidate, *registry.Instance, *routing.Decision, *routing.Lease, error) {
+	if dynamic {
+		view, dec, l, perr := s.sched.PickWithQueueSLO(ctx, model, body, pool, attempted)
 		if perr != nil {
 			// 重试路径的剔除同样要计量（计量缺陷修复）：这条路径此前
 			// 与主路径的失败一样完全不记录拒绝指标，于是"所有候选都忙"
 			// 这类拒绝在 /metrics 上是不可见的，只能从访问日志里读文本。
 			s.recordRejections(model, dec)
-			return "", "", nil, dec, nil, perr
+			return routing.Candidate{}, nil, dec, nil, perr
 		}
-		return view.ID, view.URL, s.reg.Get(view.ID), dec, l, nil
+		return routing.Candidate{ID: view.ID, URL: view.URL, APIKey: view.APIKey()}, s.reg.Get(view.ID), dec, l, nil
 	}
 
 	// P0 路径：加权轮询。
@@ -234,11 +248,11 @@ func (s *Server) pickForRetry(
 		kept = append(kept, c)
 	}
 	if len(kept) == 0 {
-		return "", "", nil, nil, nil, routing.ErrNoEndpoint
+		return routing.Candidate{}, nil, nil, nil, routing.ErrNoEndpoint
 	}
 	picked, _, perr := s.selector.Pick(model, kept)
 	if perr != nil {
-		return "", "", nil, nil, nil, perr
+		return routing.Candidate{}, nil, nil, nil, perr
 	}
-	return picked.ID, picked.URL, s.reg.Get(picked.ID), nil, nil, nil
+	return picked, nil, nil, nil, nil
 }

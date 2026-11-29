@@ -1,6 +1,9 @@
 package cache
 
 import (
+	"maas-smart-gateway/internal/cache/legacyguard"
+	"maas-smart-gateway/internal/cache/taskast"
+
 	"bytes"
 	"context"
 	"encoding/json"
@@ -70,8 +73,8 @@ func reuseShadowFixture(t *testing.T, review http.HandlerFunc) (*Orchestrator, S
 	t.Cleanup(r.close)
 	in := semanticTestInput("tenant-a", reuseShadowQuestion)
 	q := semanticEntryFrom(in, o.semantic.opts.KnowledgeRevision, o.semantic.opts.ContextWindowTokens)
-	contract := semanticSplitTaskOutput(q.Question)
-	ast := semanticASTRun(contract.Body, semanticASTAllGrammars())
+	contract := legacyguard.SplitOutput(q.Question)
+	ast := taskast.Parse(contract.Body)
 	if !q.taskContextFree || q.Session != "" || q.Evidence != "" || !contract.Present || !contract.Valid || len(ast.Candidates) != 0 || ast.HardReject {
 		t.Fatalf("fixture must remain known-context, valid-output, uncovered grammar: ast=%+v contract=%+v", ast, contract)
 	}

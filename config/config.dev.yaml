@@ -42,6 +42,9 @@ logging:
   level: "debug"
   access_log: true
 
+upstream:
+  unencrypted_http2: false
+
 # ---- P1 智能路由参数 ----
 # 全部外置，压测中可直接改这些值观察效果，无需重新编译。
 routing:
@@ -214,8 +217,8 @@ cache:
     deny_stream: false                  # 流式可缓存（收集完整内容后回放）
     sensitive_bypass_only: false        # 命中敏感规则直接不缓存
     max_cacheable_tokens: 0             # 0 表示不限制
-  # ECHO-32 本地验证默认启用。先执行 deploy/docker-compose.yml 的 l3 profile
-  # 启动 Qdrant、Embedding 与 Reranker；缺少任一依赖时，网关会在监听前拒绝启动。
+  # 本地开发模板默认启用 L3。启动前先准备下方声明的向量库、Embedding 与判等端点。
+  # v3.0 Compose 演示使用独立配置，启动方法见 deploy/README.md。
   #
   # ⚠️ mode 必须保持 "shadow"。只有 tools/l3/run_gate_enforce.ps1 可以在**单次门禁运行期间**
   # 临时切 enforce，并在 finally 里强制还原 shadow + 校验；任何手工或其他脚本的改动都必须还原。

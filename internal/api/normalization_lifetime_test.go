@@ -105,6 +105,7 @@ func TestHandlerReleasesNormalizationOnEarlyReturn(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
 		r.Header.Set("Authorization", "Bearer sk-test")
 		w := httptest.NewRecorder()
 		s.Handler().ServeHTTP(w, r)
@@ -124,6 +125,7 @@ func TestCacheHitReleasesNormalizationMemo(t *testing.T) {
 	s.EnableCache(o)
 	body := []byte(`{"model":"m1","messages":[{"role":"user","content":"memo cached response"}],"temperature":0}`)
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body)))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer sk-test")
 	lookup, err := s.buildLookup("m1", &cfg.Models[0], body,
 		chatRequest{Model: "m1", Messages: []byte(`[{"role":"user","content":"memo cached response"}]`)}, r)

@@ -1,5 +1,0 @@
-schema_version: "1.0"
-record_observer:
-  rc_native_end_v1:
-    class: rc_native_end_observer.observer:NativeEndObserver
-    description: Read-only bounded native post-reader end timestamps in a separate sidecar.

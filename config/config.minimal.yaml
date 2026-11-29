@@ -1,0 +1,18 @@
+# RouteCache v3.0 单上游启动模板。监听保持环回，外部流量通过可信认证入口。
+server:
+  listen: "127.0.0.1:8080"
+
+auth:
+  allow_anonymous: true
+
+models:
+  - name: "local-model"
+    max_context: 8192
+    endpoints:
+      - id: "local"
+        url: "http://127.0.0.1:9001"
+        weight: 1
+
+cache:
+  enabled: true
+

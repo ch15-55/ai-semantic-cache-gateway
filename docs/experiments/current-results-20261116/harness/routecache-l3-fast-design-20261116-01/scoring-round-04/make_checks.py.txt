@@ -1,8 +1,0 @@
-from pathlib import Path
-root=Path(__file__).resolve().parent
-source=(root.parent/'scoring-round-03/check.py').read_text(encoding='utf-8')
-source=source.replace('l3-scoring-refactor','l3-proven-answer-equivalence')
-source=source.replace('TestSemanticRanking|TestSemanticRerankScores','TestSemanticAnswerEquivalenceLookup')
-source=source.replace('SemanticRanking|SemanticRerank|SemanticMargin|SemanticAnswerIdentity|SemanticRejectReason|SemanticDecisionReason|ReasonFunctions','SemanticAnswerEquivalence|SemanticRanking|SemanticRerank|SemanticMargin|SemanticAnswerIdentity|SemanticAnswerGuard|SemanticReuse')
-source=source.replace('gateway-l3-scoring-v3.exe','gateway-l3-equivalence-v4.exe')
-(root/'check.py').write_text(source,encoding='utf-8')

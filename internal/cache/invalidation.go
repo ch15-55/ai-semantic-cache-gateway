@@ -16,6 +16,9 @@ type versionInvalidation struct {
 const invalidationChannelSuffix = "l1-invalidation"
 
 func (o *Orchestrator) invalidationChannel() string {
+	if store, ok := o.l2.(*redisStore); ok {
+		return store.prefix + invalidationChannelSuffix
+	}
 	return DefaultRedisKeyPrefix + invalidationChannelSuffix
 }
 
@@ -51,7 +54,7 @@ func (o *Orchestrator) applyVersionInvalidation(e versionInvalidation) {
 		return
 	}
 	o.activeVersions.Store(e.ModelScope, e.VersionScope)
-	if l1, ok := o.l1.(*lruStore); ok {
+	if l1, ok := o.l1.(interface{ invalidateModelScope(string) int }); ok {
 		o.invalidations.Add(int64(l1.invalidateModelScope(e.ModelScope)))
 	}
 }

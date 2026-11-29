@@ -1,5 +1,16 @@
 # 接口文档 · M7 调度
 
+## v3.0 需求感知准入与阶段排序
+
+- [SLO 截止](../../internal/routing/queue_slo.go) 保留估计 Prefill 截止用于同优先级排序。只有剩余时间严格低于 `min_prefill_ms` 时才判为硬不可达。后端还有容量时，软截止后的可行请求可继续派发。
+- [Gold 余量](../../internal/routing/queue_slo_headroom.go) 由同模型可派发 Gold 等待者或同池短窗口内的连续 Gold 到达触发。队列复检不会重复计为到达。现有老化、原子预留、队列等待上限与已经派发的 Prefill 豁免继续生效。
+- [软 PD](../../internal/routing/soft_pd.go) 保留长 Prefill 隔离与前缀豁免。低负载、无排队的 Decode lane 继续复用。有空闲服务副本时，靠近阈值或已有排队的 Decode lane 增加短请求成本。软惩罚消退后仍由原子准入完成选点。
+
+### 工程化配置
+
+- KV 软水位逐步削减 Prefix 奖励，硬水位拒绝新派发并返回容量错误。全部可服务实例都有数据时，模型平均压力达到集群水位也进入容量队列。配置实测 KV Token 容量后，有效压力还叠加本地 prefill 和未提交的预留。
+- `Queue.EnqueueInput` 采用三个输入长度档位。配置 `[2048,8192]` 和 `[5,3,2]` 时，高压下按权重派发。每等满一个老化周期提升一档，同一档内优先处理最早入队者。释放唤醒、取消和重选继续复用原队列生命周期。
+
 ## 职责与边界
 
 负责**为每个请求挑选一个后端实例**，并给出可解释的决策依据。
@@ -32,6 +43,54 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### 物理 PD 分离
+
+- 缓存先处理 L1、L2、L3 的查询和回放。参与物理 PD 的模型等待 L3 查询结果，再发起 Stage 1。短输入在 Decode 和 Both 端点上执行一次推理。
+- Stage 1 仅在 Prefill 池使用现有前缀亲和、已确认 KV 块及本地和可选 Redis 准入。网关发送非流式一 Token 请求和 `do_remote_decode: true`。响应体读取并校验交接对象后，归还 Stage 1 工作量及租约。
+- Stage 2 仅在 Decode 池按剩余解码工作量选点。网关保留原请求的消息、生成选项及流式标志，注入交接对象并设 `do_remote_prefill: true`。请求结束及断连都归还工作量和租约。输出经原 SSE 或 JSON 流水线交付及回写。
+- Stage 1 失败时可回退到 Decode 或 Both 池，以统一推理完成请求。排队快丢直接结束。已交接的请求将 Decode 故障交给调用方处理，避免重复使用可能已被上游消耗的交接对象。
+- 回源响应通过 `X-RouteCache-PD-Mode` 报告 `disaggregated`、`unified` 或 `fallback_unified`，并以 `X-RouteCache-Prefill-Instance` 和 `X-RouteCache-Decode-Instance` 标出已选阶段实例。
+
+协议以 vLLM 的顺序交接为参考。引擎的 KV connector 配置、实际 KV 传输及跨设备拓扑由上游负责。 vLLM 分离式推理指南
+
+### SLO 可行派发截止
+
+SLO 扣减启用时，从入口 TTFT 截止减去该模型健康候选的预计服务时长。估算使用新鲜 EWMA，包含有观测时按本条输入长度缩放的 Prefill、其余首字开销和配置的最小预留。最早截止钳位到入口。启用工作守恒时，估计截止用于同级排序，硬下限用于复选前后的快丢判断。关闭工作守恒时，估计截止也用于快丢。提前丢弃返回 HTTP 503 `queue_slo_shed`。
+
+扣减和快丢都启用、并显式限制实例并发时，gold 的活动或尚有效的 TTFT 预算会保护最后一个可用本地槽位。gold 归还槽位后延续一段该请求的 TTFT 预算，覆盖相邻请求之间的空档。低优请求排队等待，仍受自身截止与老化设置约束。候选池只有一个槽位时允许低优使用。该策略会改变过载期间各档的派发份额。
+
+### 分布式准入
+
+- 正常选点与本地队列预算回退在统一准入点申请 Redis 租约。全局已满会继续尝试候选，Redis 允许后本地原子检查失败则立即归还租约。Redis I/O 在预留分片锁外执行。
+- ZSET 键为 `key_prefix + model + ":" + instance_id`，成员为网关 ID 加随机租约 ID。Acquire 使用 Redis 服务器时间清理过期成员并比较实例并发上限。进程可为活动成员续期，两倍 TTL 的键时限清理空闲状态。
+- `Lease.Cancel` 释放未提交的租约。`Lease.Commit` 与 `CommitRegistered` 把本地预留移交给在途计数，Redis 名额保持到 `Scheduler.FinishWork` 归还工作量。在途租约确认丢失或过期会取消对应上游请求。
+- Redis 不可用时，默认本地准入允许恢复流量，因此 Redis 故障期间各网关合计可能超过全局上限。进程退出后，后续申请按租约 TTL 回收名额。容量规划须计入上游收到网关断连后实际结束工作的时间。
+
+### 软 PD
+
+软 PD 在常规加权评分中使用一次决策的实例快照。长输入按活跃和即将进入 Decode 的负载增加成本，达到水位即封顶。已有重 Prefill 和活跃 Decode 重叠时按满额干扰计算。常规输入避开重 Prefill，并优先复用零排队且有 Decode 余量的实例，为后续突发保留空闲副本。长输入先估算未命中的工作量，前缀覆盖达到阈值时免除该项成本。块模式使用前缀目录返回的覆盖比例，KV 事件新鲜时采用确认的连续块。
+
+当所有可服务候选的对应干扰水位都已触顶时，沿用原始成本。实例健康、熔断、候选集合和原子准入均由已有路径判定。活跃 Decode 由流式首段内容触发。
+
+比例按节点本轮生效的在途请求上限换算，取全局单实例上限与正的准入在途上限中较小的值。软线和温节点在途线四舍五入到槽数，至少为一槽，等待线允许舍入为零。小容量下若舍入使温节点区间消失，本轮执行软线保护并停用温节点溢出优先。同一快照应用于 Pick 和 Explain。
+
+Queue.HasWaitingModel(model) 判定该模型在短档或长档是否已有路由等待者。模型由 Scheduler.EnqueueInput 写入队列项。该查询在同一次加锁中读取两档。
+
+加权成本可用 `routing.affinity_queue_soft_limit` 声明接近排队的单实例并发数。比较有效在途与后端运行数，取较大值。从软线前 `queue_normalize` 个槽位开始线性降低亲和。达到软线或已上报队列时奖励归零。依次在软线以下、达到软线且无已知队列、已上报队列三组尝试原子预留，平局与公平份额在同组处理。同模型的打分和预留串行执行，后续请求可看到已提交的预留。Explain 的候选明细以 `backend_queue_rank` 区分后两组。
+
+启用 `affinity_queue_spill` 时，用块亲和比例乘以估算输入 token 数得到复用量。复用量达到下限且在途与排队均在配置边界内的候选先竞争，再按队列状态及成本排序。越接近任一边界，亲和奖励越小。温前缀的实时有效在途超过软线的槽数受等待上限约束。实时读数可解释采集后队列的回落时，用实时在途判定温节点槽位边界，并以实时估算的等待数加一槽校正过高的已报队列。超过软线时须有有效队列读数。硬准入及租约检查照常执行。
+
+新的长输入前缀优先分配给健康候选中已归属前缀数最少的节点。数量相同时比较实时在途，再按前缀与节点哈希裁决。同模型按 FIFO 保留至多 4,096 个归属，首波请求复用仍合格的归属。观察到温节点后使用实测亲和。Explain 以 `prefix_queue_preferred` 记录优先级，仅查询已有归属。
+
+任一符合请求条件的健康副本因容量限制无法派发时返回 `ErrAllAtCapacity`，即使同模型的其他副本处于隔离或不适用。无健康且适用的副本时返回 `ErrNoEndpoint`。
+
+启用 `prefill_burst_cost` 后，同模型临界区从读取实时负载持续到完成原子预留与租约记账。请求解析与亲和输入准备先执行。完整候选日志的输入快照在释放临界区后构造。
+
+- Outlier 半开候选只接收输入低于 `routing.queue.input_buckets[0]`、且预计输出处于短档的流式请求。未配置输入边界时使用短输出档的 token 上限作为保守输入上限。通过常规准入后，`Lease.InferenceProbe` 返回单节点独占的探测凭据。
+- Blueprint 的 `weighted_cost` 成本权重依次为 GPU 0.35、并发 0、队列 0.25、首字 EWMA 0.20、上下文不匹配 0.20。前缀亲和以 0.40 权重从成本中扣减。w4 对应上下文不匹配，同构副本拥有相同上下文容量时该项相同。每 token 的预填充估算由 `estimated_completion` 消费。
+- `weighted_cost` 可用 `routing.prefill_burst_cost` 单独计入等待首字的工作量。成本在原有归一化及错误惩罚后加上 `prefill_burst_cost × max(prefillInflight, prefillTokens / 512)`。请求数是 `max(0, 有效在途 - ActiveDecode)`，待处理 Token 是 `PrefillInflightTokens + reservedTokens`，固定单位为 512 token，待处理请求数提供下限。启用后，同模型的打分与预留按派发顺序进行，下一次决策立即看到前一次预留。该成本参与正常低分选点及平局规则。诊断记录 `prefill_inflight`、`prefill_pending_tokens` 和贡献项 `prefill_burst`。
+- Blueprint 的 `weights.context_mismatch` 对应上下文用量成本，以请求和节点的上下文上限计算。同构节点上的值相同。独立的 `estimated_completion` 策略使用预填充耗时估算。
 
 ### 被动容量观察闭环（2026-11-14，待窗口验证）
 
@@ -1158,11 +1217,14 @@ deficit(i,c) < 0   这个组合被派发得比应得份额多，应当让给别�
 **有界排队反馈模式（2026-11-17）**：当 `adaptive.enabled` 与 `queue.enabled` 同时打开，且 `tail_guard`、`amplification_guard` 均关闭时，使用 `adaptive_queue.go` 的 `queue_feedback` 控制器。下面的单信号 AIMD 描述仅适用于其余组合；专用保护器维持既有策略。
 
 - 每实例从 `initial_slots` 起步（0 取 `min_slots`）。上限同时服从 `max_slots`、`max_concurrency_per_instance`、按实例请求/解码预算及已启用的 knee 上限；更严格的硬上限优先于最小槽位。学到的槽位同时限制 `MaxInflightRequests` 与 `MaxDecodeStreams`，包括预填充和未提交的原子预留；缩容不取消已在执行的请求。
-- 只有实例满载且有新的完成请求才试增 `increase_step`。反馈来自 M4 `EWMASamples`、`LastSampleAt`、上游 `EWMATTFTMS`；有新鲜后端 Token 计时才辅助使用 `EWMATPOTMS`，不使用 SSE 数据块耗时。每窗口至少相隔 `cooldown_ms` 且新增 `worsen_windows` 个完成样本；重复调度或只读诊断不会重复学习。缺样本、陈旧/未来时间戳或无效值保持槽位。
+- 普通探测在实例满载且有新的完成请求时试增 `increase_step`。反馈来自 M4 `EWMASamples`、`LastSampleAt`、上游 `EWMATTFTMS`；有新鲜后端 Token 计时才辅助使用 `EWMATPOTMS`，不使用 SSE 数据块耗时。每窗口至少相隔 `cooldown_ms` 且新增 `worsen_windows` 个完成样本；重复调度或只读诊断不会重复学习。首次建立满载基线时，测量窗还必须收集至少当前槽位数的完成请求，再据此估算驻留时间。缺样本、陈旧/未来时间戳或无效值保持槽位。
 - `tail_alpha` 在此模式用于完成 RPS 的 EWMA；`baseline_tail_ms=0` 表示与前一接受窗口的吞吐和延迟比较。非零基线仍是 Token 时间约束，缺少同单位计时时停止扩槽。`target_utilization` 仍仅诊断，不参与决策。
-- 扩槽后等待至少一个按完成速率估计的请求驻留周期再测量。连续 `worsen_windows` 个窗口延迟变差且吞吐未增加，按 `decrease_factor` 回退；新增错误反馈在冷却后回退一次。负载下降则收回超过需求峰值加步长的槽位，最低保留启动预算；错误回退允许低于启动预算。调整是有界在线探测，不承诺任意后端的全局最优值或 P99 保证。
+- 使用完成请求反馈探测时，扩槽后至少等待一个按完成速率估计的请求驻留周期。自相对模式仅在 TTFT 或有效 Token TPOT 超过基准 15% 且完成速率不超过基准 102%，或完成速率低于基准 92% 时累计恶化。连续 `worsen_windows` 次恶化按 `decrease_factor` 回退。新增错误在冷却后回退一次。负载下降则收回超过需求峰值加步长的槽位，最低保留启动预算。
+- 自相对模式可在首轮完成请求前扩槽。实例满槽后取得的新鲜后端样本须同时显示等待数为零，且 KV 低于软门槛的 70%（未配软门槛时低于 50%）。此时每隔 `max(500ms, cooldown_ms/2)` 最多增加两倍基础步长，仍受硬上限约束；每次扩槽后须等新槽位满载后的采样。见到后端排队、KV 达到该余量门槛、错误或缩槽，或满载后观测到一个未满载完成窗口，永久退出前置快升，回到完成请求反馈。缺失或无效遥测时维持普通探测。
+- 自相对模式按完成窗口慢启动时要求最新有效采集报告后端等待数为零、KV 低于 `kv_soft_limit`，且实例还未退出慢启动。首个完整满载窗建立参考并允许首次加速试探。后续窗口完成速率达到参考 108% 且 TTFT 不超过参考 115% 时，一个窗口即可继续，步长取两倍基础步长和半数当前槽位之间的较大值，仍受硬上限约束。首次增长不足、TTFT 显著恶化、出现错误、减槽、后端出现排队或 KV 达到软门槛时退出该实例的慢启动，恢复普通探测。
+- 稳态制动使用新鲜遥测。后端等待数达到 `max(4, running/8)`（整数除法）或 KV 达到软门槛时，立即停止扩槽。后端运行数未知时，任何有效排队都会阻止扩槽。轻度排队允许按完成窗口做普通探测。在不同的采集时刻连续见到压力、满足冷却和驻留期，且有效运行数至少比当前槽位少 2 时，最多减一个基础步长，向运行数靠近。缺失、未来或超过调度器新鲜期的指标不能证明有余量。缺少压力证据时仍可按完成窗口普通探测。采样所示运行数是当时反馈，容量结论需结合持续实测。
 - `ControlStateView` 增加 `AdaptiveMode`（`queue_feedback`）、`AdaptiveObservedRPS`、`AdaptiveProbe`、`AdaptiveSampleCount`；后者是当前测量窗口起点的完成计数。`TailValid=false` 仅表示缺少 Token 计时，不代表 TTFT/完成反馈不可用。既有指标名、拒绝枚举、队列容量及缓存复用门槛不变。
-- 探测期的比较基准保持不变；测量窗口也至少覆盖一个按已接受完成速率估计的请求周期，不能用短时批量完成峰值当持续容量。须连续 `worsen_windows` 个健康窗口才接受本次探测并继续扩槽；一个健康窗口不再重置比较基准。回退后的静置期同样覆盖回退前的估计请求周期。
+- 探测期的比较基准保持不变；测量窗口也至少覆盖一个按已接受完成速率估计的请求周期，不能用短时批量完成峰值当持续容量。普通加性探测须连续 `worsen_windows` 个健康窗口才接受本次探测并继续扩槽，未达到确认数的窗口不重置比较基准。回退后的静置期同样覆盖回退前的估计请求周期。
 - 到达全局请求硬上限时，硬过滤先拦住全满实例；下一次可进入控制器的 `Pick` 通常只有“上限减一”条在途。此时计入正在候选选择的新请求作为满载需求证据，避免上限处永远学不到恶化；原子准入的实际在途计数和硬限制不变。
 
 **问题**：一个固定的 `max_concurrency_per_instance` 无法表达"这个实例现在能吃多少"。同一个实例在别的实例都空闲时能承受的并发，与它自己已经排了四十条时能承受的并发，差一个数量级。
@@ -1183,7 +1245,7 @@ deficit(i,c) < 0   这个组合被派发得比应得份额多，应当让给别�
 | `routing.adaptive.initial_slots` | `0` | 首次见到该实例时的槽位；0 = 取 `min_slots` |
 | `routing.adaptive.decrease_factor` | `0.5` | 乘性降系数，必须严格小于 1（等于 1 表示"降"这一步不降） |
 | `routing.adaptive.increase_step` | `1` | 加性升步长（槽） |
-| `routing.adaptive.cooldown_ms` | `5000` | 两次调整的最小间隔。**防震荡的关键** |
+| `routing.adaptive.cooldown_ms` | `5000` | 普通调整的冷却间隔。前置快升使用上文的短间隔 |
 | `routing.adaptive.worsen_windows` | `3` | 连续多少个窗口恶化才降 |
 | `routing.adaptive.baseline_tail_ms` | `0` | 尾延迟基线（毫秒）。**0 = 用该实例自己的 `EWMATPOTMS`（自相对判据）**；规范要求基线来自 OFF 面实测，因此要表达"P99 ≤ 基线 × 0.80"时必须把 OFF 面 P99 显式写在这里 |
 | `routing.adaptive.baseline_tail_by_instance.<实例ID>` | 空 | 按实例的基线，优先级高于全局值。**必须逐后端给**：本机 Mock 的 OFF 面实测 mock-a P99 = 11.172、mock-b P99 = 18.250，相差 63% |
@@ -1522,6 +1584,10 @@ short / medium 档 生效槽位 = MaxDecodeStreams − ReservedDecodeStreamsLong
 **预留是单向的**：它只收紧短档的额度，不改变长档的额度，也不新开一条准入路径（仍然走同一个 `admissionVerdict` / `tryReserve`）。保留数被夹在 `[0, MaxDecodeStreams)` 之内：等于或超过上限会让短档额度变成 0（等价于把短请求完全关掉），M0 会在加载时按**生效值**拒绝这种配置，M7 的 `effectiveDecodeStreamLimit` 再兜底夹到"上限 − 1"。
 
 **接口变化**：`admissionVerdict` 的签名新增 `class OutputClass` 参数，`reserveRequest` 新增 `Class` 字段。档位只影响解码流槽位这一维，其余三维与档位无关。**禁止事项 24（不得合并两道门的拒绝）不变**——预留不构成第二套准入。
+
+### 容量释放时的队列前缀亲和
+
+`Scheduler.EnqueueInput(ctx, class, inputTokens, model, body)` 在入队时准备前缀查询。实例释放容量后，`routing.queue.release_affinity_scan` 可在选定队列的前 N 个位置内优先放行亲和该实例的请求。有亲和的队首保持优先，否则选符合档位条件且亲和度最高的等待者，同分先到先出。输入权重按原始档位分配。在原始档位有等待者时，较早到达的老化请求最多借用该档每轮的一个额度。亲和扫描允许相同原始档位参加，使用晋档额度时也允许更短的原始档位参加，候选均须与队首的有效档位相同。未启用输入权重时，显式老化优先级直接放行队首。队首最多被跳过 N−1 次，扫描无匹配时放行队首。派发仍由 `Pick` 执行容量检查、选点和原子预留。
 
 ### 队列 aging（`routing.queue.aging_ms`）
 
@@ -2160,6 +2226,24 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 `WeightedTPOTMaxRatio` / `WeightedInflightMax` 默认 0，分别关闭两个额外软约束。先按原规则建立首字 near-best 候选池，前者为该首字候选池内最低新鲜请求路径 EWMA TPOT 的倍数预算（必须为 0 或有限数 ≥1）；后者要求本请求派发前的 `EffectiveInflight` 小于正值上限，含实时请求与未提交租约。首字 near-best 池内存在满足解码软预算的候选时，才额外缩小该池；若该池全部超过解码软预算，保留原首字池与其中的原成本优先级，不为微小 TPOT 差异退回首字慢的节点。未知、后端/集群兜底及陈旧 TPOT 不构成超预算证据。shadow 仅记录预算和 near-best，off 保留原选择。已有原子准入、完整容量失败回退仍可派发超软预算节点；这不是新增拒绝门，也不承诺原子并发上限或 P99。
 启用 TPOT 比例预算时，候选新增 `TPOTSignalValid` / `TPOTSignalAgeMS` 表示请求路径样本有效性与年龄（毫秒），预算复用 `TPOTBudgetMS`；池内全部超软预算时设置 `WeightedDecodeBudgetFallback` 并以 `weighted_cost_decode_budget_fallback` 说明保留首字池的原因。其他策略不受影响。
 
+### 跨模型级联
+
+开启 `routing.cascade` 后，`/v1/models` 会列出配置的入口模型。客户端请求入口模型时，网关按覆盖头、超长输入、工具声明、复杂度阈值的顺序选初始档位。`auto` 使用分类结果。`fast` 指定初始档位，仍执行已配置的质量升级。分类分数考虑输入长度、对话轮次、代码围栏、中英文推理与工程关键词及结构化输出。选定档位后沿用该模型的实例调度与容量控制。
+
+网关以 `entry_model` 查 L1、L2、L3，再派发上游。缓存身份包含初始档位、两个目标的版本和质量规则。强模型直接请求可避免复用初始档位为 `fast` 的答案。同一入口的小模型结果经质量筛查后才参与合并与写回。升级时小模型响应关闭、工作量和租约归还，强模型以同一个请求 ID 接续，合格结果写回原入口缓存。多候选 `n > 1` 使用回源交付。
+
+流式小模型按完整 SSE 帧预缓冲。越过字符阈值或提前收到完整、合格的短回答时开始交付。提交前的拒答、截断、空回答、超时、5xx 与损坏的 SSE 可触发一次升级。预缓冲受时间与 1 MiB 限制。响应提交后继续实时传输，后续中断按常规流式错误收尾。质量门拦下的回答和已提交后发现不合格的回答均跳过缓存写回。
+
+响应头 `X-RouteCache-Cascade-Tier` 与 `X-RouteCache-Cascade-Model` 标记交付档位和实际模型。`X-RouteCache-Cascade-Escalated` 标记当前请求是否升级，`X-RouteCache-Cascade-Reason` 给出分类、升级或回放原因。缓存或合并交付保留答案来源，原因为 `cache_hit` 或 `merged`，当前请求的升级标记为 `false`。
+
+### KV 驱逐反馈与冷请求均衡
+
+每个副本的驱逐压力为 `e ∈ [0,1]`。移除与写入块数按 `2^(-Δt/H)` 衰减。移除事件用指数窗口内的移除量除以活跃块数与窗口写入量中的较大值。全清空把压力立即设为 1，再按半衰期 `H` 回落。
+
+前缀亲和奖励乘以 `g_evict = exp(-gamma × e)`。续写黏性与可节省的预填充量也使用折减后的亲和度。未接入事件时 `e = 0`。`routing.kv_eviction_gamma` 默认 3，设为 0 关闭反馈。`prefix.kv_events.churn_half_life_ms` 默认 3000。
+
+加权成本策略对无共享历史且未命中任何前缀的请求，在基础服务成本接近且队列等级相同时，先平衡实时在途，再按已派发份额打散。并发请求先记临时份额，准入失败回退份额，改派结算到实际副本。正式准入照常检查容量。
+
 ## 禁止事项
 
 1. **不得把 `ErrNoEndpoint` 与 `ErrAllAtCapacity` 合并。** 见上文后果说明。
@@ -2221,7 +2305,7 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 46. **不得把 knee 的三项预算合并成"一个准入预算"。** 请求数 / Token 工作量 / 解码流槽位回答三个不同的问题（还能排进几条 / 还能压多少工作量 / 还能开几条流），合并之后任何指标面都回答不了"这一轮该做哪一件事"。请求数预算与 Token 预算的拒绝原因必须可区分（`AdmissionRejectReason` 的四个值各占一个）。
 47. **不得让 xlong 无限占用解码槽位。** 它的生效槽位同样是该实例的 knee（夹在配置上限与地板之间），且其工作量按预计 decode token 计入 Token 预算。
 48. **不得让请求在 `Pick` 失败后入队超过一次。** 放行与"原子复检 + 选点 + 租约"必须是同一步：先放行再由调用方重新 `Pick` 就是"轮询重入"，`queue_reentries` 会随等待时长线性增长。
-49. **不得把队列的放行做成"放行即成功"。** 放行前必须替等待者执行原子复检，成功才交付租约；复检里如果拿到了租约而调用方已离开，**必须立刻 `Cancel`**，否则那份并发名额与 Token 工作量预留会永久泄漏到 30 秒 TTL。
+49. **队列放行前必须替等待者执行原子复检。** 复检成功才交付租约。调用方已离开时必须立即 `Cancel`，归还并发名额和 Token 工作量。已发放租约持有预留直至 `Commit` 或 `Cancel`，确保延迟登记的请求仍占用自己的并发名额。
 50. **不得先唤醒后释放容量。** 顺序颠倒会让被唤醒的那次复检必然落空，既烧掉一次复检额度又虚增唤醒次数。计数先减完、出锁之后才发布事件。**"出锁之后"是硬要求，不是代码风格**：复检最终会回调 `Scheduler.Pick`，而 `Pick` 要拿调度器锁 `s.mu`，释放路径本身正持着它。若在持锁时发布事件，而队列又在持 `q.mu` 时执行复检回调，锁序就成了 `s.mu → q.mu → s.mu`，构成**自锁死**。因此 `releaseReservation` 必须先 `s.mu.Unlock()`、再 `PublishRelease`；队列侧同理，`redispatch` / `deliver` 一律在**锁外**调用复检回调。**后续任何流若要动释放顺序或队列的放行实现，必须先读这一条。**
 51. **不得让容量释放事件每个 Token 触发一次。** 事件必须按 `(instance, lane)` 合并唤醒；不同实例或不同档位不得合并。
 52. **不得全局广播唤醒。** 事件只唤醒对应 lane/tier；目标档为空时**回退**到另一档（work-conserving）是允许且必需的，但"无条件唤醒所有等待者"会让一次释放把全部等待者同时推去抢名额。
@@ -2248,6 +2332,31 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 候选成本的稳定排序先排列紧凑索引，再按置换环移动完整诊断行，保留等分实例原序和全部 `ScoreBreakdown` 证据。tie 抽签分两次按原候选次序累计同一权重，不再分配下标与权重切片；候选集合、随机数消耗次数、累计浮点运算次序及准入不变。
 
 ## 变更记录
+
+2026-11-25 加权成本按模型均衡分配冷前缀归属。温前缀可用实时在途校正采集后已回落的排队信号。
+
+2026-11-25 Pick 和 Explain 按节点有效请求槽计算比例亲和排队边界。
+
+2026-11-25 队列提供模型粒度的等待状态供接入层选取 L3 预算。
+
+- 2026-11-25 加权成本可对显著的前缀复用容忍有界的轻度排队，并对长前缀首波派发保留确定性归属。
+
+- 2026-11-24：加权成本支持配置后端排队软线。输入队列保留各原始档位的权重份额，老化最多借用有等待者档位每轮的一个额度。原始档位更高的请求不可借亲和超越当前队首。
+
+- 2026-11-24：容量释放扫描保留有亲和的队首，并对其余符合条件的等待者按前缀亲和度选优。
+
+- 2026-11-24：增加可选的容量释放前缀亲和扫描与队首跳过上限。
+
+- 2026-11-22：缩短同模型 Prefill 打分与预留的临界区。
+
+- 2026-11-22：加权路由增加可选的在途 Prefill 成本，使用实时请求阶段与预留账本。
+
+2026-11-22：调度租约支持 Outlier 半开的独占短流试探。Blueprint 启用 KV 在途记账并标注上下文权重口径。
+
+- 2026-11-24：高并发（`max_concurrency_per_instance > 64`）时，亲和负载门控将 `runningNorm` 缩放到 `1.5*maxConc`、`queueNorm` 缩放到 `max(16, maxConc/4)`（`<= 64` 保持 32/16 不变）；对未命中任何实例前缀记录的冷前缀启用 HRW 确定性主副本提示（仅在所有候选 raw affinity 为 0 且存在可共享 `PrefixKey` 时生效，仍受完整负载门控约束）；流式请求在首个可见正文 chunk 到达并完成 Flush 时即可登记前缀亲和（HTTP 错误或未产出正文时不登记）。
+- 2026-11-24：有界排队反馈模式按后端运行数判定稳态排队压力，并避免一次请求完成触发缩槽。任意有效排队仍立即退出前置快升。
+- 2026-11-23：有界排队反馈模式支持满槽后的新鲜后端余量遥测前置快升，并在压力、错误或需求回落时交回完成请求反馈。
+- 2026-11-23：有界排队反馈模式增加自相对死区、单窗口慢启动和后端队列/KV 压力制动。保持完整满载周转、固定基线约束与既有配置。
 
 - 2026-11-17：新增 `internal/routing/adaptive_queue.go` 有界排队反馈控制器和回归测试；启用条件、既有配置复用、硬上限、预填充准入及只读诊断语义见「动态并发控制」。专用 tail/amplification guard 与关闭面维持旧策略。
 
@@ -2295,7 +2404,9 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 | 2026-10-03 | TPOT 曲线新增可选 `decode_exposure_training`；训练使用解码期在途暴露 P95，窗口样本缺少可信暴露时排除，不回退到请求完成快照。新增固定容量的阶段分布记录。 |
 
 | 日期 | 变更 |
+| 2026-11-22 | 容量拒绝与同组其他副本熔断并存时进入容量队列。在途 Prefill 成本以固定 512 token 的工作单位计量。 |
 | --- | --- |
+| 2026-11-28 | v3-3 增加物理 PD 两阶段准入与交接，以及 SLO 派发截止和 gold 槽位保护。 |
 | 2026-10-02 | 登记独立 TTFT queue/prefill 预测需求：按输出档分组校准实测 queue wall 与等待压力关系；prefill 使用纯阶段持续时间/输入 token；阶段信息只能在请求完成后校准后续请求；未知/陈旧/样本不足保持低置信度与原回退，不影响 Decode 预测与排序规则。 |
 | 2026-10-02 | M7 TTFT 首字排队估算改为 `active_decode + pending + 当前请求`，pending 取 gateway ledger 与新鲜 backend queue 的较大值，避免重复计数。只改变首字槽位压力预测；legacy decode backlog、解码投影流数、TPOT 放大、预算和排序不变。仍使用 decode knee/TPOT 单步估算，未声称 TTFT queue 已独立校准；独立 Mock seed 复验见 `experiments/MOCK-ROUTING-DIAGNOSTIC-20261002-v8/` 与扩样三重复复验 `experiments/MOCK-ROUTING-DIAGNOSTIC-20261002-v9/`；v9 未通过 knee 稳定性门槛，故不宣称已消除退化。 |
 | 2026-10-01 | 解码负载单位对照与独立受控开关：`legacy`（缺省）保持选点；`shadow` 在同一服务曲线快照下记录旧/输出专用负载、amp 与 TPOT 预测但不影响选择或训练；`output_only` 显式切换放大器到 `decode_backlog + expected_output`。同时修正 backlog 的输出占比估算，使分母包含 M4 在途预留中的 prompt 估算、预计输出与上下文安全余量。prompt 与安全余量继续服务 prefill、上下文容量、KV 和准入保护；当前请求只计一次。 |
@@ -2311,7 +2422,7 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 | 2026-09-27 | **（同一轮第二次改动）落地共享接口的字段定义与两项跨流约束。** ① **§5 guard 四元组的字段定义**：`ScoreBreakdown` 与 `ControlStateView` 各新增 `GuardState` / `TransitionReason` / `SampleCount` / `BaselineAgeMS`（**类型与字段名由 m7-signals 落地，值由 m7-control 填**；`ControlStateView` 注释里写明分工）。② **新增 `ScoreBreakdown.PrefixBenefitSoftened`（JSON `prefix_benefit_softened`）**：逐次布尔量，语义 = 本次决策中 prefix 的亲和压力惩罚被收益闸整笔撤销为 keep；与累计计数 `affinity_benefit_softened_total` 分开（值由 m7-control 填）。③ **服务曲线的 TPOT 口径收窄**：基准 TPOT 只从**每输出 Token 口径**的三档链取（`ewma` → `backend` → `cluster`，新函数 `pureTPOTFromSignals`），**删掉**原来会回退到块口径 `InstantTPOTMS` / 折算值 `InstantTPOTTokenMS` 的路径与 `tpotCaliberOf`；`TPOTCaliber` 因此恒为 `token` 或 `""`。理由：预测值要与**按档基线**比大小，尺子随档位变则违约判定本身就是错的。`estimated_completion` 的 `pickInstantTPOT` 语义一字未改，两条路径刻意不共用取值器。④ 新增禁止事项 51~54。⑤ **`/debug/instances`** 候选新增 `guard_state` / `transition_reason` / `baseline_age_ms` / `prefix_benefit_softened` / `service_cell_samples`，并把 `sample_count` 明确为 §5 四元组的 guard 样本数（此前误填服务曲线单元格样本数）。⑥ **确认无影响**：本模块不引用保护态 `hold_ms` 或其常量，m7-control 的 `hold_ms` 语义收窄（"有负载时的最短保持"）对第 1~4 步无影响。 |
 | 2026-09-27 | **新增「服务曲线 + 双预算 slack」策略（`strategy: service_curve`）与 `{后端 × 输出档位}` 观测窗口；统一纯 decode TPOT 口径（用户 11 步实施顺序的第 1~4 步）。** ① **第 1 步 · TPOT 口径统一**：新增 `ServiceObservation`（M7 的窗口入参）与 `Scheduler.ObserveDecode`；M7 **只消费** M11 算好的纯 decode TPOT，包内不存在第二处 `DecodeMS / max(CompletionTokens-1,1)`（`TestRoutingPackageHasNoTPOTDivision` 守着）。**五处同源**：访问日志 `tpot_pure_ms`、M2 `decode_tpot_seconds` 与 `decode_tpot_p95|p99`、M4 `EWMATPOTMS`、`?explain=` 的窗口读数、调度器预测值——全部来自同一次 `registry.PureDecodeTPOTMS` 调用。**查清的既有差异（本次修正）**：③ Registry 的 `EWMATPOTMS` 此前拿的是**含网关排队**的 `tpotMS`，而 ①② 拿的是纯 decode ⇒ 同名的 TPOT 在高负载下差一个量级，"预测 vs 实测"的比对因此无意义；现在 ③ 改为纯 decode 口径，**含排队的那个数仍然存在**（访问日志 `tpot_ms` 与 `tpot_seconds` 一字未改）。② **第 2 步 · 滑动窗口**：新增 `serviceWindow` / `serviceCellState` / `ServiceCell`，每个 `{后端 × 输出档位}` 单元格维护 TTFT、纯 prefill ms/token、纯 decode TPOT、排队等待、活跃解码流、在途请求、在途输出 Token、每流 decode 吞吐、前缀命中 Token、信号时刻、样本数、置信度与**在线估计的拐点并发**；窗口**有界**（`window_samples`）且**滑动**（`window_ttl_ms` 保鲜期），聚合在读取时惰性重算（不在请求路径上排序）。③ **第 3 步 · 服务曲线**：`predicted_tpot = service_curve(projected_decode_load, projected_decode_tokens, projected_active_streams)`，基准取**该实例该档拐点以内最好的观测**，放大系数由 `max(流量维, 工作量维)` 给出（取较大者而非相乘，避免把同一份负载计两次）。**`eta.go` 的 `expected_output_tokens × EWMA_TPOT` 不再是统一排序键**（该行已加注说明，仅服务既有的 `estimated_completion` 策略）。④ **第 4 步 · 双预算 slack**：`ttft_budget = 0.70 × baseline_ttft_p99(tier)`、`tpot_budget = 0.80 × baseline_pure_tpot_p99(tier)`，基线按 tier **冻结**保存（`config` → `frozen` → `provisional` → `candidates` 四级回退，来源记进 `BudgetSource`）。选择顺序冻结为 ①硬过滤 → ②优先双达标 → ③`max(比值)` 最小 → ④平局用 prefix saving / queue wait / fair-share 赤字 / 派发份额 / 实例 ID → ⑤prefix **只软奖励**（由 ② 的分组结构性保证）。新增 `Decision` / `ScoreBreakdown` 字段逐字对齐共享接口冻结表 §2：`PredictedTTFTMS`/`predicted_ttft_ms`、`PredictedTPOTMS`、`TTFTBudgetMS`、`TPOTBudgetMS`、`TTFTSlackMS`、`TPOTSlackMS`、`ViolationReason`、`SignalConfidence`、`PrefixSavingTokens`、`ProjectedDecodeLoad`（另有 `ProjectedDecodeTokens` / `ProjectedActiveStreams` / `PredictedQueueWaitMS` / `PredictedPrefillMS` / `ServiceAmplification` / `KneeConcurrency` / `BudgetSource` / `ServiceCurveSource` / `ServiceCellSamples` / `TPOTCaliber` 等配套读数）。⑤ **稳定枚举**：`SignalConfidence` ∈ `high`/`medium`/`low`/`invalid`（§4）；`ViolationReason` ∈ §3 的 12 个取值，并新增 `ViolationReasonForFilter` 作为"既有 `FilterReason` → §3 标签"的**唯一实现**（`FilterReason` 字符串一字未改，仍有 `TestFilterReasonStringsAreFrozen` 守着）。⑥ **修正一处既有差异**：`Explain` 与 `Pick` 现在传同一个 `requiredTokens`（此前 `Explain` 少一个 `ContextSafetyMarginTokens`，导致诊断的 `ContextRatio` 与决策不同）。⑦ **向后兼容**：本项没有 `Enabled` 字段（开关是 `Strategy`），其它策略下本节逻辑一次都不读；`TestServiceCurveOffKeepsPickBitIdentical` 断言 `math.Float64bits(cost)` 相等（含"窗口堆满观测也不影响选点"）。⑧ 新增禁止事项 44~50；新增单测 `internal/routing/servicecurve_test.go`（20 条，覆盖 ①样本不足⇒invalid 而非 0 ②双预算优先 ③max 比值 ④平局次序 ⑤prefix 不覆盖违约 ⑥拐点在线估计 ⑦基线冻结 ⑧关闭逐位一致 ⑨Explain 同口径 ⑩枚举冻结 ⑪无第二处 TPOT 除法）。**未改动任何既有 `FilterReason` 字符串、指标名或标签集、HTTP 契约与配置默认值。** |
 | 2026-09-27 | **上级裁决后的收口（R2 / R8 / 三条确认）**。① **R2 裁决：不授权修改 M2 既有序列。** 全局 Token 工作量预算（`routing.overload.token_budget_per_instance`）作为绑定约束时，M2 侧**继续报 `ReasonConcurrency`**；精确原因由访问日志 `queue_capacity_admission_reason` 表达（见 `api.md`）。该折衷登记为**已知口径折衷**，M2 一行未改。② **R8：短档 aging 不得把长档饿死**——放行顺序改为 **① 长档保底（`longCredit ≥ 1`）→ ② 老化 → ③ 事件定向 → ④ 短优先/长兜底**。**动机**：老化对长档是透支（归零 `longCredit`）、对短档无额度代价，而事件定向又排在保底之前，两个偏置叠加会让"一批已老化的短请求"把长请求无限期推后（实测：份额 0.5、5 个已老化短请求 + 1 个新鲜长请求，旧顺序把长请求推到**第 6 位**）。**长档老化的既有语义一字未改**（额度 < 1 时老化仍越过保底——那本来就是它唯一有意义的路径）。新增 `TestShortAgingDoesNotStarveLongCredit`（含上级要求的反证：关掉短档 aging 后长档位置与整条顺序必须**完全相同**），禁止事项 55。③ **确认 3：`MinKneeStreamFloor` 不可配置**——在契约正文里写明"配置里没有这个键、M0 也不应新增"，新增 `TestKneeFloorSurvivesConfiguredOneStream`（断言里写**字面量 2**，避免引用常量导致"把常量改成 1"也一起通过），禁止事项 56；同时把 **"M0 落地前仍可经信号层注入启用 knee"** 这条入口写进契约（两条启用入口的对照表）。④ **确认 1：锁外发布的理由写进禁止事项 50**（`s.mu → q.mu → s.mu` 自锁死），并声明"后续任何流动释放顺序前必须先读这条"。⑤ **确认 2：`Pick` 调用次数上界成为正式判据**，并给出三个可机器读取的面（访问日志字段 / 运行时 `QueueStats` / 测试日志里带 `M7-QUEUE-BOUND:` 前缀的单行记录）。**勘误**：该测试日志行**只在 `go test -v`（或该用例失败）时可见**——`go test` 对通过的包只打印一行 `ok`；验收命令已固定写成 `go test -count=1 -v -run TestQueueBoundCriterionIsMachineReadable ./internal/routing/ \| grep '^M7-QUEUE-BOUND:'`。逐请求的正式面是访问日志字段，不受 `-v` 影响。 |
-| 2026-09-27 | **第 5 步「分离式准入」+ 第 6 步「一次入队 + 容量释放精准唤醒」**。**第 5 步**：新增 `internal/routing/knee.go`（已登记进「允许读写」表）。① 新增 `KneeConfig`（挂在 `AdmissionConfig` 之下，`DefaultKneeConfig()`：`Enabled` **默认 false** / `DefaultStreams` 4 / `MinStreams` 2 / `MinSamples` 5 / `RequestFactor` 2 / `TokensPerStream` 2048）与包内常量 `MinKneeStreamFloor = 2`（**硬地板，不可配置**）。② 新增读取口 `KneeSource`（`KneeConcurrency(model, instanceID) (knee, samples, ok)`，由 m7-signals / M4 实现）+ `Scheduler.SetKneeSource`；`NewScheduler` 对 `reg` 做**类型断言自动接管**，信号层合并后 M12 一行都不用改。M7 **不自己估计** knee。③ 新增 `kneeEnabled` / `kneeStreamLimit` / `effectiveKneeStreamLimit` / `kneeBudgetFor` / `kneeFloorOf` 与只读口 `KneeSnapshot` / `KneeStreamLimits` / `KneeLimitsDescription` / `EffectiveAdmissionBudgetFor`。④ **样本不足 ⇒ 回退配置下界且 >= 2**（绝不停在 1）；`normalizeKneeConfig` 把低于地板的 `default_streams` / `min_streams` 收敛回 2；`effectiveKneeStreamLimit` 再兜底一次。⑤ **三项预算分离推导**（只在配置那一项为 0 时派生）：请求数 = `knee × request_factor`、Token 工作量 = `knee × tokens_per_stream`（long/xlong 按预计 decode token 计费）、解码流槽位 = `knee`（夹在配置上限与地板之间，且与 `reserved_decode_slots_long` 的短长分离叠加）。⑥ `controlObserveWithKnee`（新增形参 `kneeHint`，`controlObserve` 原样委托给 `kneeHint=0`，既有调用点与单测**一字未改**）：knee 生效时**地板抬到 max(MinSlots, kneeFloor)** 且 `initial_slots` 的"0 = 取 min_slots"老语义替换为"取校准后的 knee"——直接根治 `0 → min_slots → 1` 这条历史缺陷。⑦ 新增准入拒绝原因枚举（owner: m7-admit）`AdmissionRejectRequestBudget` / `AdmissionRejectTokenBudget` / `AdmissionRejectDecodeSlots` / `AdmissionRejectTokenRate` 与纯函数 `AdmissionRejectReasonOf` / `(*Decision).AdmissionRejectReason` / `(*Decision).AdmissionRejectReasons`：**请求数预算与 Token 预算的拒绝原因可区分、不合并**，且**不改任何既有 `FilterReason` 字符串、不新增任何 M2 标签值**。**第 6 步**：① `Queue` 新增 `Enqueue(ctx, class, dispatch) EnqueueOutcome` —— **只入队一次**，放行与"原子复检 + 选点 + 租约"是同一步；`QueueGrant` / `EnqueueOutcome`（含 `RedispatchAttempts` / `Reentries∈{0,1}` / `CapacityReason` / `CapacityAdmissionReason`）。② 新增 `CapacityRelease` 事件与 `Queue.PublishRelease` / `Scheduler.NotifyCapacityRelease`；`Lease` 新增 `lane` 字段（`newLeaseForClass`），`releaseReservation(instanceID, tokens, lane)` 在**计数减完之后、出锁之后**发布事件（顺序是共享契约 §6；出锁还有避免 `s.mu → q.mu → s.mu` 自锁死的必要理由）。③ **按 `(instance, lane)` 合并唤醒**；`QueryLane` 新增 `LaneUnspecified`（`String()` 返回 `unspecified`，`LaneOf` 永不产生它）；`QueueStats.ReleaseWakeups`（键 `<lane>|<coalesced>`）是 `routecache_capacity_release_wakeups_total{lane,coalesced}` 的数据源。④ **只唤醒对应 lane/tier** + 目标档为空时**回退**（work-conserving），以 `TargetedGrants` / `FallbackGrants` 分开计量。⑤ 复检次数上限 `routing.queue.max_redispatch_attempts`（默认 3）：`Pick` 调用次数 <= `1 + 上限`；普通放行（兜底节拍）**跳过刚入队未满一个 `retry_interval_ms` 的等待者**，避免盲试烧额度。⑥ **两档都老化**（`agedLaneLocked`），新增 `ShortAgedGrants`；`QueueStats` 新增 `TimedOut` / `ClientCanceled` / `RedispatchAttempts` / `RedispatchSucceeded` / `RedispatchFailed` / `ReleaseEvents` / `ReleaseCoalesced` / `ReleaseDropped`（`Canceled` 语义一字未改）。⑦ `queue.go` 的 `popNext(target, blindGate)` / `step(eventDriven)` / `deliver` / `abandon` / `timeout`：显式 `waiterState` 状态机保证"复检中途调用方离开"时**立刻归还租约**（否则并发名额与 Token 预留泄漏到 TTL）。⑧ **M11 编排**（`internal/api/server.go`）：`awaitRedispatch` 改为**单次 `Enqueue`**，新增访问日志字段 `queue_pick_calls` / `queue_redispatch_attempts` / `queue_capacity_reason` / `queue_capacity_admission_reason`，`queue_reentries` 恒为 0 或 1；新增 `Server.releaseWork`，在 M4 的 `WorkTicket.Finish` 旁调用 `NotifyCapacityRelease`（两处调用点）。⑨ **不新增任何 M0 键以外的开关**：knee 与队列新参数的 M0 清单见 REPORT.md；M2 侧**零改动**（新增指标仅 `routecache_capacity_release_wakeups_total`，由 m11-project 登记并透传 `QueueStats.ReleaseWakeups`）。⑩ **新增单测**：`internal/routing/knee_admission_test.go`（8 条）与 `internal/routing/queue_release_test.go`（8 条，含子用例），覆盖验收 ①~⑥ 与共享契约 §6；三条变异（忽略事件定向 / 永不采信在线 knee / 取消合并唤醒）均被对应用例抓到。 |
+| 2026-09-27 | **第 5 步「分离式准入」+ 第 6 步「一次入队 + 容量释放精准唤醒」**。**第 5 步**：新增 `internal/routing/knee.go`（已登记进「允许读写」表）。① 新增 `KneeConfig`（挂在 `AdmissionConfig` 之下，`DefaultKneeConfig()`：`Enabled` **默认 false** / `DefaultStreams` 4 / `MinStreams` 2 / `MinSamples` 5 / `RequestFactor` 2 / `TokensPerStream` 2048）与包内常量 `MinKneeStreamFloor = 2`（**硬地板，不可配置**）。② 新增读取口 `KneeSource`（`KneeConcurrency(model, instanceID) (knee, samples, ok)`，由 m7-signals / M4 实现）+ `Scheduler.SetKneeSource`；`NewScheduler` 对 `reg` 做**类型断言自动接管**，信号层合并后 M12 一行都不用改。M7 **不自己估计** knee。③ 新增 `kneeEnabled` / `kneeStreamLimit` / `effectiveKneeStreamLimit` / `kneeBudgetFor` / `kneeFloorOf` 与只读口 `KneeSnapshot` / `KneeStreamLimits` / `KneeLimitsDescription` / `EffectiveAdmissionBudgetFor`。④ **样本不足 ⇒ 回退配置下界且 >= 2**（绝不停在 1）；`normalizeKneeConfig` 把低于地板的 `default_streams` / `min_streams` 收敛回 2；`effectiveKneeStreamLimit` 再兜底一次。⑤ **三项预算分离推导**（只在配置那一项为 0 时派生）：请求数 = `knee × request_factor`、Token 工作量 = `knee × tokens_per_stream`（long/xlong 按预计 decode token 预留）、解码流槽位 = `knee`（夹在配置上限与地板之间，且与 `reserved_decode_slots_long` 的短长分离叠加）。⑥ `controlObserveWithKnee`（新增形参 `kneeHint`，`controlObserve` 原样委托给 `kneeHint=0`，既有调用点与单测**一字未改**）：knee 生效时**地板抬到 max(MinSlots, kneeFloor)** 且 `initial_slots` 的"0 = 取 min_slots"老语义替换为"取校准后的 knee"——直接根治 `0 → min_slots → 1` 这条历史缺陷。⑦ 新增准入拒绝原因枚举（owner: m7-admit）`AdmissionRejectRequestBudget` / `AdmissionRejectTokenBudget` / `AdmissionRejectDecodeSlots` / `AdmissionRejectTokenRate` 与纯函数 `AdmissionRejectReasonOf` / `(*Decision).AdmissionRejectReason` / `(*Decision).AdmissionRejectReasons`：**请求数预算与 Token 预算的拒绝原因可区分、不合并**，且**不改任何既有 `FilterReason` 字符串、不新增任何 M2 标签值**。**第 6 步**：① `Queue` 新增 `Enqueue(ctx, class, dispatch) EnqueueOutcome` —— **只入队一次**，放行与"原子复检 + 选点 + 租约"是同一步；`QueueGrant` / `EnqueueOutcome`（含 `RedispatchAttempts` / `Reentries∈{0,1}` / `CapacityReason` / `CapacityAdmissionReason`）。② 新增 `CapacityRelease` 事件与 `Queue.PublishRelease` / `Scheduler.NotifyCapacityRelease`；`Lease` 新增 `lane` 字段（`newLeaseForClass`），`releaseReservation(instanceID, tokens, lane)` 在**计数减完之后、出锁之后**发布事件（顺序是共享契约 §6；出锁还有避免 `s.mu → q.mu → s.mu` 自锁死的必要理由）。③ **按 `(instance, lane)` 合并唤醒**；`QueryLane` 新增 `LaneUnspecified`（`String()` 返回 `unspecified`，`LaneOf` 永不产生它）；`QueueStats.ReleaseWakeups`（键 `<lane>|<coalesced>`）是 `routecache_capacity_release_wakeups_total{lane,coalesced}` 的数据源。④ **只唤醒对应 lane/tier** + 目标档为空时**回退**（work-conserving），以 `TargetedGrants` / `FallbackGrants` 分开计量。⑤ 复检次数上限 `routing.queue.max_redispatch_attempts`（默认 3）：`Pick` 调用次数 <= `1 + 上限`；普通放行（兜底节拍）**跳过刚入队未满一个 `retry_interval_ms` 的等待者**，避免盲试烧额度。⑥ **两档都老化**（`agedLaneLocked`），新增 `ShortAgedGrants`；`QueueStats` 新增 `TimedOut` / `ClientCanceled` / `RedispatchAttempts` / `RedispatchSucceeded` / `RedispatchFailed` / `ReleaseEvents` / `ReleaseCoalesced` / `ReleaseDropped`（`Canceled` 语义一字未改）。⑦ `queue.go` 的 `popNext(target, blindGate)` / `step(eventDriven)` / `deliver` / `abandon` / `timeout`：显式 `waiterState` 状态机保证"复检中途调用方离开"时**立刻归还租约**（否则并发名额与 Token 预留泄漏到 TTL）。⑧ **M11 编排**（`internal/api/server.go`）：`awaitRedispatch` 改为**单次 `Enqueue`**，新增访问日志字段 `queue_pick_calls` / `queue_redispatch_attempts` / `queue_capacity_reason` / `queue_capacity_admission_reason`，`queue_reentries` 恒为 0 或 1；新增 `Server.releaseWork`，在 M4 的 `WorkTicket.Finish` 旁调用 `NotifyCapacityRelease`（两处调用点）。⑨ **不新增任何 M0 键以外的开关**：knee 与队列新参数的 M0 清单见 REPORT.md；M2 侧**零改动**（新增指标仅 `routecache_capacity_release_wakeups_total`，由 m11-project 登记并透传 `QueueStats.ReleaseWakeups`）。⑩ **新增单测**：`internal/routing/knee_admission_test.go`（8 条）与 `internal/routing/queue_release_test.go`（8 条，含子用例），覆盖验收 ①~⑥ 与共享契约 §6；三条变异（忽略事件定向 / 永不采信在线 knee / 取消合并唤醒）均被对应用例抓到。 |
 | 2026-09-27 | **修复 A4 / A4-前置（`saved_prefill_ms` 单价量纲）/ D2（有效等待上限）/ D1（DRR 推翻预算分层）/ F11（释放顺序）五项**（全部落在 M7 `internal/routing`，M0 新增两键）。<br>① **A4 tie 键改读门控后的亲和度**：`service_curve` 模式的第四层（tie 定序）此前读 `PrefixSavingTokens` 字段，而该字段由**未门控**的 `AffinityRaw × PromptTokens` 折算 ⇒ 四层门控（`AffinityGate` × `affinity_override` 系数 × 热点前缀份额 × 前缀收益闸）只乘进 `AffinityNorm`，因此 `affinity_override.break_ratio`（"打破同前缀堆积"）对选点顺序**零影响**。现在排序键由 `ScoreBreakdown.TieSavingTokens()`（= `AffinityNorm × PromptTokens`）**现算**，两个赋值点（`Pick` / `Explain`）都改填门控值。**这是一次行为变更**：`AffinityGate` 在 `affinity_override.enabled=false` 时**也照常相乘**，因此即便从未开启覆盖层，本模式的 tie 次序也变了；回退口是 `ServiceCurveConfig.TieSavingUsesRawAffinity`（零值 = 新口径；置真则在排序点当场用 `AffinityRaw` 现算，逐位恢复改动前的排序）。**验收判据是"同前缀落点分布确实改变"，不是 `?explain=` 的 `affinity_effective` 变了**（后者在修复前就已经是 0）。<br>② **单价分母塌缩**：`prefix_saving_ms = 命中 token × 单价`，而 `prefixBenefitOf` 的单价此前取 M4 的 `EWMAPrefillMSPerToken`（TTFT / **全量** prompt token，含命中部分）⇒ 在 ~99.9% 命中的负载上被摊薄一个数量级。现在单价只从**通过 `TimingPolicy` 判定的边际样本**取：逐请求 `prompt_n ≥ 下限`（`ObservePrefixHit`）→ M12 注入的聚合边际单价（要求有样本）→ **拒绝读数**（`Valid=false` ⇒ 不得据此撤销打破）。实测拒绝依据：同机同模型 `prompt_n=1137` 单价 0.5187 ms/token、`prompt_n=1` 单价 22.956 ms/token，**相差 44 倍**（`1139 × 22.956 = 26,147 ms` vs 诚实 ≈ 590 ms）。<br>③ **D2 有效等待上限**：`QueueConfig.MaxRedispatchAttempts` 的未配置语义由"常数 3"改为 `max(ceil(max_wait_ms / retry_interval_ms) + 1, 3)`（`derivedRedispatchAttempts`）。修复前 `max_wait_ms=4000` 下请求在 **51–102 ms** 就被 503（复检额度 3 × 节拍 50 ms），配置承诺的窗口形同虚设。显式写下的值原样生效 ⇒ 写 3 即逐位恢复旧行为。<br>④ **D1 fair-share 归位到 tier-3**：`service_curve` 模式下**不再**执行选点后的 `fairShareChoose` 改写（此前可把首选改派给双预算**都违约**的实例：实测 42 次里 21 次落到 `both_over_budget`，`cost` 1.42 vs 0.72）。DRR 仍然作为第四层的一个平局键（赤字降序），只是结构上不可能跨层推翻预算分层；其余三种策略（加权成本 / 容量感知 / 预计完成时间）语义**一字未改**。<br>⑤ **F11 释放顺序**：新增 `Scheduler.FinishWork`，把"减少计数"与"发布释放事件"合成**同一次调用**；`Queue.PublishRelease` 收回包内（`publishRelease`），M7 之外的模块无法独立发布。"先释放后唤醒"不再由注释保证，而由 `m7_fix_verification_test.go` 的 `TestF11ReleaseNeverPublishesBeforeDecrement`（源码扫描 + 行为探针）机器判定。<br>**M0 新增两键**：`routing.queue.max_redispatch_attempts`、`routing.timing.min_prompt_tokens_for_unit_rate`（见 `docs/interfaces/config.md`）。<br>**未越界**：`internal/api` 与 `config/*.yaml` 未改动（另有写入者持有）。<br>**需求登记（需别的模块落地）**：Ⅰ M11 把 `s.releaseWork` 里的 `if work != nil { work.Finish() }` + `s.sched.NotifyCapacityRelease(endpointID, class)` 两处换成**一行** `s.sched.FinishWork(work, endpointID, class)`（否则 F11 的原子性在编排层仍不成立）；Ⅱ M11 在流式收尾解析 `timings` 后调用 `Scheduler.ObservePrefixHit(instanceID, ParsePerRequestTimings(body))`（否则单价来源为空 ⇒ 收益闸恒不软化 ⇒ 打破照常生效，但 `prefix_saving_ms` 诊断面为空）；Ⅲ M12 把 `routing.queue.max_redispatch_attempts` 接进 `qc.MaxRedispatchAttempts`、把 `routing.timing.min_prompt_tokens_for_unit_rate` 接进 `routing.Config.Timing`（当前 M0 只解析 + 校验，未装配）；Ⅳ `ServiceCurveConfig.TieSavingUsesRawAffinity` 尚无 M0 键（跨模块，本模块不自行添加）。 |
 | 2026-09-27 | **尾保护「可退出」彻底修订（四条退出路径 + 同口径信号 + 样本/陈旧闸 + 占比判据）+ 新增「前缀缓存 × 负载」联合决策（第 8 项）**。① **退出路径由 2 条扩到 4 条**（见「尾延迟保护」一节）：① 比值恢复（原有，只在**同口径**时才有意义）；② **零负载 / 队列为空 ⇒ 立即恢复**（不受 `hold_ms` 约束——没有积压可排空时保护态没有对象，而代价是真实的）；③ **恢复条件已被证明不可达**（保护期内比值下界连续 `guardStallWindows(=3)` 个有效窗口未刷新且仍高于恢复阈值 ⇒ 继续等待**不可能**产生正面证据）；④ 绝对上界 `hold_ms × 6` 兜底。③ 是本修订的核心：它把"吸收态"从"等满 60 秒"缩短到"证明它没用"，并且**在信号完全缺失时也生效**（旧实现要求 `Valid` 为真才走得到退出分支 ⇒ 信号饥饿 + 保护态是第二个吸收态）。② **分子与分母必须同口径**：新增 `PureTPOTSource` 注入点消费 B15 §1 的 `DecodeObservation` 只读投影（`tpot_pure_ms = decode_ms / max(completion_tokens-1,1)`，**M7 一次都不做这个除法**）；不可用时退回块口径窗口并置 `CrossUnit=true`（有标记的降级路径）。明确**禁止**用 `Signals.InstantTPOTTokenMS` 顶替（它是 M4 的第二处折算点）。③ **可达性判据**：新增纯函数 `RecoveryRatioReachable(tg, floorMS, baselineMS)`（`floor/baseline + 0.02 < recovery`），并在运行时跟踪 `guardMinRatio` / `guardStall`，诊断面给出 `recovery_reachable`（"**已经观测到**满足阈值的比值"）。本机四组数：块口径 `0.71608 / 0.76712` 不可达；Token 口径 `0.52186 / 0.42685` 可达。④ **样本与陈旧闸**：有效样本 = 有限且严格为正（NaN/±Inf/≤0 一律剔除——旧实现只判 `raw <= 0`，**整窗 NaN 会被判成"一直稳定"并驱动加性升**）；Token 口径最少 2 个样本（块口径保持 1，刻意的向后兼容）；基线陈旧（复用 `stalenessFull = 20s`）时**不降级**，零时刻按陈旧处理。两条闸都作用在**推进连续恶化计数**这一步上，而不只是拦住最后的赋值。⑤ **占比判据**：新增 `ControlStateView.FloorSamples` / `FloorShare`（槽位处于下界的样本占比）与 `WorsenSamples` / `RatioFloor` / `GuardStall` / `GuardCrossUnit` / `EffectiveRecovery`；`TestSlotsFloorShareStaysBounded` 在构造序列上断言 `GuardEntries ≥ 10`、`GuardExits == GuardEntries`、`FloorShare ≤ 0.25`、最长连续段 ≤ 一个循环（旧实现下占比 ~1.0）。⑥ **退出当次调用不再进入 AIMD**（`guardExitedThisCall` 早退 + `lastAdjustAt` 生效）：修 B12 实测的"19 次有界退出而面末槽位仍是 1"。⑦ **归因枚举**：新增 `guard_state`（`normal`/`tail_guard`/`amp_guard`）与 `transition_reason`（11 个取值，**逐字取自 B15 §5**），**同一次判定里进入优先**（进入与"压到在途水平"同处发生，后者不得覆盖 `enter_worsen_streak`）。⑧ **第 8 项**：新增 `internal/routing/prefix_benefit.go`——按后端自报计数器记录**实际命中** token 增量（重置/回绕不产生负收益、计数器缺失不记 0）、折算 `prefix_saving_ms = 命中 × prefill_ms_per_token`、与既有同口径 `decode_pressure_ms` 求比值，`ratio ≥ 1` 时**撤销**压力判据的降权/打破（收益闸，不新增 `Mode` 取值、**过载档不参与软化**）；热点前缀做**软归属** `factor = clamp01(cap/share)`、`cap = (1/cluster_size) × (1+cumulative_share_margin)`（**复用既有键，不新增 M0 键**），只缩放亲和奖励、不剔除实例；前缀标识经可选接口 `PrefixKeyProvider` 消费（M7 不重算哈希；未实现时整层退化为不生效）。⑨ **诊断面（纯新增字段）**：`/debug/instances` 每个实例新增 `slots` / `slots_floor_share` / `slots_floor_samples` / `guard_state` / `transition_reason` / `sample_count` / `baseline_age_ms` 四元组与 `control` / `prefix_joint` 两个对象；`?explain=` 每个候选新增 `affinity_pressure_penalty`（= 生效惩罚系数，与既有 `affinity_override_factor` 同一个数）/ `prefix_hit_tokens` / `prefix_saving_ms` / `prefix_saving_pressure_ratio` / `prefix_saving_ratio_valid` / `affinity_hot_share_factor` / `affinity_benefit_softened_total`。**既有字段名与含义一个都没改。** ⑩ **不新增任何 M0 配置键**；新增的包内常量（`guardStallWindows`、`guardRecoveryFloorMargin`、`controlMinTokenTailSamples`、`controlMinBlockTailSamples`、`prefixShareDecay`、`prefixShareMinSamples`、`prefixSavingBreakEven`、`DefaultPrefixSpilloverTokens`）都带取值依据。⑪ **向后兼容**：三个控制器与联合层默认全关；关闭时 `Enabled=false`、槽位与生效预算恒等于配置值、`ControlSnapshot()` / `PrefixControlSnapshot()` 均为空、亲和有效值**浮点位相等**（`math.Float64bits`）。⑫ **新增单测** `internal/routing/control_exit_test.go`（11 条）与 `internal/routing/prefix_benefit_test.go`（10 条）；**修改既有单测 6 处**并在用例内逐条写明原因（详见下条）。 |
 | 2026-09-27 | **⚠️ 契约修订：保护态的"最短保持"语义收窄为"有负载时的最短保持"**。零负载 / 队列为空时保护态**立即**释放（`exit_signal_recovered`）。这是上一条 ② 的直接后果，它改变了三条既有单测的**前提**（不是断言）：`TestTailGuardHoldsThenRecoversGradually`、`TestTailGuardEntrySemanticsAndRatioPathUnchanged`、`TestTailGuardBoundedHoldEscapesPinnedFloor` 原先把实例留在**零在途**状态去测保持时间与有界保持——在新语义下进入后的第一次判定就会（正确地）因空闲而退出。修法是**给这些用例加上真实的在途请求**（`OnRequestStart` × 2），并把"进入即压到 `max(inflight, MinSlots)`"的断言值从 `MinSlots` 改为实际在途数——**进入语义一字未改**，改的是用例构造的场景。另有 `TestAdaptiveRespectsCooldown` 把冷却从 60s 收到 1.5s（它把虚拟时钟向前推 2 分钟，而陈旧阈值是墙钟 20s，两者会互相干扰）。**这是行为的真实变化，不是测试适配**：`hold_ms` 的防抖动语义以"有积压可抖"为前提。 |
@@ -2329,3 +2440,5 @@ M7 为显式启用的 `PredictionGuardConfig` 维护 backend identity × `Output
 | 2026-09-25 | **新增 decode 负载成本项（TPOT 感知路由）**：`Weights` 新增 `TPOT` / `DecodeQueue` / `DecodeTokens` / `LongRequest`（默认全 0 = 关闭，`Sum()` 计入）；`Config` 新增 `TPOTNormalizeMS`（默认 50）/ `DecodeQueueNormalize`（16）/ `DecodeTokensNormalize`（2048）；`ScoreBreakdown` 新增四个 `*Norm`、四个 `*Valid`、四个 `Raw*` 与 `TPOTSource`；`Contribution` 新增 `ewma_tpot` / `decode_queue` / `decode_tokens` / `long_request` 四个键。冻结语义：信号缺失一律取 0.5（不确定）且 `*Valid=false`，**绝不当 0**；TPOT 来源按 `ewma → backend → cluster → none` 四级回退；TPOT 样本陈旧（超过 `stalenessFull`）时线性回退到集群中位数（依据 M4 的 `LastDecodeSampleAt`，与 TTFT 分开）。**向后兼容由测试保证**：四项权重为 0 时贡献精确为 0、`Sum()` 仍为 1.0，成本分与选点与改动前逐位一致。 |
 | 2026-09-22 | 修复 D9：M0、M12 的 `cumulative_share_margin` 注释与本模块默认值统一为 0（关闭）。 |
 | 2026-09-20 | 首次编写。冻结契约：两阶段调度（硬过滤 → 成本评分）；`DefaultWeights()` 前五项和为 1.0、`PrefixAffinity` 为减号奖励项；`DefaultConfig()` 的 11 项默认值（含 `CumulativeShareMargin = 0`、`ContextHardRatio = 0.90`、`ExplorationBonus = 0.02`）；`ErrNoEndpoint`（502）与 `ErrAllAtCapacity`（503/429）语义分离；`Lease` 必须配对释放且 `Commit`/`Cancel` 幂等、`Commit` 后 `Cancel` 不减计数；`Pick` 只读（除 `TryHalfOpen` 与预留）；`Decision.Candidates`/`Rejected` 不得删除；五个 `FilterReason` 字符串值为 M2 标签口径；`AffinityProvider` 返回值 0~1 且必须经负载门控缩放；`round_robin` 为不读信号的对照基线。 |
+
+- 2026-11-29 SLO 名额检查与请求类别使用同一份热更新快照。`ppu32k` 使用严格余量。显式补位模式识别 Gold 到达突发，保护延续到该突发的在途租约结束及配置的间隔窗口。

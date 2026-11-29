@@ -298,7 +298,7 @@ func NewHTTPAdapterWithPool(headerTimeout time.Duration, maxIdleConns, maxIdleCo
 		maxIdleConnsPerHost = 64
 	}
 	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		Proxy: ProxyUnlessLoopback,
 		DialContext: boundedDialContext((&net.Dialer{
 			Timeout:   5 * time.Second,
 			KeepAlive: 30 * time.Second,
@@ -314,10 +314,10 @@ func NewHTTPAdapterWithPool(headerTimeout time.Duration, maxIdleConns, maxIdleCo
 		// 流式响应需要及时把字节交给上层，禁用自动压缩以免引入缓冲。
 		DisableCompression: true,
 		ForceAttemptHTTP2:  true,
-		// 32 KiB covers a burst of SSE frames without a syscall per chunk.
-		// net/http returns bytes already read; it does not wait to fill this.
-		ReadBufferSize:  32 << 10,
-		WriteBufferSize: 32 << 10,
+		// HTTP/1 allocates both buffers per connection. Streaming reads still
+		// return available bytes without waiting to fill the buffer.
+		ReadBufferSize:  8 << 10,
+		WriteBufferSize: 8 << 10,
 		MaxConnsPerHost: maxConnsPerHost,
 	}
 	return &HTTPAdapter{
@@ -394,6 +394,7 @@ func (a *HTTPAdapter) Do(ctx context.Context, endpointID, baseURL string, body [
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
+	SetBearerToken(req, apiKeyFromContext(ctx))
 	if stream {
 		req.Header.Set("Accept", "text/event-stream")
 	}
@@ -463,6 +464,7 @@ func (a *HTTPAdapter) Health(ctx context.Context, endpointID, baseURL string) er
 	if err != nil {
 		return err
 	}
+	SetBearerToken(req, apiKeyFromContext(ctx))
 	resp, err := a.client.Do(req)
 	if err != nil {
 		if errors.Is(err, ErrUpstreamRedirect) {
@@ -522,18 +524,15 @@ var ErrClientGone = errors.New("客户端已断开连接")
 // IsClientGone 判断错误是否由客户端断开引起。
 func IsClientGone(err error) bool { return errors.Is(err, ErrClientGone) }
 
-// sseReaderPool 复用 64KiB 的 SSE 行缓冲。每个上游流以前都新建一块，
+// sseReaderPool 复用 32KiB 的 SSE 行缓冲。ReadBytes 可跨多个缓冲区读完整行。
+// 每个上游流以前都新建一块，
 // 5000 RPS 下这是每秒上百兆的短命分配。缓冲只活在单次读取里，
 // 归还前 Reset 到空 reader，避免把上一个响应体留在池里。
 var sseReaderPool = sync.Pool{
 	New: func() any {
-		return bufio.NewReaderSize(emptySSEReader{}, 64<<10)
+		return bufio.NewReaderSize(nil, 32<<10)
 	},
 }
-
-type emptySSEReader struct{}
-
-func (emptySSEReader) Read([]byte) (int, error) { return 0, io.EOF }
 
 // NewSSEReader 构造带缓冲的 SSE 行读取器。
 // 用完必须调用 ReleaseSSEReader，否则缓冲不会回到池里（退化为原先的一次分配）。
@@ -548,6 +547,6 @@ func ReleaseSSEReader(br *bufio.Reader) {
 	if br == nil {
 		return
 	}
-	br.Reset(emptySSEReader{})
+	br.Reset(nil)
 	sseReaderPool.Put(br)
 }

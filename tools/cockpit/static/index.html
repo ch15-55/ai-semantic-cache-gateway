@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RouteCache Cockpit v3.0</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="/v2.css">
+  <link rel="stylesheet" href="/v3.css">
+  <script src="/app.js" defer></script>
+  <script src="/v2.js" defer></script>
+  <script src="/v3.js" defer></script>
+</head>
+<body>
+<aside id="side">
+  <a class="brand" href="#monitor">
+    <span class="logo"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M7 8h14l5 5v5l-5 4H7V8Zm7 6v8m0-8h12M7 27h14" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></span>
+    <span><strong>RouteCache</strong><small>Cockpit v3.0</small></span>
+  </a>
+  <nav aria-label="控制台导航">
+    <p>运行控制</p>
+    <a href="#monitor" data-tab="monitor"><span>◈</span>实时监控</a>
+    <a href="#v3" data-tab="v3"><span>▥</span>集群与预算</a>
+    <a href="#preflight" data-tab="preflight"><span>◎</span>拓扑与预检</a>
+    <a href="#gateway" data-tab="gateway"><span>◫</span>网关运维</a>
+    <p>压测与答辩</p>
+    <a href="#bench" data-tab="bench"><span>⌁</span>压测编排</a>
+    <a href="#chat" data-tab="chat"><span>▱</span>对话沙盒</a>
+    <a href="#theater" data-tab="theater"><span>▷</span>答辩剧场</a>
+    <a href="#history" data-tab="history"><span>▤</span>历史与证据</a>
+  </nav>
+  <div class="side-bottom">
+    <div class="side-state"><span class="lamp" id="connection-lamp"></span><div><strong>控制台连接</strong><small id="connection-text">正在连接</small></div></div>
+    <button id="auth-open" class="quiet" type="button">管理令牌</button>
+  </div>
+</aside>
+<main id="main">
+  <header class="top"><div>现场控制 <span class="crumb">/</span> <strong id="page-label">实时监控</strong></div><div class="top-right"><span id="clock">—</span><button type="button" class="quiet" id="fullscreen">全屏投映 <span aria-hidden="true">⛶</span></button></div></header>
+
+  <section id="page-monitor">
+    <div class="hero">
+      <div class="hero-text">
+        <div class="hero-state"><span class="lamp" id="gateway-lamp"></span><span id="gateway-telemetry">等待网关数据</span></div>
+        <h1>RouteCache 现场指挥台</h1>
+        <div class="hero-meta"><span id="hero-model">模型 —</span><span id="hero-nodes">副本 —</span><span>每秒采样</span></div>
+      </div>
+      <svg class="topology-art" viewBox="0 0 520 142" fill="none" aria-hidden="true">
+        <defs><linearGradient id="wire"><stop stop-color="#234258"/><stop offset="1" stop-color="#318479"/></linearGradient></defs>
+        <g stroke="url(#wire)" stroke-width="1.5"><path d="M116 70h72l30-47h176M116 70h88l23-16h167M116 70h88l23 16h167M116 70h72l30 47h176"/><path d="M35 70h40m351-47h48m-48 31h35m-35 32h52m-52 31h28" stroke-dasharray="3 5"/></g>
+        <rect x="76" y="47" width="63" height="46" rx="5" fill="#122733" stroke="#47c7ad"/><rect x="83" y="54" width="49" height="32" rx="2" stroke="#2e6d66"/>
+        <path d="m93 72 5-8 7 10 6-7 5 4h6" stroke="#64ead0" stroke-width="1.7" stroke-linecap="round"/>
+        <g fill="#152a37" stroke="#377b77"><rect x="394" y="13" width="33" height="20" rx="3"/><rect x="394" y="44" width="33" height="20" rx="3"/><rect x="394" y="76" width="33" height="20" rx="3"/><rect x="394" y="107" width="33" height="20" rx="3"/></g>
+        <g fill="#70e5bf"><circle cx="418" cy="23" r="2"/><circle cx="418" cy="54" r="2"/><circle cx="418" cy="86" r="2"/><circle cx="418" cy="117" r="2"/></g>
+        <g stroke="#3e6572"><path d="M400 23h10m-10 31h10m-10 32h10m-10 31h10"/></g>
+      </svg>
+      <a class="button primary" href="#preflight">拓扑预检 <span aria-hidden="true">↗</span></a>
+    </div>
+
+    <div class="kpis" aria-label="实时关键指标">
+      <article class="metric"><div>实时吞吐 <span class="tag">RPS</span></div><strong id="kpi-rps">—</strong><small>成功请求 / 秒</small></article>
+      <article class="metric"><div>首字时延 <span class="tag">P99</span></div><strong id="kpi-ttft">—</strong><small>TTFT · ms</small></article>
+      <article class="metric"><div>解码时延 <span class="tag">TPOT</span></div><strong id="kpi-tpot">—</strong><small>有效样本均值 · ms/tok</small></article>
+      <article class="metric"><div>缓存命中</div><strong id="kpi-hit">—</strong><small id="kpi-layers">L1 — · L2 — · L3 —</small></article>
+      <article class="metric"><div>副本均衡 <span class="tag">CV</span></div><strong id="kpi-cv">—</strong><small>近 30 秒实例请求分布</small></article>
+      <article class="metric"><div>错误与拒绝</div><strong id="kpi-errors">—</strong><small>5xx / 429 / L3 熔断跳过</small></article>
+    </div>
+
+    <article class="panel compare-bar">
+      <div><h2>30/20 目标进度</h2><small id="baseline-label">等待 Direct 基线</small></div>
+      <div class="bar-group"><div><span>TTFT P99 降幅</span><strong id="live-ttft">—</strong></div><progress id="bar-ttft" max="30" value="0" aria-label="TTFT P99 目标进度"></progress><small>目标 ≥ 30%</small></div>
+      <div class="bar-group"><div><span>TPOT 降幅</span><strong id="live-tpot">—</strong></div><progress id="bar-tpot" max="20" value="0" aria-label="TPOT 目标进度"></progress><small>目标 ≥ 20%</small></div>
+      <span class="badge" id="live-badge">待对照</span>
+    </article>
+
+    <div class="section-title"><h2>v3.0 引擎遥测</h2><span>Gateway /metrics · /debug</span></div>
+    <div id="engine-v2" class="engine-grid" aria-label="v3.0 引擎遥测">
+      <article class="panel engine-card"><div class="panel-head"><h3>KV 事件精确同步</h3><span class="lamp" id="kv-lamp"></span></div><div id="engine-kv">等待采样</div></article>
+      <article class="panel engine-card"><div class="panel-head"><h3>软 PD 防干扰分流</h3></div><div id="engine-pd">等待采样</div></article>
+      <article class="panel engine-card"><div class="panel-head"><h3>SLO Goodput</h3></div><div id="engine-slo">等待采样</div></article>
+      <article class="panel engine-card"><div class="panel-head"><h3>Agent 工具与混合 L3</h3></div><div id="engine-tool">等待采样</div></article>
+    </div>
+
+    <div class="section-title"><h2>实时趋势</h2><span>最近 120 秒 <span class="circle-sep">·</span> <span id="sample-time">未采样</span></span></div>
+    <div class="charts-grid">
+      <article class="panel chart"><div class="panel-head"><h3>吞吐与在途并发</h3><div id="legend-flow" class="legend"></div></div><canvas id="chart-flow" aria-label="吞吐与在途并发趋势"></canvas></article>
+      <article class="panel chart"><div class="panel-head"><h3>TTFT 分位趋势</h3><div id="legend-ttft" class="legend"></div></div><canvas id="chart-ttft" aria-label="TTFT P50 P95 P99 趋势"></canvas></article>
+      <article class="panel chart"><div class="panel-head"><h3>缓存层命中率</h3><div id="legend-cache" class="legend"></div></div><canvas id="chart-cache" aria-label="L1 L2 L3 命中率堆叠趋势"></canvas></article>
+      <article class="panel chart"><div class="panel-head"><h3>各副本在途与 KV</h3><div id="legend-replicas" class="legend"></div></div><canvas id="chart-replicas" aria-label="各副本在途与 KV 使用率趋势"></canvas></article>
+    </div>
+    <div class="section-title"><h2>副本热力</h2><span>网关实例与上游采集信号</span></div>
+    <div id="replicas" class="replica-grid"><div class="empty">等待 /debug/instances</div></div>
+  </section>
+
+  <section id="page-v3" aria-labelledby="v3-title" hidden>
+    <div class="v3-heading">
+      <div>
+        <h1 id="v3-title">v3.0 商业化与集群全景</h1>
+        <p class="v3-meta"><span id="v3-sample">等待遥测采样</span><span id="v3-generation">配置代次 —</span></p>
+      </div>
+      <a class="button" href="#v3-operations" id="v3-jump">在线控制面 ↓</a>
+    </div>
+    <div class="v3-engines" aria-label="v3.0 实时引擎态势">
+      <article class="panel v3-engine"><h2>智能级联路由</h2><div id="v3-cascade">等待采样</div></article>
+      <article class="panel v3-engine"><h2>分布式协同与 L3 池</h2><div id="v3-cluster">等待采样</div></article>
+      <article class="panel v3-engine"><h2>物理 PD 与 SLO</h2><div id="v3-pd">等待采样</div></article>
+      <article class="panel v3-engine"><h2>多协议与 CoT</h2><div id="v3-protocols">等待采样</div></article>
+      <article class="panel v3-engine v3-pii-card"><h2>流式 PII 脱敏</h2><div id="v3-pii">等待采样</div></article>
+    </div>
+
+    <article class="panel v3-ledger" aria-labelledby="v3-ledger-title">
+      <div class="v3-panel-head">
+        <div>
+          <h2 id="v3-ledger-title">租户预算账本</h2>
+          <p class="v3-meta"><span id="v3-budget-date">等待账本采样</span><span id="v3-budget-denied"></span></p>
+        </div>
+        <button id="v3-budget-refresh" type="button">刷新账本</button>
+      </div>
+      <div class="table-wrap">
+        <table class="v3-table" aria-label="租户预算账本">
+          <thead><tr><th scope="col">租户</th><th scope="col">已用 / 日限额 USD</th><th scope="col">状态</th><th scope="col">剩余 USD</th><th scope="col">缓存节省 USD</th><th scope="col">未结算 USD</th><th scope="col">当前 TPM / 上限</th></tr></thead>
+          <tbody id="v3-budget-rows"><tr><td colspan="7">等待网关账本</td></tr></tbody>
+        </table>
+      </div>
+    </article>
+
+    <div class="section-title" id="v3-operations"><h2>在线控制面</h2><span id="v3-operations-status"></span></div>
+    <div class="v3-operations">
+      <article class="panel v3-operation">
+        <div class="v3-panel-head"><h3>RAG 精准标签失效</h3></div>
+        <form id="v3-tags-form" autocomplete="off">
+          <label>租户<input name="tenant" placeholder="租户名称"></label>
+          <label>标签<input name="tags" placeholder="doc:alpha, doc:beta" required></label>
+          <div><button id="v3-tags-submit" class="primary" type="submit">执行精准失效</button></div>
+        </form>
+        <div class="v3-result" id="v3-tags-receipt" aria-live="polite" hidden></div>
+      </article>
+      <article class="panel v3-operation">
+        <div class="v3-panel-head"><h3>受控零停机热更新</h3></div>
+        <form id="v3-reload-form" autocomplete="off">
+          <div class="v3-buttons">
+            <button class="quiet" id="v3-preset-weights" type="button">调度权重示例</button>
+            <button class="quiet" id="v3-preset-concurrency" type="button">并发上限示例</button>
+          </div>
+          <label>JSON 补丁<textarea id="v3-patch" name="patch" rows="5" spellcheck="false" required placeholder='{"routing":{"weights":{"concurrency":0.45}}}'></textarea></label>
+          <div class="v3-buttons">
+            <button id="v3-reload-submit" class="primary" type="submit" value="apply">应用热更新</button>
+            <button id="v3-reload-validate" type="submit" value="validate">预校验</button>
+          </div>
+        </form>
+        <div class="v3-result" id="v3-reload-receipt" aria-live="polite" hidden></div>
+        <div class="v3-result" id="v3-reload-feedback" aria-live="polite" hidden></div>
+      </article>
+    </div>
+  </section>
+
+  <section id="page-preflight" hidden>
+    <div class="page-title"><h1>拓扑与预检</h1><button id="preflight-run" class="primary" type="button">执行全链路预检</button></div>
+    <article class="panel v2-panel" id="autotune-panel">
+      <div class="v2-heading">
+        <div><h2>PPU 32K 自动校准</h2><p id="autotune-guidance">先确认重复类型与侧车算力再执行校准。32K 长请求使用保守并发，并按现场时延延长探测窗口。</p></div>
+        <span class="badge" id="autotune-state" role="status">待启动</span>
+      </div>
+      <form id="autotune-form" class="v2-controls">
+        <label>并发档<input name="levels" value="1, 4, 8, 16" maxlength="22" required></label>
+        <label>每档秒数<input name="seconds" type="number" min="1" max="30" value="12" required></label>
+        <button class="primary" id="autotune-start" type="submit">开始校准</button>
+        <button id="autotune-cancel" type="button" disabled>取消</button>
+      </form>
+      <ol id="autotune-steps" class="tune-steps" aria-label="校准步骤"></ol>
+      <div id="autotune-results" hidden></div>
+      <div class="v2-controls v2-footer">
+        <label>历史回执<select id="autotune-history"><option value="">当前运行</option></select></label>
+        <button class="primary" id="autotune-apply" type="button" disabled>一键应用并重启网关</button>
+      </div>
+    </article>
+    <form id="site-form" class="panel">
+      <div class="panel-head"><h2>现场拓扑</h2><span id="site-state" class="dim" role="status"></span></div>
+      <div class="form-grid">
+        <label>Gateway 地址<input name="gateway" required placeholder="http://127.0.0.1:18090"></label>
+        <label>模型名<input name="model" required></label>
+        <label>Gateway API Key<input name="gateway_key" type="password" autocomplete="new-password"></label>
+        <label>Gateway 管理密钥<input name="gateway_admin_key" type="password" autocomplete="new-password"></label>
+        <fieldset class="span-2 nodes-form"><legend>Direct 副本地址</legend><label>origin-0<input name="origin-0" required></label><label>origin-1<input name="origin-1"></label><label>origin-2<input name="origin-2"></label><label>origin-3<input name="origin-3"></label></fieldset>
+        <label>Direct Key<input name="direct_key" type="password" autocomplete="new-password"></label>
+        <label>Redis Stack 地址<input name="redis" placeholder="127.0.0.1:6379"></label>
+        <label>Redis 密码<input name="redis_key" type="password" autocomplete="new-password"></label>
+        <label>BGE Embedding 地址<input name="embedding" placeholder="http://127.0.0.1:8101/v1/embeddings"></label>
+        <label>Qwen 判等地址<input name="reranker" placeholder="http://127.0.0.1:8102/rerank"></label>
+        <label>网关可执行文件路径<input name="gateway_binary" required></label>
+        <label class="span-2">网关 YAML 路径<input name="config_path" required></label>
+      </div>
+      <div class="form-actions"><label class="check"><input type="checkbox" id="clear-keys">清空未填写的已存密钥</label><button class="primary" type="submit">保存拓扑</button></div>
+    </form>
+    <article class="panel">
+      <div class="panel-head"><div><h2>预检回执</h2><small id="preflight-note">等待执行</small></div><button id="apply-kv" type="button" disabled>填入 KV 推荐值</button></div>
+      <div class="table-wrap"><table><thead><tr><th>探测项</th><th>结果</th><th>耗时</th><th>观测</th></tr></thead><tbody id="probe-rows"><tr><td colspan="4">执行预检后显示结果</td></tr></tbody></table></div>
+    </article>
+  </section>
+
+  <section id="page-gateway" hidden>
+    <div class="page-title"><h1>网关运维</h1><span id="process-label" class="badge">未托管</span></div>
+    <div class="split">
+      <article class="panel">
+        <div class="panel-head"><h2>本地进程</h2></div>
+        <div class="actions"><button type="button" class="primary" data-gateway="start">启动网关</button><button type="button" data-gateway="restart">重启</button><button type="button" class="danger" data-gateway="stop">优雅停止</button></div>
+        <div class="muted-rule"></div>
+        <div class="actions"><button type="button" data-gateway="reset-cache">清空网关缓存</button><button type="button" data-gateway="reset-instances">复位实例统计</button></div>
+        <div class="muted-rule"></div>
+        <div id="mock-controls" hidden><h3>Mock 节点演练</h3><div id="mock-rows"></div><div class="muted-rule"></div></div>
+        <div class="field-row"><label>网关诊断<select id="detail-name"><option value="latency-phases">延迟阶段</option><option value="pressure">请求压力</option><option value="instances">实例状态</option><option value="cache">缓存状态</option><option value="admin-models">模型拓扑</option><option value="affinity">亲和目录</option><option value="ratelimit">限流</option><option value="accept-timing">连接接入时序</option><option value="miss-tail">回源长尾</option></select></label><button id="detail-load" type="button">读取</button></div>
+        <pre id="diagnostics" class="output" hidden></pre>
+      </article>
+      <article class="panel">
+        <div class="panel-head"><h2>现场配置</h2><span id="config-template" class="tag">—</span></div>
+        <div class="actions templates"><button type="button" data-template="main">PPU32K 主模板</button><button type="button" data-template="compat">兼容模板</button><button type="button" data-template="cpu">CPU 兜底</button><button type="button" data-template="file">现场 YAML</button></div>
+        <form id="config-form">
+          <div id="config-fields" class="form-grid"></div>
+          <div class="form-actions"><span id="config-state" role="status" class="dim"></span><div class="actions"><button type="submit" class="primary">校验并保存</button><button id="config-restart" type="button">保存并重启</button></div></div>
+        </form>
+      </article>
+    </div>
+    <article class="panel">
+      <div class="panel-head"><div><h2>网关进程日志</h2><small>最近 200 行 · 实时脱敏</small></div><label class="check"><input id="log-follow" type="checkbox" checked>滚动到底部</label></div>
+      <pre id="gateway-logs" class="output logs">等待本地网关日志</pre>
+    </article>
+  </section>
+
+  <section id="page-bench" hidden>
+    <div class="page-title"><h1>压测编排</h1><button id="bench-stop" class="danger" type="button" disabled>停止派发并排空</button></div>
+    <div class="split">
+      <form class="panel" id="pair-form"><div class="panel-head"><h2>Direct / Gateway 双臂对照</h2></div>
+        <div class="form-grid">
+          <label>发送方式<select name="mode"><option value="open">开环 · 固定 RPS</option><option value="closed">闭环 · 固定并发</option></select></label>
+          <label>工作负载<select name="workload"><option value="generated">自定义重复 / 新请求</option><option value="embedded">内置 JSONL 轨迹</option><option value="local">本地冻结 JSONL</option></select></label>
+          <label class="span-2" id="trace-path" hidden>本地 JSONL 路径<input name="trace_path" placeholder="D:\现场\workload.jsonl"></label>
+          <label id="pair-rate">速率 (RPS)<input name="rps" type="number" min="0.1" max="2000" value="10" step="0.1" required></label>
+          <label>并发上限<input name="concurrency" type="number" min="1" max="512" value="32" required></label>
+          <label>单臂时长 (秒)<input name="duration_seconds" type="number" min="1" max="900" value="20" required></label>
+          <label>预热 (秒)<input name="warmup_seconds" type="number" min="0" max="120" value="2" required></label>
+          <label>排空上限 (秒)<input name="drain_seconds" type="number" min="1" max="120" value="10" required></label>
+          <label>输出上限 (token)<input name="max_tokens" type="number" min="1" max="32768" value="48" required></label>
+          <label class="repeat-option">重复请求比例 (%)<input name="repeat_percent" type="number" min="0" max="100" value="50" required></label>
+          <label class="repeat-option">重复问句池大小<input name="repeat_pool" type="number" min="1" max="128" value="4" required></label>
+          <label id="trace-timing" class="check span-2" hidden><input type="checkbox" name="use_trace_timing">保留冻结派发时间</label>
+          <label class="check span-2"><input type="checkbox" name="allow_unverified_isolation">允许复位未确认时继续采样</label>
+        </div>
+        <div class="form-actions"><small>Direct → 复位 → Gateway → 报表</small><button type="submit" class="primary start-bench">启动双臂对照</button></div>
+      </form>
+      <form class="panel" id="knee-form"><div class="panel-head"><h2>单副本拐点快扫</h2></div>
+        <div class="form-grid">
+          <label>Direct 节点<select name="origin"></select></label>
+          <label>并发档位<input name="levels" value="16, 32, 64, 96, 128" required></label>
+          <label>每档时长 (秒)<input name="duration_seconds" type="number" min="1" max="120" value="20" required></label>
+          <label>每档预热 (秒)<input name="warmup_seconds" type="number" min="0" max="120" value="0" required></label>
+          <label>排空上限 (秒)<input name="drain_seconds" type="number" min="1" max="120" value="4" required></label>
+          <label>输出上限 (token)<input name="max_tokens" type="number" min="1" max="32768" value="48" required></label>
+          <label class="check span-2"><input type="checkbox" name="allow_unverified_isolation">允许复位未确认时继续采样</label>
+        </div>
+        <div class="form-actions"><small>默认档位约两分钟</small><button type="submit" class="primary start-bench">启动拐点快扫</button></div>
+      </form>
+    </div>
+    <article class="panel chart" id="bench-live">
+      <div class="panel-head"><div><h2 id="bench-phase">等待发压</h2><small id="bench-counts">尚无运行</small></div><div id="legend-bench" class="legend"></div></div>
+      <progress id="bench-progress" aria-label="压测阶段进度" max="100" value="0"></progress>
+      <canvas id="chart-bench" aria-label="压测实时趋势"></canvas>
+    </article>
+    <article class="panel" id="bench-results" hidden><div class="panel-head"><div><h2>本轮结果</h2><small id="bench-result-state"></small></div><button type="button" id="apply-knee" hidden>填入并发推荐值</button></div><div id="bench-result-body"></div></article>
+  </section>
+
+  <section id="page-chat" hidden>
+    <div class="page-title"><h1>对话沙盒</h1><button id="chat-stop" type="button" disabled>停止对话</button></div>
+    <article class="panel">
+      <div class="panel-head"><h2>答辩预设</h2></div>
+      <div class="presets"><button data-preset="anchor" type="button">① 原始问句 <small>观察 MISS</small></button><button data-preset="paraphrase" type="button">② 同义改写 <small>观察 L3</small></button><button data-preset="negative" type="button">③ 困难负例 <small>核对护栏与答案</small></button><button data-preset="prefix" type="button">④ 共享长前缀 <small>连续两次请求</small></button></div>
+      <form id="chat-form"><label>自定义问句<textarea name="prompt" rows="3" placeholder="输入将发送到网关的问句"></textarea></label><div class="form-actions"><button type="button" data-preset="repeat">重复原始问句</button><button class="primary" type="submit">发送自定义问句</button></div></form>
+    </article>
+    <div id="chat-results" aria-live="polite"><div class="empty">发送问句后显示实际流式输出与响应头</div></div>
+  </section>
+
+  <section id="page-theater" hidden>
+    <div class="theater-hero">
+      <div><h1>答辩剧场</h1><p>五幕实测 · 当前网关请求与实时遥测</p></div>
+      <div class="v2-buttons">
+        <button type="button" id="theater-start" class="primary">连播全部 5 幕</button>
+        <button type="button" id="theater-cancel" disabled>中止</button>
+      </div>
+    </div>
+    <div class="theater-toolbar v2-controls">
+      <span class="badge" id="theater-state" role="status">待启动</span>
+      <label>历史回执<select id="theater-history"><option value="">当前运行</option></select></label>
+    </div>
+    <div class="theater-grid" id="theater-acts" aria-label="五幕实测回执"></div>
+  </section>
+
+  <section id="page-history" hidden>
+    <div class="page-title"><h1>历史与证据</h1><button id="refresh-history" type="button">刷新历史</button></div>
+    <article class="panel"><div class="panel-head"><h2>归档运行</h2><small id="history-status"></small></div><div class="table-wrap"><table><thead><tr><th>运行编号 / 时间</th><th>工作负载</th><th>状态</th><th>基线与导出</th></tr></thead><tbody id="history-rows"></tbody></table></div></article>
+    <article class="panel"><div class="panel-head"><h2>并排对比</h2></div><div class="form-grid"><label>运行 A<select id="compare-a"></select></label><label>运行 B<select id="compare-b"></select></label></div><div id="history-comparison"></div></article>
+  </section>
+</main>
+
+<dialog id="auth-dialog"><form id="auth-form" method="dialog"><h2>控制台管理令牌</h2><label>令牌<input id="auth-input" type="password" autocomplete="off"></label><div class="form-actions"><button value="cancel" formnovalidate>取消</button><button class="primary" value="save">应用</button></div></form></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

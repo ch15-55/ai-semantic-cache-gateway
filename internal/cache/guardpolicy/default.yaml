@@ -1,0 +1,82 @@
+# General infrastructure and compliance conflicts. Expressions use Go RE2 syntax.
+version: 1
+rewrites:
+  - pattern: '^(?:看诊|看病|进去看)'
+    replacement: '就诊'
+  - pattern: '^发运'
+    replacement: '发货'
+groups:
+  - name: tax_basis
+    consume: true
+    values:
+      - "(?i)税前|不含税|\\b(?:before\\s+tax|pre[- ]?tax|excl(?:uding|\\.)?\\s+tax|exclusive of tax)\\b"
+      - "(?i)税后|含税|\\b(?:after\\s+tax|post[- ]?tax|incl(?:uding|\\.)?\\s+tax|inclusive of tax)\\b"
+  - name: mask_identifier
+    context: "(?i)遮蔽|遮盖|遮挡|掩码|脱敏|挡住|挡上|\\b(?:mask(?:ed|ing)?|redact(?:ed|ing|ion)?)\\b"
+    values:
+      - "(?:手机|电话)(?:号码|号)|\\b(?:mobile|phone|telephone) number\\b"
+      - "(?:身份证件?|证件)(?:号码|号|编号)|护照(?:号码|号)|\\b(?:national ID|government ID|identity document|ID card|passport) number\\b"
+  - name: payment_state
+    consume: true
+    values:
+      - '尚未(?:支付|付款|缴费)|未(?:支付|付款|缴费)|\b(?:unpaid|not (?:yet )?paid)\b'
+      - '已(?:经)?(?:支付|付款|缴费)|\bpaid\b'
+  - name: payment_channel
+    values:
+      - '信用卡|\bcredit card\b'
+      - '借记卡|储蓄卡|\bdebit card\b'
+      - '电子钱包|\b(?:digital wallet|e-wallet)\b'
+      - '银行转账|对公转账|电汇|\b(?:bank transfer|wire transfer)\b'
+      - '现金|\bcash\b'
+  - name: settlement_state
+    consume: true
+    values:
+      - '(?:尚|仍|还)?未结算|结算(?:尚|仍|还)?未完成|\b(?:unsettled|not (?:yet )?settled|not been settled)\b'
+      - '已(?:经)?(?:完成)?结算|结算(?:已(?:经)?)?完成|\bsettled\b'
+      - '待(?:结算|审核)|\bpending (?:settlement|approval|review)\b'
+  - name: cloud_visibility
+    values:
+      - "公有云|\\bpublic cloud\\b"
+      - "私有(?:云|部署)|\\b(?:private cloud|private deployment|on[- ]premises)\\b"
+  - name: database_role
+    values:
+      - "只读副本|读副本|\\b(?:read[- ]only|read) replica\\b"
+      - "主数据库|主库|\\bprimary (?:database|replica)\\b"
+  - name: storage_protocol
+    values:
+      - "\\bnvme\\b"
+      - "\\bsata\\b"
+      - "\\bsas\\b"
+  - name: backup_scope
+    context: '备份|\bbackup'
+    values:
+      - '增量|\bincremental\b'
+      - '全量|\bfull\b'
+      - '差异|\bdifferential\b'
+  - name: subscription_action
+    context: '订阅|\bsubscription'
+    values:
+      - '暂停|暂时停用|\b(?:pause[ds]?|pausing|suspend(?:ed|s|ing)?)\b'
+      - '取消|\bcancel(?:l?ed|l?ing|s)?\b'
+  - name: record_disposition
+    values:
+      - '删除|删掉|会删|被删|多久删|清除|\b(?:delet(?:e[ds]?|ing|ion)|eras(?:e[ds]?|ing|ure))\b'
+      - '匿名化|去标识化|\b(?:anonymi[sz](?:e[ds]?|ing|ation)|de[- ]?identif(?:y|ies|ied|ying|ication))\b'
+  - name: refund_scope
+    values:
+      - '部分退款|部分退费|\bpartial refunds?\b'
+      - '全额退款|全额退费|\bfull refunds?\b'
+  - name: rate_period
+    values:
+      - '每分钟|\bper minute\b'
+      - '每小时|\bper hour\b'
+      - '每天|每日|\bper day\b'
+  - name: recurrence
+    values:
+      - "每周|\\bweekly\\b"
+      - "每月|\\b(?:monthly|every month)\\b"
+  - name: service_tier
+    values:
+      - '(?:标准|基础)\s*(?:级|版|套餐)|\b(?:standard|basic)[ -]+(?:plans?|tiers?|editions?)\b'
+      - '(?:高级|尊享)\s*(?:级|版|套餐)|\bpremium[ -]+(?:plans?|tiers?|editions?)\b'
+      - '企业\s*(?:级|版|套餐)|\benterprise[ -]+(?:plans?|tiers?|editions?)\b'

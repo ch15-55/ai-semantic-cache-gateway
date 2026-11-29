@@ -2,6 +2,7 @@ package api
 
 import (
 	"crypto/sha256"
+	"time"
 
 	"maas-smart-gateway/internal/prefix"
 	"maas-smart-gateway/internal/routing"
@@ -21,16 +22,43 @@ func newAffinityProvider(dir *prefix.Directory) *affinityProvider {
 	return &affinityProvider{dir: dir}
 }
 
+func (p *affinityProvider) KVEvictionPressure(model, instance string, now time.Time) float64 {
+	return p.dir.KVEvents().ChurnPressure(model, instance, now)
+}
+
 // Affinity 实现 routing.AffinityProvider，返回该实例对当前请求前缀的亲和度。
 func (p *affinityProvider) Affinity(model, instanceID string, body []byte) float64 {
 	if p == nil || p.dir == nil {
 		return 0
+	}
+	if lookup := p.PrepareAffinity(model, body); lookup != nil {
+		return lookup(instanceID, 0)
 	}
 	hash := p.prefixHash(body)
 	if hash == "" {
 		return 0
 	}
 	return p.dir.Weight(hash, instanceID)
+}
+
+// PrepareAffinity builds the immutable request chain once for all candidates.
+func (p *affinityProvider) PrepareAffinity(model string, body []byte) func(string, float64) float64 {
+	lookup, _ := p.PrepareContinuationAffinity(model, body)
+	return lookup
+}
+
+func (p *affinityProvider) PrepareContinuationAffinity(model string, body []byte) (func(string, float64) float64, string) {
+	if p == nil || !p.dir.BlockMode() || len(body) == 0 {
+		return nil, ""
+	}
+	normalized, err := normalizeMessages(body)
+	if err != nil {
+		return nil, ""
+	}
+	chain := p.dir.RequestBlocks(normalized, model, body)
+	return func(instanceID string, kvUsage float64) float64 {
+		return p.dir.BlockWeight(chain, instanceID, kvUsage)
+	}, p.dir.ContinuationInstance(chain)
 }
 
 // prefixHash 计算本次请求体的前缀哈希。
@@ -95,6 +123,15 @@ func (p *affinityProvider) PrefixKey(body []byte) string {
 	return p.prefixHash(body)
 }
 
+// LegacyPrefixTokens returns the amount covered by a whole-prefix hit.
+func (p *affinityProvider) LegacyPrefixTokens(body []byte) int {
+	normalized, err := normalizeMessages(body)
+	if err != nil {
+		return 0
+	}
+	return prefix.ShareablePrefixTokens(normalized)
+}
+
 // Observe 在推理成功后记录亲和。
 //
 // 必须在**成功后**调用。若在请求发出时就记录，一次失败的推理也会留下
@@ -109,6 +146,17 @@ func (p *affinityProvider) Observe(body []byte, instanceID string) {
 		return
 	}
 	p.dir.Observe(hash, instanceID)
+}
+
+func (p *affinityProvider) observeModel(body []byte, model, instanceID string) {
+	if !p.dir.BlockMode() {
+		p.Observe(body, instanceID)
+		return
+	}
+	normalized, err := normalizeMessages(body)
+	if err == nil {
+		p.dir.ObserveBlocks(p.dir.Blocks(normalized, model), instanceID)
+	}
 }
 
 // Forget 清除某实例的亲和记录。

@@ -245,12 +245,12 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(routecache_cache_layer_hits_total[5m])) / clamp_min(sum(rate(routecache_cache_lookups_total[5m])), 0.001)",
-          "legendFormat": "命中率",
+          "expr": "sum by (layer) (rate(routecache_cache_layer_hits_total{layer=~\"L1|L2|L3\"}[5m])) / scalar(clamp_min(sum(rate(routecache_cache_lookups_total[5m])), 0.001))",
+          "legendFormat": "{{layer}}",
           "refId": "A"
         }
       ],
-      "title": "缓存命中率（按层合计）",
+      "title": "L1 / L2 / L3 请求命中率",
       "type": "stat"
     },
     {
@@ -443,6 +443,11 @@
           "expr": "histogram_quantile(0.50, sum by (le) (rate(routecache_affinity_gate_bucket[5m])))",
           "legendFormat": "门控系数 P50",
           "refId": "C"
+        },
+        {
+          "expr": "routecache_instance_prefix_cache_hit_ratio",
+          "legendFormat": "{{instance}} 实测 Prefix 命中率",
+          "refId": "D"
         }
       ],
       "title": "亲和度与负载门控（两者分开画，才能看出亲和收益被门控吃掉了多少）",

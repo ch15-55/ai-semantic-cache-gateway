@@ -15,14 +15,14 @@ func snapshotBenchmarkRegistry() *Registry {
 	}
 	r := New(&config.Config{Models: []config.ModelConfig{{Name: "m1", BackendModel: "m1", MaxContext: 32768, Endpoints: eps}}}, Options{})
 	for _, in := range r.byModel["m1"] {
-		in.signals.RecentTPOTMS = []float64{1, 2, 3, 4, 5, 6, 7, 8}
+		in.SetRecentTPOTForTest([]float64{1, 2, 3, 4, 5, 6, 7, 8})
 	}
 	return r
 }
 
 func TestBatchSnapshotHistoryIsolation(t *testing.T) {
 	r := snapshotBenchmarkRegistry()
-	views := r.Instances("m1")
+	views := r.RoutingInstances("m1")
 	for i, view := range views {
 		if !reflect.DeepEqual(view.Signals, r.Get(view.ID).Snapshot().Signals) {
 			t.Fatalf("instance %d signals changed", i)
@@ -30,7 +30,7 @@ func TestBatchSnapshotHistoryIsolation(t *testing.T) {
 		view.Signals.RecentTPOTMS[0] = -1
 		view.Signals.RecentTPOTMS = append(view.Signals.RecentTPOTMS, 99)
 	}
-	for _, view := range r.Instances("m1") {
+	for _, view := range r.RoutingInstances("m1") {
 		if !reflect.DeepEqual(view.Signals.RecentTPOTMS, []float64{1, 2, 3, 4, 5, 6, 7, 8}) {
 			t.Fatalf("snapshot mutation reached live instance %s", view.ID)
 		}
@@ -62,7 +62,7 @@ func TestInstancesSnapshotDuringTopologyReload(t *testing.T) {
 	}()
 	defer func() { <-done }()
 	for i := 0; i < 2000; i++ {
-		views := r.Instances("m1")
+		views := r.RoutingInstances("m1")
 		if len(views) != 2 || views[0].Revision != views[1].Revision {
 			t.Fatalf("snapshot mixed topology revisions: %+v", views)
 		}

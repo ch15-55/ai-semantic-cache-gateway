@@ -30,28 +30,28 @@ func TestAllAtCapacityDistinguishesOverloadFromFailure(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "其中一个是熔断 = 后端故障，不是过载",
+			name: "健康副本满且同组有熔断",
 			rejected: []Rejected{
 				{InstanceID: "a", Reason: ReasonConcurrency},
 				{InstanceID: "b", Reason: ReasonBreakerOpen},
 			},
-			want: false,
+			want: true,
 		},
 		{
-			name: "其中一个是上下文超限 = 请求本身的问题",
+			name: "健康副本满且同组有小上下文副本",
 			rejected: []Rejected{
 				{InstanceID: "a", Reason: ReasonConcurrency},
 				{InstanceID: "b", Reason: ReasonContextFull},
 			},
-			want: false,
+			want: true,
 		},
 		{
-			name: "其中一个是节点不健康 = 后端故障",
+			name: "健康副本满且同组有不健康副本",
 			rejected: []Rejected{
 				{InstanceID: "a", Reason: ReasonNotHealthy},
 				{InstanceID: "b", Reason: ReasonConcurrency},
 			},
-			want: false,
+			want: true,
 		},
 		{
 			name:     "没有剔除记录 = 不算过载",
@@ -62,8 +62,8 @@ func TestAllAtCapacityDistinguishesOverloadFromFailure(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := allAtCapacity(tc.rejected); got != tc.want {
-				t.Errorf("allAtCapacity = %v，期望 %v（剔除原因 %+v）", got, tc.want, tc.rejected)
+			if got := blockedByCapacity(tc.rejected); got != tc.want {
+				t.Errorf("blockedByCapacity = %v，期望 %v（剔除原因 %+v）", got, tc.want, tc.rejected)
 			}
 		})
 	}

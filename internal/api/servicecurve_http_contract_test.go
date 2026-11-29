@@ -281,6 +281,7 @@ func TestMockDiagnosticHTTPCacheReplayAndMergeWaiterDoNotTrain(t *testing.T) {
 			go func() {
 				defer close(leaderDone)
 				req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer sk-test")
 				s.handleChatCompletions(leader, req)
 			}()
@@ -295,6 +296,7 @@ func TestMockDiagnosticHTTPCacheReplayAndMergeWaiterDoNotTrain(t *testing.T) {
 			go func() {
 				defer close(waiterDone)
 				req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer sk-test")
 				s.handleChatCompletions(waiter, req)
 			}()
@@ -339,6 +341,7 @@ func TestMockDiagnosticHTTPCancelDoesNotTrain(t *testing.T) {
 	defer s.Scheduler().Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(streamChatBody)).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer sk-test")
 	done := make(chan struct{})
 	go func() {

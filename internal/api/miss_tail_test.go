@@ -24,6 +24,7 @@ func TestMissTailRealStreamUsageAndUnknownLengths(t *testing.T) {
 	s := New(cfg, nil, backend.NewHTTPAdapter(), routing.NewWeightedRoundRobin())
 	s.EnableCache(mustTestCache(t))
 	r := httptest.NewRequest("POST", "/v1/chat/completions", strings.NewReader(`{"model":"m1","messages":[{"role":"user","content":"question"}],"stream":true,"temperature":0,"max_tokens":512}`))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer sk-test")
 	w := httptest.NewRecorder()
 	s.handleChatCompletions(w, r)

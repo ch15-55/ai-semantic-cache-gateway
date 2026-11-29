@@ -6,7 +6,7 @@ This profile is **estimated**, not measured, calibrated, or accepted A100 perfor
 
 - Two nominal 80,000,000,000-byte A100 GPUs; logical replicas 1/2 share GPU 0, 3/4 share GPU 1. Each replica is TP=1. PCIe planning bandwidth is 1,935 GB/s; the exact user's board variant is unknown. The dense BF16 ceiling is 312 TFLOP/s, without the sparsity multiplier. [NVIDIA specifications](https://www.nvidia.com/en-us/data-center/a100/).
 - Candidate checkpoint: [RedHatAI/Qwen3.8-27B-INT4](https://huggingface.co/RedHatAI/Qwen3.8-27B-INT4), revision `e45c27e8f463817db788d141a73a3c235a0a7c0c`. Its two tensor files total 19,452,788,048 bytes, including MTP. This whole amount is a conservative resident/iteration-read proxy; allocation and the text-only working set have not been measured. The checkpoint uses GPTQ W4A16 compressed-tensors, group 128, with AWQ smoothing; not every tensor is INT4. No weights are downloaded by this builder.
-- vLLM and FlashAttention-2 are the intended deployment target. The engine version is explicitly unmeasured. [FlashAttention-2 supports A100/Ampere](https://github.com/Dao-AILab/flash-attention); FlashAttention is an operator, not a separate 27B model.
+- vLLM and FlashAttention-2 are the intended deployment target. The engine version is explicitly unmeasured. FlashAttention-2 supports A100/Ampere; FlashAttention is an operator, not a separate 27B model.
 
 Downloaded small metadata, optional model config, the estimate assumptions, and this builder are SHA256-bound in the profile. `evidence/sources.json` records all engineering parameters and source URLs. Source checkpoint metadata does not supply an A100 service-time curve.
 
@@ -27,7 +27,7 @@ KV bytes/context unit = 16 layers * 2(K,V) * 4 KV heads * 256 dimensions * 2 byt
 recurrent bytes/sequence = 48 * (48*128*128*4 + 10,240*3*2) = 153,944,064
 ```
 
-These state shapes follow [vLLM's GDN shape calculator](https://raw.githubusercontent.com/vllm-project/vllm/main/vllm/model_executor/layers/mamba/mamba_utils.py). Dtype is deliberately explicit: vLLM `auto` can differ from the HF model's FP32 declaration. The checkpoint also carries FP8 KV calibration; this profile selects BF16 KV as a conservative planning target and does not credit an FP8 memory reduction.
+These state shapes follow vLLM's GDN shape calculator. Dtype is deliberately explicit: vLLM `auto` can differ from the HF model's FP32 declaration. The checkpoint also carries FP8 KV calibration; this profile selects BF16 KV as a conservative planning target and does not credit an FP8 memory reduction.
 
 Admission must charge `65,536*(prompt+generated)` plus one recurrent-state allocation per active request to its replica's 14 GiB cache. Context grows during decoding. At max 32 sequences, recurrent states alone consume 4,926,210,048 bytes, leaving about 154,208 full-attention context units in that cache before alignment and block overhead. Consequently max-sequences=32 and max-context=16,384 are individual caps, not a promise that all 32 maximum-length requests fit simultaneously. Runtime overhead and padding are simplified; real engine capacity can be lower.
 

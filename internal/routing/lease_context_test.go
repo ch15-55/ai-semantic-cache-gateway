@@ -89,7 +89,7 @@ func TestLeaseCommitAvoidsDoubleCounting(t *testing.T) {
 // TestLeaseCancelReleasesOnEarlyReturn 验证提前返回路径会释放预留。
 //
 // 对应真实场景：Pick 成功之后，请求体改写失败、命中缓存直接返回等分支
-// 都会提前 return。没有 Cancel，这些预留只能等 30 秒 TTL 自愈，
+// 都会提前 return。必须调用 Cancel 归还这些预留，
 // 期间该实例被持续低估——一个错误分支造成的长期调度偏差。
 func TestLeaseCancelReleasesOnEarlyReturn(t *testing.T) {
 	cfg := DefaultConfig()
@@ -117,7 +117,7 @@ func TestLeaseCancelReleasesOnEarlyReturn(t *testing.T) {
 	lease.Cancel()
 	lease.Commit()
 	if got := sc.TotalReserved(); got != 0 {
-		t.Errorf("幂等性被破坏：重复调用后预留数变为 %d（负数会被 TTL 清理静默掩盖）", got)
+		t.Errorf("幂等性被破坏：重复调用后预留数变为 %d", got)
 	}
 	if !lease.Committed() {
 		// Commit 在 Cancel 之后不应改变状态：先到者为准。

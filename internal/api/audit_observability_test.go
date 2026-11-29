@@ -37,7 +37,7 @@ func TestCacheReplayDistinguishesStoredHitFromMergeWaiter(t *testing.T) {
 		fields := map[string]any{}
 		s.recordCacheHit(fields, cache.LookupResult{Entry: &cache.Entry{
 			Value: []byte(`{"ok":true}`), ContentType: "application/json", StoredAt: time.Now().Add(-time.Second),
-		}, Layer: "L2"}, time.Now(), w, "req", false, tc.outcome)
+		}, Layer: "L2"}, time.Now(), w, "req", chatRequest{}, tc.outcome)
 		if got := w.Header().Get("X-Cache-Status"); got != tc.status {
 			t.Errorf("%s status=%q want %q", tc.outcome, got, tc.status)
 		}
@@ -96,7 +96,7 @@ func (w *failWriteFlusher) Write([]byte) (int, error) { return 0, errors.New("cl
 
 func TestReplayAsStreamPropagatesWriteError(t *testing.T) {
 	called := false
-	err := replayAsStream(&failWriteFlusher{}, "application/json", []byte(`{"choices":[]}`), func() { called = true })
+	err := replayAsStream(&failWriteFlusher{}, "application/json", []byte(`{"choices":[]}`), nil, func() { called = true })
 	if err == nil || called {
 		t.Fatalf("write error must propagate without claiming a first successful body write: err=%v callback=%v", err, called)
 	}

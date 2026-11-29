@@ -3,9 +3,9 @@
 <!-- --- 模块边界声明 --- -->
 <!-- 模块: M14 压测与材料工具 (tools/)                          -->
 <!-- 接口文档: docs/interfaces/tooling.md                      -->
-<!-- 生效范围: tools/ 全目录（含 loadgen / baseline / semantic-eval / semantic-dataset / documents / structurecheck） -->
+<!-- 生效范围: tools/ 全目录（含 loadgen / baseline / semantic-eval / cockpit / final_acceptance / structurecheck） -->
 <!-- 允许修改: 本目录下的工具与其模板                            -->
-<!-- 禁止修改: internal/、cmd/、services/（工具不 import 任何内部包） -->
+<!-- M14 的工具通过 CLI 与 HTTP 使用网关。Cockpit 的边界单独见 docs/interfaces/cockpit.md。 -->
 <!-- 改接口时必须同步: docs/interfaces/tooling.md 的「对外接口」与「变更记录」 -->
 <!-- --- -->
 
@@ -18,10 +18,9 @@
 | `loadgen/` | 主压测器。逐请求记录 TTFT / TPOT / 路由实例 / 缓存状态，支持开环速率模式与固定轨迹回放 |
 | `baseline/` | 加权轮询基线网关，用于消融对照。**必须保持「笨」**——任何让它变聪明的改动都会摧毁它的用途 |
 | `semantic-eval/` | ECHO-32 黑盒验收器：对独立 holdout 计算召回率、precision、误命中率、混淆矩阵、查询 P95 与净收益；`-split` 分开跑校准集与测试集 |
-| `semantic-dataset/` | 语义缓存验收数据集的生成（`build_dataset.py`）、结构校验与**槽位签名碰撞自检**（`validate_dataset.py`）与正负样本余弦分布分析（`cosine_report.py`）。数据集本体在 `data/semantic-cache/` |
-| `documents/` | 交付材料与报告生成 |
-| `structurecheck/` | 结构校验：总纲与模块接口文档的必需章节、源码边界声明头、agent 薄壳、Markdown 链接与锚点 |
-| `cache-hit-audit/` | 判定实验报告里的「NEW 误命中」是语义缓存缺陷，还是预热/计量输入池重叠导致的精确缓存命中。**只有 `cache_layer=L3` 才算语义误命中**；L2 命中来自精确键匹配 |
+| `cockpit/` | 现场预检、压测和证据导出 |
+| `final_acceptance/` | 冻结 AIPerf 历史实验的复现入口 |
+| `structurecheck/` | 模块边界、文档链接、Go 行数与格式门禁 |
 
 ## 结构校验
 
@@ -29,20 +28,11 @@
 pwsh -File tests/structure-gate.ps1
 ```
 
-包装脚本会从自身位置发现项目根。如果需要直接运行底层工具，可用
-`go run ./tools/structurecheck -root (Resolve-Path '.').Path`；这里的绝对值是运行时从当前仓库动态取得，不会写进仓库。
+从发布包根目录运行 `go run -mod=vendor ./tools/structurecheck`。根目录优先级依次为 `-root`、`MAAS_GATEWAY_PROJECT_ROOT`、当前目录。显式配置使用绝对路径。退出码 0 表示通过，1 表示发现问题，2 表示无法解析根目录。
 
-根目录只从 `-root` 或 `MAAS_GATEWAY_PROJECT_ROOT` 取，**两者都没有时会明确报错**——本仓库不允许依赖当前工作目录。退出码 0 表示通过，1 表示有问题（失败信息会说明怎么改），2 表示根目录参数有问题。
+门禁校验模块文档与源码边界、Markdown 链接、全仓非测试 Go 文件的 800 行硬上限，以及 `gofmt -l .`。行数门禁覆盖 `vendor/`。更新依赖源码时需同步满足门禁。
 
-它是**只读**的：不写任何文件、不改任何数据。
-
-它的两条「刻意宽松」边界由单元测试守着，改宽松规则必须同时改测试：
-
-```powershell
-go test ./tools/structurecheck/
-```
-
-回归与 CI 都通过 `tests/structure-gate.ps1` 调它（先编译到制品目录，再以绝对 `-root` 执行，因此可以从任意目录调用）。
+回归入口 `tests/structure-gate.ps1` 可从任意目录调用，并以绝对 `-root` 执行。单测入口为 `go test -mod=vendor ./tools/structurecheck`。
 
 ## 缓存命中归因
 

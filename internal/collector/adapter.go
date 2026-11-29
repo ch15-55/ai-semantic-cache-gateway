@@ -74,6 +74,12 @@ type VLLMAdapter struct {
 
 func (VLLMAdapter) Name() string { return "vllm" }
 
+var vllmPrefixMetricPairs = []struct{ hits, queries string }{
+	{"vllm:prefix_cache_hits", "vllm:prefix_cache_queries"},
+	{"vllm:prefix_cache_hits_total", "vllm:prefix_cache_queries_total"},
+	{"vllm:gpu_prefix_cache_hits", "vllm:gpu_prefix_cache_queries"},
+}
+
 func (a VLLMAdapter) Scrape(_ context.Context, inst registry.InstanceView, body string) (registry.BackendMetrics, error) {
 	out := registry.BackendMetrics{Source: a.Name()}
 	filters := a.labelFilters(inst)
@@ -149,11 +155,7 @@ func (a VLLMAdapter) Scrape(_ context.Context, inst registry.InstanceView, body 
 	// "这个实例大概还记得这个前缀"，而 KV 可能早已被显存淘汰。
 	// 不接受孤立的 hits：没有同源 queries 作为分母时，累计命中数不能
 	// 校准为真实命中率。新旧 vLLM 分别使用标准与已弃用的成对指标名。
-	for _, pair := range []struct{ hits, queries string }{
-		{"vllm:prefix_cache_hits", "vllm:prefix_cache_queries"},
-		{"vllm:prefix_cache_hits_total", "vllm:prefix_cache_queries_total"},
-		{"vllm:gpu_prefix_cache_hits", "vllm:gpu_prefix_cache_queries"},
-	} {
+	for _, pair := range vllmPrefixMetricPairs {
 		hits, hitsOK := registry.ParsePrometheusMetric(body, pair.hits, filters)
 		queries, queriesOK := registry.ParsePrometheusMetric(body, pair.queries, filters)
 		if hitsOK && queriesOK && countMetric(hits).Valid && countMetric(queries).Valid {

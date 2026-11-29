@@ -237,21 +237,10 @@ func dgDecisionTest(original, alternative DecodeGuardNode, ratio float64, d *Dec
 // Caller owns guardPickMu through the subsequent original atomic reservation.
 func (s *Scheduler) applyDecodeGuard(preferred ScoreBreakdown, views []registry.InstanceView, d *Decision, c DecodeGuardConfig) ScoreBreakdown {
 	ctx := &DecodeGuardDecision{Original: preferred.InstanceID, Chosen: preferred.InstanceID, PromptTokens: d.PromptTokens, ExpectedOutput: d.ExpectedOutputTokens, SnapshotStartedAt: time.Now()}
-	s.mu.Lock()
 	for _, v := range views {
-		live := v.Signals.Concurrency
-		if s.reg != nil {
-			if inst := s.reg.Get(v.ID); inst != nil {
-				live = inst.LiveWorkSnapshot().Concurrency
-			}
-		}
-		var reserved int64
-		if r := s.reserved[v.ID]; r != nil {
-			reserved = int64(r.count)
-		}
+		live, reserved := s.currentInflight(v)
 		ctx.Nodes = append(ctx.Nodes, DecodeGuardNode{InstanceID: v.ID, RawInflight: live, Reserved: reserved, ProjectedInflight: live + reserved + 1})
 	}
-	s.mu.Unlock()
 	ctx.SnapshotCompletedAt = time.Now()
 	s.guardStateMu.Lock()
 	defer s.guardStateMu.Unlock()

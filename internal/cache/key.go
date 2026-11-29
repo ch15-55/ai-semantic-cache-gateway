@@ -59,6 +59,7 @@ type KeyInput struct {
 
 	// Extra 是额外的命名空间维度，例如知识库版本、安全策略版本。
 	Extra map[string]string
+	tags  *tagBinding
 }
 
 // GenerationParams 是影响生成结果的参数集合。
@@ -82,8 +83,21 @@ type GenerationParams struct {
 	Extra []byte
 }
 
+// HasToolChoice checks presence, including null, without changing the cache key.
+func (p GenerationParams) HasToolChoice() bool {
+	if !bytes.Contains(p.Extra, []byte(`"tool_choice":`)) {
+		return false
+	}
+	var extra map[string]json.RawMessage
+	err := json.Unmarshal(p.Extra, &extra)
+	_, present := extra["tool_choice"]
+	return err != nil || present
+}
+
 // Key 是缓存键的最终形态。
 type Key struct {
+	readOnlyToolScope bool
+	tags              *tagBinding
 	// Hash 是完整键的 SHA-256 十六进制值。
 	Hash string
 	// Namespace 是版本化命名空间，用于批量失效。
@@ -188,11 +202,13 @@ func BuildKey(in KeyInput) (Key, error) {
 	promptSum := sha256.Sum256(doc.Messages)
 
 	return Key{
-		Hash:         hex.EncodeToString(sum[:]),
-		Namespace:    buildNamespace(in.TenantID, in.Model, in.ModelRevision),
-		PromptHash:   hex.EncodeToString(promptSum[:]),
-		ModelScope:   modelScope(in.Model),
-		VersionScope: versionScope(in.Model, in.ModelRevision),
+		tags:              in.tags,
+		readOnlyToolScope: in.Extra[exactReadOnlyToolScope] == "v1",
+		Hash:              hex.EncodeToString(sum[:]),
+		Namespace:         buildNamespace(in.TenantID, in.Model, in.ModelRevision),
+		PromptHash:        hex.EncodeToString(promptSum[:]),
+		ModelScope:        modelScope(in.Model),
+		VersionScope:      versionScope(in.Model, in.ModelRevision),
 	}, nil
 }
 
@@ -254,59 +270,55 @@ func NormalizeMessages(raw []byte) ([]byte, error) {
 		"role", "content", "name", "tool_call_id", "tool_calls", "function_call", "refusal",
 	}
 
-	out := make([]json.RawMessage, 0, len(msgs))
-	for _, m := range msgs {
-		nm, err := normalizeMessage(m, fieldOrder)
-		if err != nil {
-			return nil, err
+	out := make([]byte, 0, len(raw))
+	out = append(out, '[')
+	for i, m := range msgs {
+		if i > 0 {
+			out = append(out, ',')
 		}
-		out = append(out, nm)
+		out = appendNormalizedMessage(out, m, fieldOrder)
 	}
-
-	return json.Marshal(out)
+	out = append(out, ']')
+	// Keep encoding/json's compaction and HTML escaping for raw fields.
+	return json.Marshal(json.RawMessage(out))
 }
 
-// normalizeMessage 规范化单条消息。
-func normalizeMessage(m map[string]json.RawMessage, fieldOrder []string) (json.RawMessage, error) {
-	var sb strings.Builder
-	sb.WriteByte('{')
-
-	written := 0
-	appendField := func(key string, value json.RawMessage) error {
-		if written > 0 {
-			sb.WriteByte(',')
-		}
-		kb, err := json.Marshal(key)
-		if err != nil {
-			return err
-		}
-		sb.Write(kb)
-		sb.WriteByte(':')
-		sb.Write(value)
-		written++
+// NormalizeAssistantTurn matches the role/content representation in NormalizeMessages.
+func NormalizeAssistantTurn(reply string) []byte {
+	reply = trimConservative(reply)
+	if reply == "" {
 		return nil
 	}
+	out, _ := json.Marshal([1]struct {
+		Role    string `json:"role"`
+		Content string `json:"content"`
+	}{{Role: "assistant", Content: reply}})
+	return out
+}
 
-	// 先按固定顺序写已知字段。
+func appendNormalizedMessage(out []byte, m map[string]json.RawMessage, fieldOrder []string) []byte {
+	out = append(out, '{')
+	first := true
 	for _, key := range fieldOrder {
 		v, ok := m[key]
-		if !ok || len(v) == 0 {
+		if !ok {
 			continue
 		}
-		if key == "content" {
-			nv, err := normalizeContent(v)
-			if err != nil {
-				return nil, err
-			}
-			v = nv
+		if !first {
+			out = append(out, ',')
 		}
-		if err := appendField(key, v); err != nil {
-			return nil, err
+		first = false
+		out = append(out, '"')
+		out = append(out, key...)
+		out = append(out, '"', ':')
+		if key == "content" {
+			out = appendNormalizedContent(out, v)
+		} else {
+			out = append(out, v...)
 		}
 	}
 
-	// 再按键名排序写其余未知字段，保证顺序确定。
-	rest := make([]string, 0, len(m))
+	var rest []string
 	for k := range m {
 		if !containsString(fieldOrder, k) {
 			rest = append(rest, k)
@@ -314,44 +326,46 @@ func normalizeMessage(m map[string]json.RawMessage, fieldOrder []string) (json.R
 	}
 	sort.Strings(rest)
 	for _, k := range rest {
-		if err := appendField(k, m[k]); err != nil {
-			return nil, err
+		if !first {
+			out = append(out, ',')
 		}
+		first = false
+		kb, _ := json.Marshal(k)
+		out = append(out, kb...)
+		out = append(out, ':')
+		out = append(out, m[k]...)
 	}
-
-	sb.WriteByte('}')
-	return json.RawMessage(sb.String()), nil
+	return append(out, '}')
 }
 
-// normalizeContent 规范化 content 字段。
-// content 可能是字符串，也可能是多模态数组。
-func normalizeContent(v json.RawMessage) (json.RawMessage, error) {
-	// Normalization precedes policy checks. A cross-request plaintext memo here
-	// would retain sensitive prompts even when the policy refuses to cache them.
-	return normalizeContentSlow(v)
-}
-
-func normalizeContentSlow(v json.RawMessage) (json.RawMessage, error) {
-	var s string
-	if err := json.Unmarshal(v, &s); err == nil {
-		return json.Marshal(trimConservative(s))
-	}
-
-	// 多模态数组：逐部件规范化。
-	var parts []map[string]json.RawMessage
-	if err := json.Unmarshal(v, &parts); err != nil {
-		// 既不是字符串也不是数组：原样保留。
-		return v, nil
-	}
-	out := make([]json.RawMessage, 0, len(parts))
-	for _, p := range parts {
-		pm, err := normalizeMessage(p, []string{"type", "text", "image_url"})
-		if err != nil {
-			return nil, err
+func appendNormalizedContent(out []byte, v json.RawMessage) []byte {
+	// RawMessage came from a successful unmarshal of the enclosing object.
+	switch v[0] {
+	case '"':
+		var text string
+		_ = json.Unmarshal(v, &text)
+		encoded, _ := json.Marshal(trimConservative(text))
+		return append(out, encoded...)
+	case 'n':
+		// Decoding null into the legacy string target produced an empty string.
+		return append(out, '"', '"')
+	case '[':
+		var parts []map[string]json.RawMessage
+		if json.Unmarshal(v, &parts) == nil {
+			out = append(out, '[')
+			for i, part := range parts {
+				if i > 0 {
+					out = append(out, ',')
+				}
+				if image, ok := part["image_url"]; ok && toolText(part["type"]) == "image_url" {
+					part["image_url"] = normalizeImageURL(image)
+				}
+				out = appendNormalizedMessage(out, part, []string{"type", "text", "image_url"})
+			}
+			return append(out, ']')
 		}
-		out = append(out, pm)
 	}
-	return json.Marshal(out)
+	return append(out, v...)
 }
 
 // trimConservative 只做安全的空白规范化。
@@ -359,8 +373,9 @@ func normalizeContentSlow(v json.RawMessage) (json.RawMessage, error) {
 // 只去掉每行行尾空白与首尾整体空白，**不**合并行内空白：
 // 行内空白在代码、表格、对齐文本里是有语义的，合并会改变答案。
 func trimConservative(s string) string {
-	if s == "" {
-		return ""
+	s = strings.TrimSpace(s)
+	if !strings.Contains(s, "\n") {
+		return s
 	}
 	lines := strings.Split(s, "\n")
 	for i, line := range lines {
@@ -387,7 +402,12 @@ func ExtractParams(body []byte) (GenerationParams, error) {
 	if err := dec.Decode(&raw); err != nil {
 		return GenerationParams{}, fmt.Errorf("解析请求体失败: %w", err)
 	}
+	return ExtractParamsFromFields(raw)
+}
 
+// ExtractParamsFromFields decodes generation parameters from validated raw JSON object fields.
+// The returned parameters own all the bytes they retain.
+func ExtractParamsFromFields(raw map[string]json.RawMessage) (GenerationParams, error) {
 	var p GenerationParams
 
 	// Discarding an invalid known field would give it the same cache identity

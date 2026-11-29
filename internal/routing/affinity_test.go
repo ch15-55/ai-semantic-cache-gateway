@@ -1,7 +1,11 @@
 package routing
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"math"
+	"sync/atomic"
 	"testing"
 
 	"maas-smart-gateway/internal/config"
@@ -28,11 +32,11 @@ func testLoadGate(sig registry.Signals) float64 {
 type fakeAffinity struct {
 	weights map[string]float64
 	// calls 记录被查询的实例，用于验证"每个候选查询一次"。
-	calls int
+	calls atomic.Int64
 }
 
 func (f *fakeAffinity) Affinity(model, instanceID string, body []byte) float64 {
-	f.calls++
+	f.calls.Add(1)
 	return f.weights[instanceID]
 }
 
@@ -358,8 +362,8 @@ func TestAffinityQueriedOncePerCandidate(t *testing.T) {
 	if _, _, _, err := sc.Pick("m1", nil); err != nil {
 		t.Fatalf("调度失败: %v", err)
 	}
-	if aff.calls != 3 {
-		t.Errorf("3 个候选应查询 3 次亲和，实际 %d 次", aff.calls)
+	if calls := aff.calls.Load(); calls != 3 {
+		t.Errorf("3 个候选应查询 3 次亲和，实际 %d 次", calls)
 	}
 }
 
@@ -386,5 +390,175 @@ func TestAffinityDecayAffectsScore(t *testing.T) {
 
 	if highCost >= lowCost {
 		t.Errorf("亲和度高的实例成本应更低：high=%v low=%v", highCost, lowCost)
+	}
+}
+
+type keyedTestAffinity struct {
+	observed map[string]map[string]float64
+}
+
+func (k *keyedTestAffinity) PrefixKey(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var payload struct {
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil || len(payload.Messages) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(payload.Messages[0].Content))
+	return hex.EncodeToString(sum[:])
+}
+
+func (k *keyedTestAffinity) Affinity(model, instanceID string, body []byte) float64 {
+	return k.AffinityFromKey(model, instanceID, k.PrefixKey(body))
+}
+
+func (k *keyedTestAffinity) AffinityFromKey(_, instanceID, key string) float64 {
+	if k == nil || key == "" {
+		return 0
+	}
+	return k.observed[key][instanceID]
+}
+
+func (k *keyedTestAffinity) observe(body []byte, instanceID string) {
+	key := k.PrefixKey(body)
+	if key == "" {
+		return
+	}
+	if k.observed == nil {
+		k.observed = make(map[string]map[string]float64)
+	}
+	if k.observed[key] == nil {
+		k.observed[key] = make(map[string]float64)
+	}
+	k.observed[key][instanceID] = 1.0
+}
+
+func TestLoadGateHighConcurrencyScalesRunningNorm(t *testing.T) {
+	cfg125 := DefaultConfig()
+	cfg125.MaxConcurrencyPerInstance = 125
+	sc125, err := NewScheduler(cfg125, nil, nil)
+	if err != nil {
+		t.Fatalf("NewScheduler(125): %v", err)
+	}
+	gate125 := sc125.loadGate(registry.Signals{
+		GPUUsage:          0.65,
+		GPUValid:          true,
+		QueueDepth:        0,
+		QueueDepthVal:     true,
+		BackendRunning:    125,
+		BackendRunningVal: true,
+	}, registry.ClusterStats{HealthyCount: 1})
+	if gate125 < 0.30 {
+		t.Fatalf("maxConc=125 running=125 gate=%v, want >= 0.30", gate125)
+	}
+
+	cfg256 := DefaultConfig()
+	cfg256.MaxConcurrencyPerInstance = 256
+	sc256, err := NewScheduler(cfg256, nil, nil)
+	if err != nil {
+		t.Fatalf("NewScheduler(256): %v", err)
+	}
+	gate256 := sc256.loadGate(registry.Signals{
+		GPUUsage:          0.50,
+		GPUValid:          true,
+		QueueDepth:        0,
+		QueueDepthVal:     true,
+		BackendRunning:    125,
+		BackendRunningVal: true,
+	}, registry.ClusterStats{HealthyCount: 1})
+	if gate256 < 0.49 {
+		t.Fatalf("maxConc=256 running=125 gate=%v, want >= 0.49", gate256)
+	}
+}
+
+func TestColdPrefixHomeHintRoutesConsistentlyAndRespectsLoad(t *testing.T) {
+	body := []byte(`{"model":"m1","messages":[{"role":"system","content":"tenant-alpha shared prompt prefix for cold home routing"},{"role":"user","content":"unique q1"}]}`)
+
+	cfg := DefaultConfig()
+	cfg.MaxConcurrencyPerInstance = 125
+	sc, err := NewScheduler(cfg, buildRegistryWithSignals(t, map[string]signalSpec{
+		"mock-a": {gpu: 0.2, gpuValid: true, queue: 0, running: 20},
+		"mock-b": {gpu: 0.2, gpuValid: true, queue: 0, running: 20},
+		"mock-c": {gpu: 0.2, gpuValid: true, queue: 0, running: 20},
+		"mock-d": {gpu: 0.2, gpuValid: true, queue: 0, running: 20},
+	}, "mock-a", "mock-b", "mock-c", "mock-d"), nil)
+	if err != nil {
+		t.Fatalf("NewScheduler: %v", err)
+	}
+	for _, id := range []string{"mock-a", "mock-b", "mock-c", "mock-d"} {
+		sc.reg.Get(id).OnRequestEnd(0.5, 500, false)
+	}
+	aff := &keyedTestAffinity{}
+	sc.SetAffinityProvider(aff)
+
+	home := coldPrefixHomeCandidate(aff.PrefixKey(body), sc.reg.Instances("m1"))
+	if home == "" {
+		t.Fatal("expected non-empty cold prefix home")
+	}
+	for i := 0; i < 16; i++ {
+		view, _, lease, err := sc.Pick("m1", body)
+		if err != nil {
+			t.Fatalf("Pick %d: %v", i, err)
+		}
+		if view.ID != home {
+			lease.Cancel()
+			t.Fatalf("cold wave %d picked %s, want consistent home %s", i, view.ID, home)
+		}
+		lease.Cancel()
+	}
+
+	// (b) Saturate the home replica: load protection must override cold hint.
+	sc.reg.Get(home).UpdateMetrics(registry.BackendMetrics{
+		GPUUsage: registry.Some(0.99),
+		Running:  registry.Some(int64(120)),
+		Waiting:  registry.Some(int64(8)),
+	})
+	sc.reg.Get(home).OnRequestEnd(0.9, 3000, false)
+	awayCount := 0
+	for i := 0; i < 20; i++ {
+		view, _, lease, err := sc.Pick("m1", body)
+		if err != nil {
+			t.Fatalf("Pick saturated %d: %v", i, err)
+		}
+		if view.ID != home {
+			awayCount++
+		}
+		lease.Cancel()
+	}
+	if awayCount < 16 {
+		t.Fatalf("saturated home was not overridden by load protection: away=%d/20", awayCount)
+	}
+
+	// (c) Restore home metrics and observe prefix on another replica: hint steps aside.
+	sc.reg.Get(home).UpdateMetrics(registry.BackendMetrics{
+		GPUUsage: registry.Some(0.2),
+		Running:  registry.Some(int64(20)),
+		Waiting:  registry.Some(int64(0)),
+	})
+	sc.reg.Get(home).OnRequestEnd(0.9, 500, false)
+	other := "mock-a"
+	if home == "mock-a" {
+		other = "mock-b"
+	}
+	aff.observe(body, other)
+	otherCount := 0
+	for i := 0; i < 20; i++ {
+		view, _, lease, err := sc.Pick("m1", body)
+		if err != nil {
+			t.Fatalf("Pick observed %d: %v", i, err)
+		}
+		if view.ID == other {
+			otherCount++
+		}
+		lease.Cancel()
+	}
+	if otherCount < 16 {
+		t.Fatalf("observed affinity on %s did not suppress cold hint on %s: other=%d/20", other, home, otherCount)
 	}
 }

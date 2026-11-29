@@ -1,5 +1,10 @@
 # 接口文档 · M4 实例注册与熔断
 
+### 工程化配置
+
+`BeginPrefillWork` 同时登记待计算的输入和总工作量。首包移除 prefill 账并进入 decode。结束、取消和异常共用幂等收尾。
+配置 `breaker.outlier` 后，后台在指标采集周期检查滑窗失败率与首字延迟。慢阈值取绝对阈值和集群 P95 中位数乘以 `slow_ratio` 的较大值。偶数样本的中位数取中间两项的平均。慢节点需在连续周期收到新的超标样本，或观察到持续等待响应头的在途短请求群。被动摘除可保留一个探针健康的实例。半开保留健康探针，发放单个短流式推理凭据。健康探针成功只更新可达状态，冷却后由实际推理完成恢复。
+
 ## 职责与边界
 
 负责持有**模型拓扑与实例运行时状态**：有哪些模型、每个模型有哪些实例、每个实例当前健康吗、熔断了吗、负载多少、延迟多少。
@@ -19,6 +24,14 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+`registry.Options.ObserveBreakerTransition` 可接收 `BreakerTransition`。健康或熔断状态变化时事件提供前后状态、原因、模型当前健康实例数和可接收普通请求的实例数。回调不得重入注册表或调度器。`keep_one` 在被动摘除时原子保留最后一个可接收普通请求的健康实例，确认失败的主动探活仍可将实例标为不可用。
+
+- `Instance.AdmitInference` 在预留阶段原子复核健康与熔断状态。Outlier 半开时只接受符合短流条件的一次推理，凭据贯穿当前尝试。
+- `Instance.BeginOutlierFirstToken` 记录短流尝试的上游派发时刻，调用方收到成功的流式响应头或尝试结束时调用 `OutlierFirstToken.Finish` 幂等释放。持续阻塞的短流数须达到 `max(2, min_requests / 4)`、超过当前等待的一半，且已等待超过慢阈值和两倍绝对阈值中的较大值。
+- `Instance.ObserveOutlierResult` 记录已归因的成功或故障。取消与容量拒绝仅释放资源，不加入窗口样本数。`ObserveOutlierSample` 接受原布尔参数，未附故障类别的失败归为 `unclassified`。仅 `error_rate_outlier` 迁移携带 `BreakerTransition.OutlierWindow`，其中包含触发迁移的窗口长度、样本数、失败数、失败率和各原因计数。
+- `InferenceProbe.ObserveTTFT` 可立即重新打开慢节点。`Finish` 在响应完整结束后记录具有实际首字时延的成功。比较阈值采用健康节点的滑窗 P95 中位数乘 `slow_ratio`，并受显式配置的首包超时上限约束。滑窗无新样本时沿用隔离时的参考值。
+- 健康探测失败或当前凭据推理失败会重新打开并提高退避计数。取消只归还凭据，先前隔离周期的完成事件不会改变当前状态。连续达标才关闭并清零退避。
 
 ### 被动容量观察闭环（2026-11-14，待窗口验证）
 
@@ -179,7 +192,7 @@ ticket.Advance(generatedTokens)            // 扣减剩余 + 更新瞬时 TPOT
 
 实时读接口（并发安全，供 M7 与诊断接口使用）：`TokensInflight() int64`、`ActiveDecode() int64`、`InstantTPOTMS() (float64, bool)`。
 
-`LiveWorkSnapshot() LiveWorkCounters` 在**一次实例读锁**内读取 `Concurrency`、`TokensInflight`、`ActiveDecode`（均为 `int64`）。M7 在持有准入预留锁时调用它，取得同一时刻的实时计数；不复制观测窗口、不跨决策缓存、不修改任何计数。既有三个单项读接口保留。
+`LiveWorkSnapshot() LiveWorkCounters` 在**一次实例读锁**内读取 `Concurrency`、`TokensInflight`、`ActiveDecode` 和 `PrefillInflightTokens`（均为 `int64`）。M7 在持有准入预留锁时调用它，取得同一时刻的实时计数；不复制观测窗口、不跨决策缓存、不修改任何计数。既有三个单项读接口保留。
 
 **为什么需要实时读接口而不是只用快照**：Token 预算的准入判断必须用当下这一刻的值。快照是 `Pick` 开始时取的，一批并发决策若都基于同一份过期快照，会一起通过预算检查然后一起涌进同一个实例。
 
@@ -491,6 +504,12 @@ func PureDecodeTPOTMS(pureTPOTMS float64, valid bool) (float64, bool)
 
 ## 变更记录
 
+- 2026-11-22：错误率摘除事件携带按原因汇总的滑窗快照。成功流式响应头到达后结束短流停滞登记。
+
+- 2026-11-22：`LiveWorkSnapshot` 同步返回在途 Prefill Token，供 M7 同源计分。
+
+2026-11-22 Outlier 半开使用真实短推理、首字达标与指数退避恢复。慢节点判定新增绝对阈值、连续采集确认和短流首字停滞检测。
+
 2026-11-15：decode/长度反馈不再刷新 TTFT 的 `LastSampleAt`；修复 `StartDecode` 与并发 `Finish` 间活跃解码增量晚到而残留的计数竞态。新鲜度各阶段独立，取消只保证本地闭合，远端结束无证据仍为 UNKNOWN；不增加配置或改变熔断投票。
 
 2026-11-15：澄清 M11 的后端 TTFT 反馈起点与不可观测排除规则；M4 接口和统计有效性不变。
@@ -504,6 +523,7 @@ func PureDecodeTPOTMS(pureTPOTMS float64, valid bool) (float64, bool)
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-22 | 记录熔断转换的原因和集群可用数。队列拥塞样本退出慢离群判定，被动熔断在提交转换时检查 `keep_one`。 |
 | 2026-10-10 | `Instances` 批量分配独占 TPOT 历史缓冲，并在拓扑读锁内完成遍历；保留各历史切片修改/append 隔离和逐实例一致性。缓冲按实际历史长度分配，不按配置的最大窗口预分配。 |
 | 2026-10-09 | 新增逐块观测用 DecodeLoadSnapshot：一次锁读取实时计数/有效位/阶段新鲜度，不复制 TPOT/上下文窗口，不改变完整 Snapshot 或信号口径。 |
 | 2026-10-08 | 新增 `LiveWorkCounters` / `Instance.LiveWorkSnapshot()`：一次锁读取三个实时准入计数，供 M7 原子预留复用；计数、生命周期、保护阈值与既有单项接口不变。 |

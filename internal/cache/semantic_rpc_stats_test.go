@@ -2,13 +2,78 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
+
+func TestSemanticEmbeddingRetriesOnlyTransientFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		err    error
+		status int
+		cancel bool
+		want   int
+	}{
+		{name: "stale EOF", err: io.EOF, want: 2},
+		{name: "reset", err: syscall.ECONNRESET, want: 2},
+		{name: "early adapter gateway error", status: http.StatusBadGateway, want: 2},
+		{name: "invalid input", status: http.StatusBadRequest, want: 1},
+		{name: "server failure", status: http.StatusInternalServerError, want: 1},
+		{name: "canceled", err: io.EOF, cancel: true, want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &semanticCache{}
+			ctx, cancel := context.WithCancel(s.rpcContext(context.Background(), false))
+			defer cancel()
+			var calls int
+			var firstDeadline time.Time
+			transport := semanticReuseReviewTransport(func(req *http.Request) (*http.Response, error) {
+				calls++
+				body, err := io.ReadAll(req.Body)
+				req.Body.Close()
+				if err != nil || string(body) != `{"input":"question","model":"bge"}` ||
+					req.Method != http.MethodPost || req.Header.Get("Authorization") != "Bearer secret" {
+					t.Fatalf("bad request %d: %s %v", calls, body, err)
+				}
+				deadline, ok := req.Context().Deadline()
+				if !ok || (calls == 2 && deadline != firstDeadline) {
+					t.Fatalf("attempt %d changed the time budget: %s vs %s", calls, deadline, firstDeadline)
+				}
+				if calls == 1 {
+					firstDeadline = deadline
+					if tc.cancel {
+						cancel()
+					}
+					if tc.err != nil {
+						return nil, tc.err
+					}
+					return &http.Response{StatusCode: tc.status, Body: http.NoBody}, nil
+				}
+				return &http.Response{StatusCode: http.StatusOK,
+					Body: io.NopCloser(strings.NewReader(`{"data":[{"embedding":[1,0]}]}`))}, nil
+			})
+			service := SemanticServiceOptions{Endpoint: "http://localhost/embeddings", Model: "bge", APIKey: "secret", Timeout: time.Second}
+			out, err := embedWithClient(ctx, service, "question", &http.Client{Transport: transport})
+			if calls != tc.want || s.rpc.snapshot().Lookup.Embedding != int64(tc.want) {
+				t.Fatalf("calls=%d, counted=%d, want %d", calls, s.rpc.snapshot().Lookup.Embedding, tc.want)
+			}
+			if tc.want == 2 && (err != nil || len(out) != 2) || tc.want == 1 && err == nil {
+				t.Fatalf("vector=%v err=%v", out, err)
+			}
+		})
+	}
+	if retrySemanticEmbedding(errSemanticEmbeddingBadGateway, time.Second) || retrySemanticEmbedding(errors.New("bad connection"), 0) {
+		t.Fatal("late gateway errors and unrelated failures must not be retried")
+	}
+}
 
 func TestSemanticRPCCountersObserveActualCalls(t *testing.T) {
 	var received atomic.Int64

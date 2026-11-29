@@ -135,18 +135,18 @@ func (e *requestExecution) awaitStagedDispatch(parent context.Context, progress 
 	case <-e.done:
 		return "lookup_complete", true
 	case decision := <-progress:
+		// Stage 1 reports a plan. With overlap disabled, even an escalation
+		// must finish the lookup before any origin is selected.
+		verdict := "unknown"
 		switch decision.Verdict {
-		case cache.SemanticStage1Candidates:
-			select {
-			case <-e.done:
-				return string(decision.Verdict), true
-			case <-parent.Done():
-				return string(decision.Verdict), false
-			}
-		case cache.SemanticStage1DefiniteMiss, cache.SemanticStage1Escalate:
-			return string(decision.Verdict), false
-		default:
-			return "unknown", false
+		case cache.SemanticStage1Candidates, cache.SemanticStage1DefiniteMiss, cache.SemanticStage1Escalate:
+			verdict = string(decision.Verdict)
+		}
+		select {
+		case <-e.done:
+			return verdict, true
+		case <-parent.Done():
+			return verdict, false
 		}
 	case <-parent.Done():
 		return "client_canceled", false

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -33,17 +34,20 @@ type SemanticAdmissionObservation struct {
 }
 
 type SemanticDependencyObservation struct {
-	Mode         string                   `json:"mode"`
-	Status       string                   `json:"status"`
-	Gate         string                   `json:"gate"`
-	Caller       SemanticObservedDuration `json:"caller_ns"`
-	GateWait     SemanticObservedDuration `json:"gate_wait_ns"`
-	SharedWait   SemanticObservedDuration `json:"shared_wait_ns"`
-	Work         SemanticObservedDuration `json:"work_ns"`
-	Remaining    SemanticObservedDuration `json:"remaining_ns"`
-	RPCStarted   bool                     `json:"-"`
-	RPCCompleted bool                     `json:"-"`
-	RPCObserved  bool                     `json:"-"`
+	Mode                  string                   `json:"mode"`
+	Status                string                   `json:"status"`
+	Gate                  string                   `json:"gate"`
+	Caller                SemanticObservedDuration `json:"caller_ns"`
+	GateWait              SemanticObservedDuration `json:"gate_wait_ns"`
+	SharedWait            SemanticObservedDuration `json:"shared_wait_ns"`
+	Work                  SemanticObservedDuration `json:"work_ns"`
+	Remaining             SemanticObservedDuration `json:"remaining_ns"`
+	RerankDocuments       uint16                   `json:"documents,omitempty"`
+	RerankUniqueDocuments uint16                   `json:"unique_documents,omitempty"`
+	RerankConcurrentRPCs  uint8                    `json:"concurrent_rpcs_at_start,omitempty"`
+	RPCStarted            bool                     `json:"-"`
+	RPCCompleted          bool                     `json:"-"`
+	RPCObserved           bool                     `json:"-"`
 }
 
 func (d SemanticDependencyObservation) MarshalJSON() ([]byte, error) {
@@ -155,8 +159,10 @@ type semanticWorkObservation struct {
 		GateWait, Work, Remaining             SemanticObservedDuration
 		RPCStarted, RPCCompleted, RPCObserved bool
 	}
-	pool SemanticPoolObservation
-	slot *semanticSlotCounter
+	rerankDocuments, rerankUniqueDocuments uint16
+	rerankConcurrentRPCs                   uint8
+	pool                                   SemanticPoolObservation
+	slot                                   *semanticSlotCounter
 }
 
 type semanticWorkObservationKey struct{}
@@ -185,6 +191,8 @@ func semanticCopyWork(o *SemanticDependencyObservation, w *semanticWorkObservati
 	if o != nil && w != nil {
 		o.Gate, o.GateWait, o.Work, o.Remaining = w.phase.Gate, w.phase.GateWait, w.phase.Work, w.phase.Remaining
 		o.RPCStarted, o.RPCCompleted, o.RPCObserved = w.phase.RPCStarted, w.phase.RPCCompleted, w.phase.RPCObserved
+		o.RerankDocuments, o.RerankUniqueDocuments = w.rerankDocuments, w.rerankUniqueDocuments
+		o.RerankConcurrentRPCs = w.rerankConcurrentRPCs
 		if len(pool) > 0 && pool[0] != nil {
 			*pool[0] = w.pool
 		}
@@ -336,6 +344,31 @@ func semanticObserveRPC(ctx context.Context) func() {
 		return func() { w.phase.RPCCompleted = true }
 	}
 	return func() {}
+}
+
+func semanticObserveRerankRPC(ctx context.Context, documents []string) func() {
+	finish := semanticObserveRPC(ctx)
+	var active *atomic.Int64
+	var concurrent int64
+	if state, ok := ctx.Value(semanticRPCContextKey{}).(semanticRPCContext); ok {
+		active = &state.counters.rerankActive
+		concurrent = active.Add(1)
+	}
+	if w := semanticWorkObserver(ctx); w != nil {
+		unique := make(map[string]struct{}, len(documents))
+		for _, doc := range documents {
+			unique[doc] = struct{}{}
+		}
+		w.rerankDocuments = uint16(min(len(documents), math.MaxUint16))
+		w.rerankUniqueDocuments = uint16(min(len(unique), math.MaxUint16))
+		w.rerankConcurrentRPCs = uint8(min(concurrent, math.MaxUint8))
+	}
+	return func() {
+		if active != nil {
+			active.Add(-1)
+		}
+		finish()
+	}
 }
 
 func semanticObserveTerminal(o *SemanticObservation, ctx context.Context, site string, phase *SemanticDependencyObservation, err error) {

@@ -3,19 +3,19 @@
 
 server:
   listen: "127.0.0.1:8080"
-  # 网关自身超时（毫秒）。0 表示不限制，交由上游与客户端控制。
+  # 请求头读取超时（毫秒）。
   # 本网关刻意不设置写超时 / 读超时 / 空闲超时：SSE 长回答需要长时间保持连接。
   # 注意 Go 的语义——一旦设置 http.Server.WriteTimeout，标准库会在读完请求头后
   # 一次性固定整条连接的写截止时间（不是每次 Write 续期），长回答会被中途掐断。
   # 因此本文件没有 write_timeout / read_timeout / idle_timeout 这三个键：
-  # ServerConfig 只有 listen / read_header_timeout_ms / max_request_body_bytes
-  # （见 internal/config/config.go），
   # 写入未知键会因解码器的 KnownFields(true) 直接报错，而不是被静默忽略。
   # 上游侧唯一的超时保护是 upstream.response_header_timeout_ms，
   # 它只覆盖“发出请求 → 收到响应头”，不限制已经开始传输的流。
   read_header_timeout_ms: 10000
+  # 推理请求体读取超时（毫秒）。缺省或 0 使用 30000。
+  # read_body_timeout_ms: 30000
   # 请求体上限（字节）。不写或写 0 = 未配置，由接入层（M11）回落 8 MiB（8388608）；
-  # 负数会加载失败。超限请求在读取阶段即被拒（错误码 request_too_large，HTTP 400），
+  # 负数会加载失败。超限请求在读取阶段即被拒（错误码 request_too_large，HTTP 413），
   # 不会先把整份请求体读进内存。默认按注释保留，显式写出值即生效。
   # max_request_body_bytes: 8388608
 
@@ -100,6 +100,9 @@ cache:
   # 生产默认启用 ECHO-32。以下依赖均为必填环境变量：缺失时配置加载失败，
   # 不允许以“启用但实际持续 failure-open”的状态上线。
   l3:
+    # task_ast_enabled: false      # 开放域可显式跳过符号任务解析
+    # bilingual_bridge: false      # 关闭通用中英概念检索
+    # bilingual_lexicon_file: vocabulary.yaml  # 相对本配置文件
     enabled: true
     mode: "enforce"
     # 仅抑制本请求最终 enforce low_margin MISS 的新语义记录/Profile 入队，默认关闭。
@@ -151,6 +154,9 @@ cache:
       hit_ttl_ms: 500
       miss_ttl_ms: 100
     query_budget_ms: 45
+    # Optional bounded lookup budgets when the same model has routing waiters.
+    # overload_query_budget_ms: 0
+    # overload_sync_budget_ms: 0
     # 每个 embedding/rerank/vector HTTP 响应上限；0 使用 64MiB，超限拒绝部分结果。
     max_response_bytes: 67108864
     # 复核路径默认shadow仅统计；enforce需显式配置；没有默认外部地址。
@@ -170,8 +176,8 @@ cache:
     ttl_seconds: 86400
     shadow_sample_ratio: 1.0
     score: {question: 0.35, evidence: 0.35, session: 0.15, slots: 0.15, threshold: 0.92, margin: 0.08}
+    # Configure embedding.language_mode: multilingual with an independent vector collection.
     embedding: {endpoint: '${ROUTECACHE_L3_EMBEDDING_ENDPOINT}', model: '${ROUTECACHE_L3_EMBEDDING_MODEL}', api_key: '${ROUTECACHE_L3_EMBEDDING_API_KEY:-}', timeout_ms: 15}
-    # hnsw_ef: 0 保留 Qdrant 原生搜索宽度；正数应经召回/延迟对照选取。
     vector_store: {driver: "qdrant", address: '${ROUTECACHE_L3_QDRANT_ADDRESS}', collection: '${ROUTECACHE_L3_QDRANT_COLLECTION}', api_key: '${ROUTECACHE_L3_QDRANT_API_KEY:-}', hnsw_ef: 0, scroll_page_size: 256}
     reranker: {endpoint: '${ROUTECACHE_L3_RERANKER_ENDPOINT}', model: '${ROUTECACHE_L3_RERANKER_MODEL}', api_key: '${ROUTECACHE_L3_RERANKER_API_KEY:-}', timeout_ms: 25}
     # 第一阶段（纯本地候选规划）。enabled 为指针语义：缺失 = 采用 M8 默认（开启），
@@ -203,6 +209,7 @@ cache:
 # 动态调度。以下为可解释的默认权重；所有正向成本先归一化为 0~1，
 # prefix_affinity 是奖励项，实际在成本函数中相减。
 routing:
+  # kv_eviction_gamma: 3   # 事件接通后用 exp(-gamma × pressure) 折减前缀亲和
   weights:
     gpu: 0.25
     concurrency: 0.25
@@ -219,6 +226,12 @@ routing:
     long_request: 0.0    # 长输出请求占比
   ewma_alpha: 0.2
   max_concurrency_per_instance: 64
+  # affinity_queue_soft_limit: 0  # weighted_cost 可设为实测的后端排队起点
+  # affinity_queue_spill: {min_reused_tokens: 192, max_inflight: 134, max_waiting: 7}
+  # Set ratios instead of their matching absolute values to follow effective request slots.
+  # affinity_queue_soft_ratio: 0.89
+  # affinity_queue_spill: {min_reused_tokens: 192, max_inflight_ratio: 0.96, max_waiting_ratio: 0.05}
+  # 启用前缀块亲和后可为显著复用保留轻度排队空间。示例软线 125，硬上限 140。
   ttft_normalize_ms: 3000
   queue_normalize: 16
   # decode 负载项的归一化上界。0 表示回落到 M7 DefaultConfig() 的取值。
@@ -336,6 +349,7 @@ routing:
   # 关闭时一次都不参与判定。
   queue:
     enabled: false              # 总开关
+    release_affinity_scan: 0    # 0 关闭；2–64 为释放事件的前缀亲和扫描窗口
     short_capacity: 0           # 0 = 用 M7 默认 256。短请求（short/medium）等待位
     long_capacity: 0            # 0 = 用 M7 默认 64。长请求（long/xlong）等待位
     long_reserved_share: 0.0    # 0 = 用 M7 默认 0.2。长请求最低出队份额（必须 < 1）
@@ -561,6 +575,8 @@ rate_limit:
 # 等待上游首个响应头的上限。流式响应开始后不受此项限制。
 upstream:
   response_header_timeout_ms: 60000
+  # 开启前须确认所有明文上游支持直接建立 HTTP/2 连接。
+  unencrypted_http2: false
   # 0 时网关装配使用 8192 / 2048，避免 5000 RPS 下 HTTP/1.1 连接被用完后反复拨号。
   # 适配器构造函数在参数 <= 0 时仍是 512 / 64，供未经过装配层的调用保持原行为。
   max_idle_conns: 0

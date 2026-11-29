@@ -1,5 +1,26 @@
 # 接口文档 · M2 指标口径
 
+## 配置热更新与脱敏指标
+
+| 指标 | 标签和口径 |
+| --- | --- |
+| `routecache_config_reloads_total` | `outcome` 为 `success`、`validation_error` 或 `io_error`。按已鉴权的热更新提交计数。 |
+| `routecache_config_generation` | 无标签。启动代次为 1，成功提交后递增的 Gauge。 |
+| `routecache_pii_redactions_total` | `rule,mode`。按实际替换的敏感片段计数。已脱敏的缓存回放复用替换结果。 |
+
+## v3-4 协议与双轨指标
+
+| 指标 | 标签和口径 |
+| --- | --- |
+| `routecache_protocol_requests_total` | `protocol` 取 `openai_chat`、`openai_responses`、`anthropic_messages`。`stream` 为请求布尔值，`status` 为状态码。鉴权或解析前结束且未取得流式标记时计作 `false`。 |
+| `routecache_reasoning_ttft_seconds` | `model`。从网关进入请求到获得首个非空思考文本的秒数。 |
+| `routecache_content_ttft_seconds` | `model`。从网关进入请求到获得首个非空正文字符的秒数。 |
+| `routecache_tool_result_cache_total` | `outcome` 取 `hit`、`miss`、`stored`、`denied_write`、`invalidated`。前四项按请求计数，`invalidated` 按作废的结果数计数。 |
+
+双轨直方图只记录上游观测。访问日志字段为 `first_reasoning_ttft_ms` 和 `first_content_ttft_ms`。流式样本在完整 SSE 事件到达时记时，终值通过 HTTP trailer 返回。非流式样本以完整 JSON 到达时间作为上界，存在两轨时两值相同。
+
+`routecache_instance_prefix_cache_hit_ratio` 按实例和模型导出最近有效区间的后端 Prefix 计数差分比值。缺测时删除该实例的样本。Grafana 同时显示 L1、L2、L3 的请求命中率与 Prefix 的后端比值。
+
 ## 职责与边界
 
 负责定义并维护**对外暴露的 Prometheus 指标名、标签集合与类型**，以及提供一个只读的 `http.Handler` 供抓取。
@@ -20,6 +41,45 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### v3-2 分布式协同
+
+| 指标及标签 | 计量口径 |
+| --- | --- |
+| `routecache_distributed_admission_total{model,instance,outcome}` | `acquired`、`rejected`、`released`、`renewed`、`fallback` 按事件计数。`reclaimed` 增加被 Acquire 清除的过期成员数。 |
+| `routecache_singleflight_distributed_total{role,outcome}` | Leader 的 `leader_ok`、`leader_fail` 按共享写回结果计数。Follower 的 `follower_pubsub_hit`、`follower_poll_hit`、`follower_takeover`、`follower_timeout` 按进程内协调者计数。`fallback` 属于 Redis 操作失败时的角色。 |
+| `routecache_l3_pool_requests_total{role,endpoint,outcome}` | 统计每个实际端点调用，包括切换后的调用。结果为 `ok`、`error`、`timeout`、`canceled`，半开探测使用 `probe_` 前缀。 |
+| `routecache_l3_pool_breaker_state{role,endpoint}` | `0` 关闭，`1` 打开，`2` 半开。状态变化同时记录 `l3_pool_breaker_state` 日志。端点标签去除 URL 查询参数。 |
+
+### Agent 与 SLO
+
+| 指标 | 类型 | 标签 |
+| --- | --- | --- |
+| `routecache_cache_tool_policy_total` | Counter | `outcome` 取 `allowed_readonly`、`denied_write`、`denied_all`、`denied_invalid` |
+| `routecache_slo_requests_total` | Counter | `tier` 取 `gold`、`silver`、`best-effort`，`outcome` 取 `met`、`missed_ttft`、`missed_tpot`、`missed_both`、`shed`、`error` |
+| `routecache_slo_goodput_ratio` | Gauge | `tier`。进程内累计 `met / total`，同次抓取中的比值和计数来自同一快照 |
+
+工具策略结果位于访问日志的 `cache_tool_policy`。SLO TTFT 取网关入口到首个可见输出 Flush 完成的时间，TPOT 取首末可见输出 Flush 间隔除以输出 token 间隔数。单 token 与一次交付的缓存回放 TPOT 为 0。非流式回源用正文写完成时刻记录 TTFT，多 token TPOT 缺测计入 `error`。失败、快丢与超时也计入分母。
+
+访问日志提供 `tier`、`slo_met`、`slo_shed`、`slo_outcome` 和目标及实测预算字段。排队快丢同时记入 `routecache_queue_rejected_total{reason="slo_shed"}`，可在 `/debug/instances?explain=<model>` 的 `queue.slo` 查每档等待、快丢和完成计数。
+
+扣减开启后，访问日志记录 `slo_estimated_prefill_ms` 与 `slo_dispatch_deadline_ms`。后者是相对网关入口的毫秒数。`queue.slo.queue_by_tier` 提供各档最近一个进入队列检查的样本。因 gold 保护而在首次选点等待的请求记录 `slo_headroom_wait: true`。
+
+### 物理 PD
+
+| 指标及标签 | 类型 | 口径 |
+| --- | --- | --- |
+| `routecache_disaggregated_pd_requests_total{model,outcome}` | Counter | 每次终态计一次，取 `disaggregated_ok`、`bypass_short`、`prefill_error`、`decode_error` 或 `fallback_unified`。 |
+| `routecache_disaggregated_pd_prefill_seconds{model}` | Histogram | Stage 1 已发起的上游往返时间，包含响应体读取。 |
+| `routecache_disaggregated_pd_handoff_seconds{model}` | Histogram | Stage 1 响应读取完成到 Stage 2 发出的网关耗时，包含租约移交和 Decode 选点。 |
+
+访问日志随回源记录 `pd_mode`、阶段实例、`pd_outcome` 及已观测的阶段耗时。回退成功计为 `fallback_unified`，Stage 1 失败原因仍写入该条访问日志。
+
+### 软 PD
+
+`routecache_soft_pd_decisions_total{model,role}` 对每次成功预留计一次。角色为 `prefill_isolated`、`decode_protected`、`prefix_exempt` 或 `fallback`。选中达到对应干扰水位的副本时计为 `fallback`。
+
+`/debug/instances` 在功能启用时提供每副本的 `soft_pd` 对象，含 `prefill_inflight_tokens`、`active_decode` 和 `role`。实例角色为 `balanced`、`prefill_heavy`、`decode_heavy` 或 `mixed`。
 
 ### 请求阶段直方图（2026-10-29，独立新增指标）
 
@@ -304,7 +364,7 @@
 | `sched_slack_ms` | Histogram | `kind` × `tier` | 2 × 4 | 预算余量（毫秒，可负） |
 | `sched_prefix_saving_tokens` | Histogram | `backend` | 实例数 | 可省 prefill 的 Token 数。**Token 数是观测值不是标签** |
 | `sched_projected_decode_load` | Histogram | `backend` | 实例数 | 预计 decode 负载 |
-| `decode_observation_total` | Counter | `reason`(§2.1) × `backend` | 7 × 实例数 | **含 `Valid=false` 的样本**："没有样本"与"样本被禁用"必须可区分 |
+| `decode_observation_total` | Counter | `reason`(§2.1) × `backend` | 7 ×（实例数 + 1） | 含 `Valid=false`。缓存回放使用 `reason="cache_replay",backend="cache"` |
 | `guard_state` | Gauge | `guard_state`(§5) × `instance` | 3 × 实例数 | 枚举 Gauge（1 = 当前状态），切换时旧值写 0 |
 | `guard_transition_total` | Counter | `transition_reason`(§5) × `instance` | 11 × 实例数 | 迁移**原因**。⚠️ 与既有的 `guard_transitions_total`（复数，标签 `instance,model,guard,event`）是**两个家族**，名字只差一个 `s`：前者回答"为什么"，后者回答"几次" |
 | `guard_baseline_age_ms` | Gauge | `instance` | 实例数 | 基线年龄。基线陈旧是隐性故障 |
@@ -359,6 +419,26 @@
 - 调用方法是**并发安全**的（`prometheus` 客户端保证）。
 - **不主动推送**。指标只在 `/metrics` 被抓取时通过 `Handler()` 输出。
 
+### 文档标签作废
+
+| 指标 | 类型 | 口径 |
+| --- | --- | --- |
+| `routecache_cache_tag_invalidations_total{layer,outcome}` | Counter | 每条已执行管理回执在每层累加一次。`layer` 为 `L1`、`L2`、`L3`，`outcome` 为 `success`、`error`、`disabled`。 |
+| `routecache_cache_tag_deleted_entries_total{layer}` | Counter | 累加对应回执中的物理删除数。L1 只统计处理请求的进程。 |
+
+鉴权失败与参数校验失败不产生作废计数。指标不带租户或标签原文。
+
+### 跨模型级联
+
+| Counter | 口径 |
+| --- | --- |
+| `routecache_cascade_decisions_total{entry_model,tier,reason}` | 每条入口请求计一次初始分类，包含缓存命中和合并请求。`tier` 为 `fast` 或 `strong`。分类原因为 `header_fast`、`header_strong`、`long_prompt`、`tools`、`complexity` 或 `simple`。 |
+| `routecache_cascade_escalations_total{entry_model,reason}` | 每次请求切换至强模型计一次。原因为 `refusal`、`truncated`、`empty` 或 `upstream_error`。 |
+| `routecache_cascade_estimated_cost_total{entry_model,tier}` | 累加已调用上游的费用估算，计入已丢弃的小模型尝试。优先使用上游 `usage`。缺失时用输入估算和已收到的输出估算。纯缓存交付记零。 |
+| `routecache_cascade_estimated_cost_saved_total{entry_model}` | 累加成功回源请求的正向节省。用最终交付 token 数计算一次强模型的参考费用，再扣除本请求全部尝试的费用。请求没有正向节省时累加 `0`，净节省可用同负载对照臂总费用计算。 |
+
+访问日志记录 `cascade_entry_model`、`cascade_initial_tier`、`cascade_decision_reason`、`cascade_score`、`cascade_features` 及最终的 `cascade_tier`、`cascade_model`、`cascade_escalated`、`cascade_reason`。`cascade_fast`、`cascade_strong` 分别记录 `attempts`、`tokens` 和 `cost`，`cascade_estimated_cost` 与 `cascade_estimated_cost_saved` 对应请求级费用和正向节省。
+
 ## 禁止事项
 
 1. **不得改指标名或标签集合而不改看板。** `deploy/grafana/dashboards/routecache-dashboard.json` 与 `deploy/prometheus/prometheus.yml` 直接引用指标名。改 M2 必须同一次改动里改 M15。
@@ -393,12 +473,22 @@
 越界时应怎么办：需要新指标 → 先确认它属于哪个语义域，读本文档看是否已有可复用的指标；确实需要新增 → 在「变更记录」登记后由 M2 加字段与写入方法，同时通知 M11 补调用点、M15 补看板面板。
 **要加"除以输出 Token 数"的地方 → 停下来**：先判断上表的两行判据属于哪一行；属于第一行就必须改成消费 `DecodeObservation`，属于第二行则登记白名单并说明理由。
 
+## KV 事件指标
+
+- `routecache_prefix_kv_events_total{instance,type}` 统计已应用的 `stored`、`removed`、`cleared` 增量事件。
+- `routecache_prefix_kv_event_blocks_total{instance,type}` 统计增量覆盖的块数。快照单独重建视图。
+- `routecache_prefix_kv_confirmed_blocks{instance}` 和 `routecache_prefix_kv_stream_connected{instance}` 分别记录实证驻留块数和新鲜事件视图状态。过期视图两项均为 0。
+- `routecache_prefix_kv_event_lag_seconds{instance,type}` 记录引擎时间戳到网关收到事件的间隔，依赖双方时钟同步。
+
 ## 变更记录
+
+2026-11-27：M11 为缓存回放发布 `backend="cache"` 计数。回放仍排除于解码耗时、TPOT 直方图和实例信号。
 
 2026-10-29：新增独立阶段直方图与 ObserveLatencyPhase；仅记录实际观测、去重后时间线，不改变既有指标。
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-28 | v3-3 增加物理 PD 结果与阶段直方图，以及 SLO 估计和派发截止字段。 |
 | 2026-10-01 | 明确 `instance_ewma_tpot_seconds` 只接收有明确 backend generation timing 的完成请求；既有指标名、标签、单位换算与 `decode_tpot_seconds` 写入口径保持不变。它和交付窗口估计来源不同，TPOT 比较须按来源筛样。 |
 | 2026-09-29 | **记录 cache-hit TTFT**：缓存命中首次成功写入响应体时写入既有 `ttft_seconds`，标签 `backend_id="cache"`、`cache_status="HIT"`；不设置 `X-Backend-Id`，因此缓存时延不会伪装为后端实例 TTFT。指标名与标签集合未变。 |
 | 2026-09-27 | **修正 `capacity_release_wakeups_total` 的 HELP / 文档真伪（D8 接线后遗留的过期文案），并写明其口径是下界**。① **原文案已作废**：`metrics.go` 与 `sched_projection.go` 里写着"接线前本家族无序列"——D8 之后 M11 的 `syncCapacityReleaseWakeups` 每个抓取周期都在把 M7 的 `QueueStats.ReleaseWakeups` 透传进来，实测已产出 `{coalesced="false",lane="short"}` / `{coalesced="true",lane="short"}` 真实序列。**一条与事实相反的 HELP 会把人引向"指标没接线"这条错路**，而真正的故障（合并没有生效）恰好表现为"序列存在但 `coalesced="false"` 的速率与请求速率同阶"——两者处置方向完全相反。② **口径写明为下界**：写入方法 `RecordCapacityReleaseWakeup` 的 `inEnum(lane, ReleaseLanes)` 会丢弃归不进 `{short, long}` 的唤醒（只带实例 ID 的 `unspecified\|*` 键），该读数仍在 M7 的 `QueueStats.ReleaseWakeups` 里可读。判读后果必须写进 HELP：**本计数为 0 只能证明"没有带档位的唤醒"，不能证明"没有唤醒"**；判读合并效果须与队列侧的 redispatch 读数交叉核对。③ ⚠️ 本次**只改 HELP 文本与文档注释**，未触碰任何指标的 `Name`、`[]string` 标签集合、枚举值、写入方法签名或数值语义 ⇒ Grafana 看板与既有历史时序数据不受影响。`go test -count=1 ./internal/metrics/...` 通过。 |

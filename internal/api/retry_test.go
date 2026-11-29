@@ -238,7 +238,7 @@ func preferNodeA(t *testing.T, reg *registry.Registry) {
 // 接入层是按自己的 cfg 解析 models 的，只给注册中心配模型会让请求
 // 在进入调度之前就被判成"模型不存在"——这一点在真实装配里由 main
 // 保证（一份配置同时喂给两者），测试里也必须照做。
-func retryTestServer(t *testing.T, ad *scriptedAdapter, cfg *config.Config) (*Server, *registry.Registry) {
+func retryTestServer(t *testing.T, ad backend.Adapter, cfg *config.Config) (*Server, *registry.Registry) {
 	t.Helper()
 	if cfg == nil {
 		cfg = &config.Config{}

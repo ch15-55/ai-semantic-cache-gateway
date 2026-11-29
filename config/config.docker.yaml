@@ -28,7 +28,7 @@ auth:
   # 管理接口专用密钥：与业务密钥分离。/admin/* 能改模型拓扑，
   # 若与业务密钥共用白名单，任何能调推理接口的业务方都能改路由。
   admin_api_keys:
-    - "sk-admin-local-only"
+    - "${ROUTECACHE_ADMIN_API_KEY:-sk-admin-local-only}"
   # 演示环境若想用业务密钥调管理接口，显式设为 true（默认 false）。
   allow_admin_with_api_key: false
 models:
@@ -78,6 +78,7 @@ upstream:
   # 等待后端响应头的上限。**不是可选项**：没有它，一个"哑连接"会永久
   # 占用一个请求槽位，长稳测试中表现为 worker 被逐个卡死、吞吐单调下滑。
   response_header_timeout_ms: 60000
+  unencrypted_http2: false
 
 breaker:
   failure_threshold: 3      # 连续失败 3 次触发熔断
@@ -128,6 +129,10 @@ rate_limit:
 # ---- 多级缓存（赛题的另一半能力，必须默认开启）----
 cache:
   enabled: true
+  epoch: 1
+  strict_completion: true
+  singleflight:
+    delivery_mode: live_fanout
   l1:
     # 进程内热缓存：吸收瞬时热点与同一批并发请求的重复。
     max_entries: 10000
@@ -158,25 +163,40 @@ cache:
     deny_stream: false                   # 流式可缓存（收集完整内容后回放）
     sensitive_bypass_only: false         # 命中敏感规则直接不缓存
     max_cacheable_tokens: 0              # 0 表示不限制
-  # 容器部署默认进入 enforce。依赖通过 gateway 容器环境变量强制提供；
-  # 缺失时 M0 拒绝启动，禁止静默以 failure-open 充当“已上线”。
+  # 配好 Qwen 判等端点后再启用语义复用。默认本机演示 L1/L2。
   l3:
-    enabled: true
-    mode: "enforce"
-    knowledge_revision: '${ROUTECACHE_L3_KNOWLEDGE_REVISION}'
+    enabled: ${ROUTECACHE_L3_ENABLED:-false}
+    mode: enforce
+    suppress_ambiguous_writeback: true
+    knowledge_revision: docker-e5-v1
+    task_ast_enabled: false
+    guard_mode: generic_only
+    max_prompt_tokens: 32768
     context_window_tokens: 32768
     chunk_tokens: 2048
     chunk_overlap_tokens: 256
-    dense_candidates: 20
-    sparse_candidates: 20
-    fused_candidates: 10
-    rerank_candidates: 5
-    query_budget_ms: 80
+    dense_candidates: 8
+    sparse_candidates: 8
+    fused_candidates: 8
+    rerank_candidates: 2
+    query_budget_ms: 820
     profile_queue_capacity: 1024
     max_entries: 10000
     ttl_seconds: 86400
     shadow_sample_ratio: 1.0
-    score: {question: 0.35, evidence: 0.35, session: 0.15, slots: 0.15, threshold: 0.92, margin: 0.08}
-    embedding: {endpoint: '${ROUTECACHE_L3_EMBEDDING_ENDPOINT}', model: '${ROUTECACHE_L3_EMBEDDING_MODEL}', api_key: '${ROUTECACHE_L3_EMBEDDING_API_KEY:-}', timeout_ms: 50}
-    vector_store: {driver: "qdrant", address: '${ROUTECACHE_L3_QDRANT_ADDRESS}', collection: '${ROUTECACHE_L3_QDRANT_COLLECTION}', api_key: '${ROUTECACHE_L3_QDRANT_API_KEY:-}'}
-    reranker: {endpoint: '${ROUTECACHE_L3_RERANKER_ENDPOINT}', model: '${ROUTECACHE_L3_RERANKER_MODEL}', api_key: '${ROUTECACHE_L3_RERANKER_API_KEY:-}', timeout_ms: 50}
+    score: {question: 0.35, evidence: 0.35, session: 0.15, slots: 0.15, threshold: 0.657, margin: 0.30}
+    embedding:
+      endpoint: http://l3-embedding:8080/v1/embeddings
+      model: intfloat/multilingual-e5-small
+      language_mode: multilingual
+      timeout_ms: 250
+    vector_store:
+      driver: redis_stack
+      address: redis:6379
+      collection: routecache-docker-v3
+    reranker:
+      equivalence: true
+      endpoint: "${ROUTECACHE_L3_RERANKER_ENDPOINT:-}"
+      model: Qwen/Qwen2.5-1.5B-Instruct
+      api_key: "${ROUTECACHE_L3_RERANKER_API_KEY:-}"
+      timeout_ms: 400

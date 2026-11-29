@@ -1,5 +1,50 @@
 package api
 
+import (
+	"bytes"
+	"encoding/json"
+	"unicode/utf8"
+)
+
+// lookupParameterFields keeps views into the request body during parameter
+// extraction. Large messages are already available in chatRequest.Messages.
+func lookupParameterFields(body []byte) (map[string]json.RawMessage, bool) {
+	i := skipWS(body, 0)
+	if i >= len(body) || body[i] != '{' || !json.Valid(body) {
+		return nil, false
+	}
+	fields := make(map[string]json.RawMessage)
+	for i = skipWS(body, i+1); body[i] != '}'; i = skipWS(body, i+1) {
+		end, ok := skipJSONString(body, i)
+		if !ok {
+			return nil, false
+		}
+		rawKey := body[i+1 : end-1]
+		key := string(rawKey)
+		if bytes.IndexByte(rawKey, '\\') >= 0 || !utf8.Valid(rawKey) {
+			// Match encoding/json for escaped keys and for Unicode replacement.
+			if json.Unmarshal(body[i:end], &key) != nil {
+				return nil, false
+			}
+		}
+		i = skipWS(body, skipWS(body, end)+1)
+		end, ok = skipValue(body, i)
+		if !ok {
+			return nil, false
+		}
+		switch key {
+		case "messages", "model", "stream", "stream_options", "user":
+		default:
+			fields[key] = body[i:end]
+		}
+		i = skipWS(body, end)
+		if body[i] == '}' {
+			break
+		}
+	}
+	return fields, true
+}
+
 // topLevelJSONString 返回对象顶层最后一个字符串字段。
 // 文档不是对象、键不存在、值不是字符串或后面还有多余字节时 ok 为 false，
 // 调用方应退回完整解码。后出现的同名键覆盖先出现的键，与 encoding/json 一致。

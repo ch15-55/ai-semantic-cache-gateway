@@ -149,12 +149,12 @@ func newDiagSink(path string, longWait time.Duration) (*diagSink, error) {
 	}
 	sink := &diagSink{
 		// 队列有界：突发异常时宁可丢事件（并计数）也不能阻塞请求热路径。
-		queue:   make(chan diagEvent, 4096),
-		file:    file,
-		writer:  bufio.NewWriterSize(file, 32*1024),
-		stop:    make(chan struct{}),
+		queue:    make(chan diagEvent, 4096),
+		file:     file,
+		writer:   bufio.NewWriterSize(file, 32*1024),
+		stop:     make(chan struct{}),
 		finished: make(chan struct{}),
-		path:    path,
+		path:     path,
 	}
 	sink.encoder = json.NewEncoder(sink.writer)
 	if longWait > 0 {
@@ -392,16 +392,16 @@ func (w *diagWatchdog) check() {
 		}
 		entry.emitted = true
 		candidates = append(candidates, diagEvent{
-			Event:           diagEventLongWait,
-			Class:           "long_wait_candidate",
-			RunID:           entry.runID,
-			Index:           entry.index,
-			TraceIndex:      entry.traceIndex,
-			Warmup:          entry.warmup,
-			EventUnixNS:     now.UnixNano(),
-			EventElapsedNS:  now.Sub(diagProcessStart).Nanoseconds(),
-			ElapsedNS:       elapsed.Nanoseconds(),
-			WroteElapsedNS:  0,
+			Event:          diagEventLongWait,
+			Class:          "long_wait_candidate",
+			RunID:          entry.runID,
+			Index:          entry.index,
+			TraceIndex:     entry.traceIndex,
+			Warmup:         entry.warmup,
+			EventUnixNS:    now.UnixNano(),
+			EventElapsedNS: now.Sub(diagProcessStart).Nanoseconds(),
+			ElapsedNS:      elapsed.Nanoseconds(),
+			WroteElapsedNS: 0,
 		})
 		delete(w.entries, key)
 	}
@@ -429,18 +429,18 @@ func (w *diagWatchdog) shutdown() {
 // 它挂在 Sample 上（而不是全局表）上，因此身份（run_id / index / trace_index）
 // 与该请求在 CSV 里的身份**逐字一致**，不存在第二套编号。
 type diagRequest struct {
-	sink      *diagSink
-	watchdog  *diagWatchdog
-	key       int64
-	runID     string
-	index     int
+	sink       *diagSink
+	watchdog   *diagWatchdog
+	key        int64
+	runID      string
+	index      int
 	traceIndex int
-	warmup    bool
+	warmup     bool
 
-	mu              sync.Mutex
-	wroteAt         time.Time
-	wroteElapsedNS  int64
-	firstByteSeen   bool
+	mu             sync.Mutex
+	wroteAt        time.Time
+	wroteElapsedNS int64
+	firstByteSeen  bool
 }
 
 // newDiagRequest 为一条请求建立诊断上下文。

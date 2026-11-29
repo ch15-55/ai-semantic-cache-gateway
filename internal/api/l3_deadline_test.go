@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"maas-smart-gateway/internal/config"
+	"maas-smart-gateway/internal/routing"
 )
 
 // TestL3DeadlineIsScopedToTheQueryNotTheRequest 是 T-2 修复的**作用域判据**。
@@ -159,4 +160,49 @@ func TestL3CallBudgetSurvivesPreprocessingAndPreservesCallerDeadline(t *testing.
 	if caller.Err() != context.DeadlineExceeded {
 		t.Fatal("semantic budget bypassed caller deadline")
 	}
+}
+
+func TestL3OverloadBudgetRequiresSameModelBacklog(t *testing.T) {
+	fixture, _, _, _ := overlapFixture(t, &overlapTestAdapter{}, false, false)
+	s, reg := queueTestServer(t, nil, nil, nil)
+	s.EnableCache(fixture.Cache())
+	cfg := s.cfg.Load()
+	cfg.Cache.L3 = &config.SemanticCacheConfig{
+		Enabled: true, QueryBudgetMS: 45, SyncBudgetMS: 60,
+		OverloadQueryBudgetMS: 200, OverloadSyncBudgetMS: 230,
+	}
+	assertBudget := func(model string, wantQuery, wantSync time.Duration) {
+		t.Helper()
+		if query, syncBudget := s.l3OverloadBudgets(cfg, model); query != wantQuery || syncBudget != wantSync {
+			t.Fatalf("%s budgets = %v/%v, want %v/%v", model, query, syncBudget, wantQuery, wantSync)
+		}
+	}
+	assertBudget("m1", 0, 0)
+	saturate(t, s, reg)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.Scheduler().EnqueueInput(ctx, routing.OutputClassShort, 0, "m1", []byte(chatBody))
+	}()
+	defer func() { cancel(); <-done }()
+	for !s.Scheduler().Queue().HasWaitingModel("m1") {
+		select {
+		case <-ctx.Done():
+			t.Fatal("model waiter didn't reach routing queue")
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+
+	assertBudget("some-other-model", 0, 0)
+	assertBudget("m1", 200*time.Millisecond, 230*time.Millisecond)
+	cfg.Cache.L3.OverloadSyncBudgetMS = 0
+	assertBudget("m1", 200*time.Millisecond, 200*time.Millisecond)
+	cfg.Cache.L3.OverloadQueryBudgetMS = 0
+	assertBudget("m1", 0, 0)
+	cfg.Cache.L3.OverloadSyncBudgetMS = 80
+	assertBudget("m1", 0, 80*time.Millisecond)
+	cfg.Cache.L3.CompleteLookup = true
+	assertBudget("m1", 0, 0)
 }

@@ -7,7 +7,60 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 )
+
+type semanticEmptyFenceHook struct{}
+
+func (semanticEmptyFenceHook) DialHook(next redis.DialHook) redis.DialHook {
+	return next
+}
+
+func (semanticEmptyFenceHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+func (semanticEmptyFenceHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == "ft.search" {
+			cmd.(*redis.Cmd).SetVal([]any{int64(0)})
+			return nil
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func TestSemanticFenceOnlyMissDefersSlotsButKeepsTrace(t *testing.T) {
+	svc := newStage1CountingService(t)
+	defer svc.Close()
+	o := newStage1TestCache(t, svc, newStage1FakeStore(), func(opts *SemanticOptions) {
+		opts.Stage1.FenceOnly = true
+	})
+	client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
+	defer client.Close()
+	client.AddHook(semanticEmptyFenceHook{})
+	o.semantic.store = &redisSemanticStore{client: client, index: "fixture"}
+	raw := stage1TestInput("tenant-a", "退款金额上限是 100 元吗？")
+	in := SemanticInputFromKeyInput(KeyInput{TenantID: raw.TenantID, Model: raw.Model,
+		ModelRevision: raw.ModelRevision, NormalizedMessages: raw.NormalizedMessages})
+	plain := o.LookupSemantic(context.Background(), in)
+	if plain.Hit || plain.Reason != "no_fence_entries" || in.prepared.slots != nil {
+		t.Fatalf("fence-only miss did not defer slots: %+v, %v", plain, in.prepared.slots)
+	}
+	in.Diagnostic = &SemanticTrace{}
+	traced := o.LookupSemantic(context.Background(), in)
+	if traced.Hit || traced.Reason != plain.Reason || in.prepared.slots == nil {
+		t.Fatalf("diagnostic fence must keep the original slots: %+v", traced)
+	}
+	digest := semanticDiagnosticDigest(o.semantic.entryFrom(in, false).Slots)
+	for _, stage := range in.Diagnostic.Stages {
+		if stage["stage"] == "query_scopes" && stage["slots_sha256"] == digest {
+			return
+		}
+	}
+	t.Fatal("diagnostic slots digest was lost")
+}
 
 func TestSemanticLookupProgressActualPlans(t *testing.T) {
 	for _, tc := range []struct {
@@ -160,6 +213,9 @@ func TestSemanticLookupProgressPreplanningExit(t *testing.T) {
 	o := newStage1TestCache(t, svc, newStage1FakeStore())
 	for _, exact := range []bool{false, true} {
 		in := stage1TestInput("tenant-a", "")
+		if exact {
+			in = stage1TestInput("tenant-a", "如何配置日志级别？")
+		}
 		in.Progress = NewSemanticLookupProgress()
 		prior := LookupResult{}
 		if exact {

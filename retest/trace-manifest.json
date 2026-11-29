@@ -1,0 +1,29 @@
+{
+  "dataset": "Qwen 2A fair, archived synthetic workload",
+  "source_archive_sha256": "ab09cb238fc698632821c10c5abbc697d6cc1c4275cd5ec2d3d297d706a2b470",
+  "trace_sha256": "66fe8dd7aa271a44e3ca70ef33389a2807d8325f43f8c392e5fd76b2b706f9e4",
+  "counts": {
+    "semantic": 1160,
+    "new": 696,
+    "temporal": 58,
+    "hard_unit": 46,
+    "hard_attribute": 46,
+    "hard_entity": 47,
+    "multi": 81,
+    "hard_version": 47,
+    "structured": 35,
+    "hot": 58,
+    "hard_polarity": 46
+  },
+  "warmup": 72,
+  "verbatim": {
+    "dataset": "Qwen 2A deterministic verbatim alternative",
+    "derived_from_trace_sha256": "66fe8dd7aa271a44e3ca70ef33389a2807d8325f43f8c392e5fd76b2b706f9e4",
+    "trace_sha256": "256139cfc3722e19c043b3d5a7465517cab5a6a73329a58ca5709c9dbdba6511",
+    "warmup": 72,
+    "counts": {
+      "new": 1160,
+      "verbatim": 1160
+    }
+  }
+}

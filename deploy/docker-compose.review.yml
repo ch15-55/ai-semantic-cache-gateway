@@ -1,9 +1,9 @@
 # RouteCache Gateway —— 评审演示编排（Mock 功能演示，L3 关闭）
 #
-# 这是**评审默认入口**。它与 `deploy/docker-compose.yml`（严格 L3 部署）是两份独立编排：
+# 这是**评审默认入口**。它与 `deploy/docker-compose.yml`（v3.0 Redis Stack / ONNX 编排）是两份独立编排：
 #
 #   deploy/docker-compose.review.yml（本文件）  ← 评审默认：Mock + Redis + 网关，L3 关闭
-#   deploy/docker-compose.yml                    ← 严格 L3 部署：L3=enforce，强制注入依赖
+#   deploy/docker-compose.yml                    ← v3.0 编排：可启用 Qwen 判等与 L3
 #
 # 为什么单独一份，而不是给严格编排加开关：
 #   严格编排的 `cache.l3.enabled: true` + `:?` 强制环境变量是**生产语义**——

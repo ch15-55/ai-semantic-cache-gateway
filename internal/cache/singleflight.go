@@ -44,17 +44,59 @@ type keyLock struct {
 type call struct {
 	done chan struct{}
 	// live is non-nil only for an explicitly enabled live-fanout flight.
-	live *liveFanout
+	live   *liveFanout
+	replay *completeReplayFlight
 
 	// 以下字段在 done 关闭前由 leader 写入，关闭后只读。
-	result *Entry
-	err    error
+	result          *Entry
+	err             error
+	upstreamFailure *UpstreamFailure
+	queued          bool
+	writeGeneration uint64
 
 	// waiters 是当前等待者数量（不含 leader）。
 	waiters int
 
 	// startedAt 用于统计合并调用的持续时间。
 	startedAt time.Time
+}
+
+// Participant changes are serialized by the owning singleflight mutex.
+type completeReplayFlight struct {
+	ctx        context.Context
+	cancel     context.CancelFunc
+	stopLeader func() bool
+	leaderGone bool
+}
+
+func (g *singleflight) installReplayLocked(c *call, caller context.Context, liveOpts *FanoutOptions) {
+	if liveOpts != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.WithoutCancel(caller))
+	replay := &completeReplayFlight{ctx: ctx, cancel: cancel}
+	c.replay = replay
+	replay.stopLeader = context.AfterFunc(caller, func() { g.detachReplayLeader(c) })
+}
+
+func (g *singleflight) detachReplayLeader(c *call) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	c.replay.leaderGone = true
+	c.cancelReplayIfUnused()
+}
+
+func (c *call) cancelReplayIfUnused() {
+	if c.replay != nil && c.replay.leaderGone && c.waiters == 0 {
+		c.replay.cancel()
+	}
+}
+
+func (c *call) finishReplay() {
+	if c.replay != nil {
+		c.replay.stopLeader()
+		c.replay.cancel()
+	}
 }
 
 // newSingleflight 创建合并器。
@@ -167,6 +209,18 @@ func (g *singleflight) inFlight() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return len(g.calls)
+}
+
+func (g *singleflight) cancelActive() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, c := range g.calls {
+		c.finishReplay()
+		if c.live != nil {
+			c.live.finish(context.Canceled)
+			c.live.cancel()
+		}
+	}
 }
 
 // waiterCount 返回某个 key 当前的等待者数量，仅用于测试。

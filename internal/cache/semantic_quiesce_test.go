@@ -57,7 +57,7 @@ func TestSemanticQuiesceNilAndStickyBeforeRun(t *testing.T) {
 	if _, _, loads := store.counts(); loads != 0 {
 		t.Fatal("a delayed original worker started after quiesce")
 	}
-	o.StoreSemantic(SemanticInput{}, []byte("too late"), "application/json")
+	o.StoreSemantic(stage1TestInput("tenant-a", "如何配置日志级别？"), []byte("too late"), "application/json")
 	if got := o.RequestSemanticQuiesce(); got.QueuedTasks != 2 || got.ActiveWork != 0 || s.dropped.Load() != 1 {
 		t.Fatalf("quiesce was not sticky or enqueue became blocking: %+v", got)
 	}

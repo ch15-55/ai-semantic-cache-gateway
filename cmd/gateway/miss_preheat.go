@@ -29,6 +29,8 @@ func preheatMissCorpus(cfg *config.Config, orch *cache.Orchestrator, logger *acc
 		policy.AllowNonZeroTemperature = cfg.Cache.Policy.AllowNonZeroTemperature
 		policy.TemperatureThreshold = cfg.Cache.Policy.TemperatureThreshold
 		policy.DenyTools = cfg.Cache.Policy.DenyTools
+		policy.ReadOnlyTools = cfg.Cache.Policy.ReadOnlyTools
+		policy.AutoDetectReadonlyAnnotations = cfg.Cache.Policy.AutoDetectReadonlyAnnotations
 		policy.DenyStream = cfg.Cache.Policy.DenyStream
 		policy.SensitiveBypassOnly = cfg.Cache.Policy.SensitiveBypassOnly
 		policy.MaxCacheableTokens = cfg.Cache.Policy.MaxCacheableTokens

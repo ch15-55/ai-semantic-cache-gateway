@@ -158,7 +158,7 @@ SSE 调用方有缓冲读取器时必须使用转发时的同一 reader 收尾�
 | `FormatSSE(data []byte) []byte` | 封装成一条 SSE 事件：`data: <data>\n\n` |
 | `SSEDone` | `[]byte("data: [DONE]\n\n")` |
 | `IsSSEDone(line []byte) bool` | 判断一行是否为结束标记。**会 TrimSpace 后比较** |
-| `NewSSEReader(r io.Reader) *bufio.Reader` | 构造 SSE 行读取器，**缓冲区 64 KiB**（单行上限 1 MiB 由读入方控制） |
+| `NewSSEReader(r io.Reader) *bufio.Reader` | 借用 32 KiB SSE 行读取器。读取器按换行读取完整行，接受超过缓冲区的 SSE 数据行 |
 
 ### 客户端断开
 
@@ -197,6 +197,8 @@ SSE 调用方有缓冲读取器时必须使用转发时的同一 reader 收尾�
 越界时应怎么办：需要新的协议适配 → 在 `internal/backend/` 内新增一个 `Adapter` 实现（同模块，可以直接做），并在「变更记录」登记；需要重试/熔断/选点 → 那是 M11 / M7 的职责，不要在 M3 里实现。
 
 ## 变更记录
+
+2026-11-27：SSE reader 池缓冲调整为 32 KiB，归还前重置 reader。上游 HTTP Transport 每连接读写均为 32 KiB。
 
 - 2026-11-13（隔离 ordinary-lifecycle 候选，NOT_RUN）：登记 M11 对非 drain abort、真实 cleanup 完成通知的需求，并提供 `Abort`/`CleanupDone`；同步/后台清理、abort 与 timer 共享底层 close once，异常 Abort 先取消实际 upstream lifecycle，完成通知等待已启动 timer callback，不改变旧 Close 兼容语义。仅隔离候选 M3/M11 联合作者范围，未改公共891。
 

@@ -195,7 +195,7 @@ func (e *Estimator) estimateContentSlow(raw json.RawMessage, budget int) (int, i
 		if len(s) > budget {
 			s = s[:budget]
 		}
-		return estimateText(s), len(s)
+		return TextTokens(s), len(s)
 	}
 
 	// 多模态数组形式。
@@ -217,7 +217,7 @@ func (e *Estimator) estimateContentSlow(raw json.RawMessage, budget int) (int, i
 			if len(text) > remaining {
 				text = text[:remaining]
 			}
-			total += estimateText(text)
+			total += TextTokens(text)
 			used += len(text)
 		}
 		if p.ImageURL != nil {
@@ -229,8 +229,8 @@ func (e *Estimator) estimateContentSlow(raw json.RawMessage, budget int) (int, i
 	return total, used
 }
 
-// estimateText 按字符类别估算 token 数。
-func estimateText(s string) int {
+// TextTokens 按字符类别估算 token 数。
+func TextTokens(s string) int {
 	if s == "" {
 		return 0
 	}

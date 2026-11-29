@@ -1,6 +1,8 @@
 package cache
 
 import (
+	"strconv"
+	"sync"
 	"testing"
 )
 
@@ -69,5 +71,72 @@ func TestAdmissionCanBeDisabledForBaseline(t *testing.T) {
 	}
 	if got, _ := o.Lookup(in, CheckInput{Temperature: &zeroTemp}); !got.Hit || got.Layer != "L1" {
 		t.Errorf("关闭准入时应恢复直写 L1 基线，实际 hit=%v layer=%s", got.Hit, got.Layer)
+	}
+}
+
+func TestTinyLFUConcurrentShards(t *testing.T) {
+	opts := DefaultL1AdmissionOptions()
+	opts.Counters++
+	sketch := newTinyLFU(opts)
+	keys := make(map[*tinyLFUShard]string)
+	for i := 0; i < 4096; i++ {
+		key := strconv.Itoa(i)
+		keys[sketch.shard(fnv1a64(key))] = key
+	}
+	if len(keys) != tinyLFUShards {
+		t.Fatalf("spread reached %d shards, want %d", len(keys), tinyLFUShards)
+	}
+	total := 0
+	for shard := range keys {
+		total += len(shard.counters)
+	}
+	if total != tinyLFURows*opts.Counters {
+		t.Fatalf("counter total %d exceeds configured layout", total)
+	}
+
+	var workers sync.WaitGroup
+	start := make(chan struct{})
+	for _, key := range keys {
+		for range 4 {
+			workers.Go(func() {
+				<-start
+				for range 128 {
+					sketch.Increment(key)
+					sketch.Estimate(key)
+				}
+			})
+		}
+	}
+	close(start)
+	workers.Wait()
+	for _, key := range keys {
+		if n := sketch.Estimate(key); n != 512 {
+			t.Fatalf("frequency %d for %q, want 512", n, key)
+		}
+	}
+
+	workers.Go(sketch.Reset)
+	for _, key := range keys {
+		workers.Go(func() {
+			sketch.Increment(key)
+			sketch.Estimate(key)
+		})
+	}
+	workers.Wait()
+	sketch.Reset()
+	for _, key := range keys {
+		if n := sketch.Estimate(key); n != 0 {
+			t.Fatalf("retained frequency %d after reset", n)
+		}
+	}
+
+	one := keys[&sketch.shards[0]]
+	two := keys[&sketch.shards[1]]
+	sketch.Increment(two)
+	for range sketch.resetAfter {
+		sketch.Increment(one)
+	}
+	if a, b := sketch.Estimate(one), sketch.Estimate(two); a != sketch.resetAfter/2 || b != 1 {
+		t.Fatalf("unexpected independent aging: %d, %d", a, b)
 	}
 }

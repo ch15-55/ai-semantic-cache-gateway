@@ -307,7 +307,7 @@ func semanticTestService(t *testing.T) *httptest.Server {
 			// returns raw logits, so the stub returns a logit too: sigmoid(4.0)
 			// ≈ 0.982 clears the strict 0.9 gate used by these tests.  A stub
 			// that returned a probability would silently test the wrong branch.
-			_, _ = w.Write([]byte(`{"results":[{"index":0,"relevance_score":4.0}]}`))
+			_, _ = w.Write([]byte(`{"score_kind":"equivalence_log_odds","results":[{"index":0,"relevance_score":4.0}]}`))
 		case "/collections/l3":
 			if r.Method != http.MethodGet {
 				http.NotFound(w, r)

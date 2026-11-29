@@ -165,10 +165,10 @@ func TestLoadStillReadsLegacyFormat(t *testing.T) {
 
 func TestLoadRejectsMalformedRows(t *testing.T) {
 	for name, body := range map[string]string{
-		"空行":      "\n",
-		"非法 phase": `{"id":"a","phase":"warmup","messages":[{"role":"user","content":"q"}]}` + "\n",
+		"空行":          "\n",
+		"非法 phase":    `{"id":"a","phase":"warmup","messages":[{"role":"user","content":"q"}]}` + "\n",
 		"没有 messages": `{"id":"a","phase":"query","expected_l3_hit":true}` + "\n",
-		"非法 JSON":  "not json\n",
+		"非法 JSON":     "not json\n",
 	} {
 		if _, err := load(writeDataset(t, body)); err == nil {
 			t.Fatalf("%s 必须报错", name)

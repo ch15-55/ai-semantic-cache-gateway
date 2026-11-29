@@ -801,13 +801,13 @@ func TestAllAtCapacityTreatsGateAsBusy(t *testing.T) {
 		{"过载", []Rejected{{Reason: ReasonOverloaded}}, true},
 		{"拥塞", []Rejected{{Reason: ReasonCongested}}, true},
 		{"混合的忙", []Rejected{{Reason: ReasonOverloaded}, {Reason: ReasonCongested}}, true},
-		{"混入故障", []Rejected{{Reason: ReasonOverloaded}, {Reason: ReasonNotHealthy}}, false},
+		{"健康副本过载且同组有故障", []Rejected{{Reason: ReasonOverloaded}, {Reason: ReasonNotHealthy}}, true},
 		{"熔断", []Rejected{{Reason: ReasonBreakerOpen}}, false},
 		{"空", nil, false},
 	}
 	for _, tc := range cases {
-		if got := allAtCapacity(tc.rejected); got != tc.want {
-			t.Errorf("%s: allAtCapacity 期望 %v，实际 %v", tc.name, tc.want, got)
+		if got := blockedByCapacity(tc.rejected); got != tc.want {
+			t.Errorf("%s: blockedByCapacity 期望 %v，实际 %v", tc.name, tc.want, got)
 		}
 	}
 }

@@ -119,7 +119,7 @@ func TestCapacityReleaseCoalescesPerInstanceLane(t *testing.T) {
 	}
 
 	// 消费一条事件 = 一次唤醒，且这次唤醒被标记为 coalesced。
-	_ = q.nextTarget()
+	_ = q.nextRelease()
 	st = q.Stats()
 	if got := st.ReleaseWakeups[ReleaseWakeupKey(LaneLong, true)]; got != 1 {
 		t.Fatalf("合并唤醒计数应为 1，实际 %d（%+v）", got, st.ReleaseWakeups)
@@ -128,7 +128,7 @@ func TestCapacityReleaseCoalescesPerInstanceLane(t *testing.T) {
 		t.Fatalf("同一条合并事件不得同时计成非合并唤醒，实际 %d", got)
 	}
 	// 第二条（不同实例）是独立释放 ⇒ 非合并唤醒。
-	_ = q.nextTarget()
+	_ = q.nextRelease()
 	st = q.Stats()
 	if got := st.ReleaseWakeups[ReleaseWakeupKey(LaneLong, false)]; got != 1 {
 		t.Fatalf("独立释放应计为非合并唤醒 1，实际 %d（%+v）", got, st.ReleaseWakeups)

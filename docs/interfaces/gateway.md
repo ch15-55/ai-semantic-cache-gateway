@@ -1,5 +1,7 @@
 # 接口文档 · M12 进程装配
 
+工程化配置装配 L2 延后写回线程和模式文件监听。模式热切只应用新 YAML 的合法模式值，依赖、拓扑和预算等其余配置下次启动时生效。
+
 2026-11-15 成本开关装配：M12 将 M0 `cache.l3.coalesce_profiles` 与
 `cache.l3.canonical_rerank_order` 原样传至 M8 `SemanticOptions.CoalesceProfiles`
 与 `CanonicalRerankOrder`。缺省 false 不变；组合根不合并任务、不重排文档，
@@ -29,6 +31,14 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+M12 传递 `reranker.max_concurrent_documents`、`reranker.deduplicate_equivalent_answers` 和 `profile_embedding_batch_size`。启用文档槽时，M8 在监听前的既有依赖探活中用真实重排端点校验合成文档批。
+
+M12 将 `routing.prefill_burst_cost` 和 `cache.l3.stage1.fence_only` 分别传入 M7 的 `Config.PrefillBurstCost` 和 M8 的 `Stage1Options.FenceOnly`。
+
+装配 Outlier 半开恢复时，把已配置的上游首包超时传给 Registry 作为推理 TTFT 上限。
+
+`breaker_transition` 记录 `error_rate_outlier` 时带有 `outlier_window`。该对象包含 `window_seconds`、`requests`、`failures`、`error_rate`（0 到 1）和 `failure_reasons`。原因是固定类别 `transport`、`status_5xx`、`response_header_timeout`、`stream_read` 和 `unclassified`，仅出现计数大于零的类别，不含上游错误正文。
 
 ### L3 完整判定（2026-11-16）
 
@@ -62,7 +72,7 @@ M4/M5/M7/M11 共用同一个注册中心 observer；不启动服务、worker 或
 
 2026-11-05：M12以`Config.EffectiveDecodeGuard()`构造M7 `Config.DecodeGuard`，字段原样传递并复制长度边界slice；不在装配层重训、改选或补零。routing.decode_guard缺省关闭，S1-DG22的配置/观测/预留交接由M0/M7/M11契约共同定义；前4初始化请求与第5次首正式决策的anchor约定必须与运行器核对。
 
-M12 将 `cache.l3.suppress_ambiguous_writeback`（`config.SemanticCacheConfig.SuppressAmbiguousWriteback`，布尔值，缺省 `false`）原样映射到 `cache.SemanticOptions.SuppressAmbiguousWriteback`。开启后由 M8 消费 M11 传递的本请求查找结果，仅在最终 `enforce low_margin` MISS 时阻止新语义记录/Profile 入队；保留 `checkAnswerDrift`、后端响应、L1/L2、原评分和 TTL，M12 不另设判定逻辑。
+M12 将 `cache.l3.suppress_ambiguous_writeback`（`config.SemanticCacheConfig.SuppressAmbiguousWriteback`，布尔值，缺省 `false`）原样映射到 `cache.SemanticOptions.SuppressAmbiguousWriteback`。开启后由 M8 消费 M11 传递的本请求查找结果，在最终 enforce 查找结果不能证明可学习时阻止新语义记录入队；保留 `checkAnswerDrift`、后端响应、L1/L2、原评分和 TTL，M12 不另设判定逻辑。
 
 2026-10-29续：阶段观测开启时将M11 `NewIngressTimingHooks()`装配到HTTP Server的ConnContext/ConnState；关闭时不安装连接观测。HTTP/2不使用连接级时标冒充逐流时标。
 
@@ -111,7 +121,7 @@ Mock 梯度证据 `tail-attribution-gradient-20261029`：配置 `max_wait_ms=200
 
 CPU profile 可在受控采样期间从管理密钥保护的 `/debug/pprof/profile` 导出。所有采样默认关闭；profile 运行的数据不得用于无 profiler 正式性能验收。
 
-**版本号**由构建时注入：`go build -ldflags "-X main.version=..."`，默认值 `0.4.0-p5`。
+**版本号**由构建时注入：`go build -ldflags "-X main.version=..."`，默认值 `3.0.0-dev`。
 
 ### 路径解析契约
 
@@ -215,6 +225,8 @@ CPU profile 可在受控采样期间从管理密钥保护的 `/debug/pprof/profi
 | 队列放行调度循环（`routing.Queue.loop`） | **不派生自 ctx**：由 `Scheduler.Close()` 关闭，`cmd/gateway` 在 dynamic 分支上 `defer sched.Close()`。未启用 `routing.queue.enabled` 时 `NewQueue` **不起任何协程** |
 | `srv.ListenAndServe()` | 服务关闭 |
 
+`gatewayQueueConfig` 将 `routing.queue.release_affinity_scan` 传给调度器的队列配置。
+
 **限流的退出方式与其他模块不同**：M10 的 `RunJanitor` 接收 `stop <-chan struct{}` 而不是 `context.Context`，因此这里做了一次桥接：
 
 ```go
@@ -272,6 +284,16 @@ go func() { <-ctx.Done(); close(stopJanitor) }()
 越界时应怎么办：需要一个新的启动开关或新的可选组件 → 这是 M12 单模块改动（外加 M0 加配置字段、新组件自己的模块）。**但如果新组件需要访问其他模块的内部状态，那就是依赖方向被破坏了**，停下来按铁律 5 报告。
 
 ## 变更记录
+
+- 2026-11-24：装配队列的容量释放前缀亲和扫描窗口。
+
+- 2026-11-22：在错误率摘除日志中写入判定时的窗口和故障分类计数。
+
+- 2026-11-22：装配重排文档槽、等价答案合并和画像 Embedding 合批配置。
+
+- 2026-11-22：装配可选的 Prefill 成本及 Redis 七围栏空桶检查。
+
+2026-11-22：将首包上限接入半开真实推理的恢复判据。
 
 2026-11-16 v2：装配独立完整workflow容量，默认64，仅在完整模式生效。
 

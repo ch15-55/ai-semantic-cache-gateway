@@ -1,5 +1,0 @@
-{"messages":[{"role":"user","content":"训练语料：网关等待队列和后端队列为什么要分开计数？"}],"model":"mock","model_revision":"train-v1","count":6,"tail":true,"cacheable":true,"fence":"ok","indexed":true,"answer":"{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"等待队列描述还没开始的请求，解码槽位描述已经开始生成的请求。\"}}]}"}
-{"messages":[{"role":"user","content":"训练语料：只出现过一次的新问题"}],"model":"mock","model_revision":"train-v1","count":1,"tail":true,"cacheable":true,"fence":"ok","reason":"new","answer":"skip"}
-{"messages":[{"role":"user","content":"训练语料：索引尚未建立"}],"model":"mock","model_revision":"train-v1","count":5,"tail":true,"indexed":false,"fence":"ok","answer":"skip"}
-{"messages":[{"role":"user","content":"训练语料：查询槽位正忙"}],"model":"mock","model_revision":"train-v1","count":5,"tail":true,"reason":"busy_skip","fence":"ok","answer":"skip"}
-{"messages":[{"role":"user","content":"训练语料：槽位冲突不能放宽"}],"model":"mock","model_revision":"train-v1","count":5,"tail":true,"fence":"slot_conflict","answer":"skip"}

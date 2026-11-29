@@ -1,33 +1,4 @@
-// Command structurecheck 校验「模块边界 + 接口文档」体系的结构完整性。
-//
-// 它守的是四件事：
-//
-//  1. 总纲 docs/INTERFACES.md 存在，且含四个必需章节（模块地图 / 铁律 /
-//     任务路由表 / 已知契约偏差）。缺任何一个，后来的 agent 就找不到规则。
-//  2. 每个模块都有接口文档，且含四个固定章节（职责与边界 / 对外接口 /
-//     禁止事项 / 变更记录）。章节名是硬契约——改名会让所有交叉引用失效。
-//  3. 每个模块的代表性源码文件保留着「模块边界声明」头注释，且其中写明了
-//     对应接口文档路径。这是最后一道防线：agent 直接打开文件也能看到规则。
-//  4. agent 薄壳文件都存在，且都指向 AGENTS.md。薄壳只放最小规则，规则
-//     的权威版本只有一份——复制到多个文件必然漂移。
-//
-// 另外校验 Markdown 链接指向的文件与锚点是否可达（相对路径层级很容易写错，
-// 例如从 docs/interfaces/x.md 引用仓库根文件要 ../../ 而不是 ../）。
-//
-// 刻意保持宽松的两处，避免把正常文档判成错误——误报会让人开始忽略这个工具，
-// 那比没有工具更糟：
-//
-//   - 章节名允许带序号。总纲用的是 "## 1. 为什么这样做"，检索用的是
-//     "为什么这样做"；归一化时抹平序号，两种写法都认。
-//   - 扫描链接与标题前先剔除围栏代码块与行内代码。Go 泛型写法
-//     "func Some[T any](v T) Optional[T]" 会被链接正则读成 "[T any](v T)"，
-//     不剔除就会报出一条指向 "docs/interfaces/v T" 的假链接。
-//
-// 路径规则（对应 AGENTS.md「跨设备路径要求」）：
-// 根目录只从 -root 参数或 MAAS_GATEWAY_PROJECT_ROOT 取，且必须是绝对路径。
-// 刻意不做「从当前工作目录往上找」的兜底——本仓库不允许依赖当前工作目录。
-//
-// 本工具是只读的：不写任何文件，不改任何数据。
+// Command structurecheck 校验发布包的模块文档、Go 导入边界和源码卫生。
 package main
 
 import (
@@ -77,20 +48,12 @@ var modules = []module{
 	{"M15", "部署与运行", "docs/interfaces/deploy.md", "deploy/README.md"},
 	{"M16", "测试与验证", "docs/interfaces/tests.md", "tests/README.md"},
 	{"M17", "独立验收管理", "docs/interfaces/acceptance-manager.md", "services/acceptance-manager/main.go"},
-	{"M18", "原生桌面验收客户端", "docs/interfaces/desktop-client.md", "desktop/RouteCache.Desktop/README.md"},
-}
-
-// agentShells 是各 agent 工具的入口文件。它们必须存在，且必须提到 AGENTS.md。
-//
-// AGENTS.md 本身是权威版本，不要求「指向自己」，因此单独列为权威文件。
-const authoritativeEntry = "AGENTS.md"
-
-var agentShells = []string{
-	"CLAUDE.md",
-	".github/copilot-instructions.md",
-	".cursor/rules/module-boundaries.mdc",
-	".clinerules",
-	".windsurfrules",
+	{"M18", "现场压测指挥台", "docs/interfaces/cockpit.md", "tools/cockpit/README.md"},
+	{"M19", "ONNX 嵌入侧车", "docs/interfaces/embedding-onnx.md", "services/embedding-onnx/server.py"},
+	{"M20", "领域语义策略", "docs/interfaces/guardpolicy.md", "internal/cache/guardpolicy/policy.go"},
+	{"M21", "缓存标签规范化", "docs/interfaces/tagutil.md", "internal/cache/tagutil/tags.go"},
+	{"M22", "符号任务解析", "docs/interfaces/taskast.md", "internal/cache/taskast/parse.go"},
+	{"M23", "遗留任务护栏", "docs/interfaces/legacyguard.md", "internal/cache/legacyguard/projection.go"},
 }
 
 // 总纲必需章节。
@@ -164,29 +127,28 @@ func main() {
 	c.checkOutline()
 	c.checkModuleDocs()
 	c.checkBoundaryHeaders()
-	c.checkAgentShells()
 	c.checkMarkdownLinks()
+	c.checkGoFileSizes()
+	c.checkGoFormatting()
+	checkedGo := c.checkGoImportBoundaries()
 
 	if len(c.problems) > 0 {
 		fmt.Fprintf(os.Stderr, "结构校验失败：发现 %d 个问题\n\n", len(c.problems))
 		for i, p := range c.problems {
 			fmt.Fprintf(os.Stderr, "%2d) %s\n\n", i+1, p)
 		}
-		fmt.Fprintf(os.Stderr, "修复建议见 %s 与 docs/INTERFACES.md。\n", authoritativeEntry)
+		fmt.Fprintln(os.Stderr, "修复说明见 docs/INTERFACES.md 与 tools/README.md。")
 		os.Exit(1)
 	}
 
-	fmt.Printf("结构校验通过：%d 个模块、%d 个 agent 入口文件、%d 项总纲章节均完整。\n",
-		len(modules), len(agentShells)+1, len(requiredOutline))
+	fmt.Printf("结构校验通过：0 个问题，0 个历史行数豁免（%d 个模块，%d 项总纲章节，Go 行数与 gofmt，%d 份生产 Go 文件的 AST Import 边界）。\n",
+		len(modules), len(requiredOutline), checkedGo)
 }
 
 // projectRootEnv 是仓库根目录环境变量名。
 const projectRootEnv = "MAAS_GATEWAY_PROJECT_ROOT"
 
-// resolveRoot 解析并校验仓库绝对根目录。
-//
-// 刻意没有「从当前工作目录往上找 AGENTS.md」的兜底：本仓库要求所有运行时
-// 路径来自已校验的绝对路径配置，不得假设当前工作目录。
+// resolveRoot 优先使用显式根目录。直接运行时使用当前目录。
 func resolveRoot(flagValue, envName string) (string, error) {
 	raw := strings.TrimSpace(flagValue)
 	source := "-root 参数"
@@ -195,12 +157,11 @@ func resolveRoot(flagValue, envName string) (string, error) {
 		source = "环境变量 " + envName
 	}
 	if raw == "" {
-		return "", fmt.Errorf(
-			"未提供仓库根目录。请用 -root <绝对路径> 指定，或先设置环境变量 %s：\n"+
-				"  PowerShell: $env:%s = (Resolve-Path '<absolute-project-root>').Path\n"+
-				"  bash:       export %s=<absolute-project-root>\n"+
-				"本工具不依赖当前工作目录，因此没有默认值。",
-			envName, envName, envName)
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", fmt.Errorf("无法获取当前目录: %w", err)
+		}
+		raw, source = cwd, "当前目录"
 	}
 	if !filepath.IsAbs(raw) {
 		return "", fmt.Errorf("%s 必须是绝对路径，实际为 %q", source, raw)
@@ -227,8 +188,8 @@ func (c *checker) checkOutline() {
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
 			c.failf("缺少总纲 %s。它是模块边界体系的入口，必须先建立：\n"+
-				"      需要内容见 %s 的「接口文档固定骨架」说明（可由模板生成）。",
-				outlineRel, authoritativeEntry)
+				"      发布工程导航见 %s。",
+				outlineRel, "docs/code-map.md")
 			return
 		}
 		c.failf("无法读取总纲 %s: %v", outlineRel, err)
@@ -304,35 +265,6 @@ func (c *checker) checkBoundaryHeaders() {
 			c.failf("%s 的边界声明里没有写明接口文档路径 %s（模块 %s）。\n"+
 				"      声明必须包含该路径，否则读到源码的人无法定位契约。",
 				m.Boundary, m.Doc, m.ID)
-		}
-	}
-}
-
-// checkAgentShells 校验 agent 薄壳文件存在且都指向 AGENTS.md。
-func (c *checker) checkAgentShells() {
-	authAbs := c.abs(authoritativeEntry)
-	if _, err := os.Stat(authAbs); err != nil {
-		c.failf("缺少权威入口 %s: %v", authoritativeEntry, err)
-		return
-	}
-
-	for _, shell := range agentShells {
-		raw, err := os.ReadFile(c.abs(shell))
-		if err != nil {
-			if errors.Is(err, fs.ErrNotExist) {
-				c.failf("缺少 agent 入口文件：%s\n"+
-					"      各家 agent 工具认的文件名不同，都需要一个薄壳。\n"+
-					"      薄壳只放「最小规则 + 指向 %s」，不要复制规则正文。",
-					shell, authoritativeEntry)
-				continue
-			}
-			c.failf("无法读取 %s: %v", shell, err)
-			continue
-		}
-		if !strings.Contains(string(raw), authoritativeEntry) {
-			c.failf("%s 没有指向 %s。\n"+
-				"      薄壳必须明确告诉 agent「权威规则在 %s」，否则规则会分叉。",
-				shell, authoritativeEntry, authoritativeEntry)
 		}
 	}
 }

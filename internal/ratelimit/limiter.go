@@ -1,6 +1,6 @@
 // --- 模块边界声明 ---
 // 模块: M10 限流 (internal/ratelimit/)
-// 职责: 租户级与全局的 QPS / 并发限额，令牌桶 + 背压 + 优先级老化。
+// 职责: 租户级与全局的 QPS / 并发限额，固定窗口 + 背压 + 优先级老化。
 // 允许修改: 本文件、internal/ratelimit/ 下的文件、config/*.yaml 中的 ratelimit 段。
 // 禁止修改: 其他模块不得绕过本包自行限流；超额判定（429）的权威在本包。
 // 接口文档: docs/interfaces/ratelimit.md
@@ -28,6 +28,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/cespare/xxhash/v2"
 )
 
 // Config 是限流配置。
@@ -94,25 +96,39 @@ type window struct {
 	start time.Time
 	// count 是本窗口已通过的请求数。
 	count int
-	// inflight 是当前在途请求数。
-	inflight atomic.Int64
-	// lastSeen 用于空闲回收。
-	lastSeen time.Time
+	// inflight 由租户分片锁保护。
+	inflight int
+	lastSeen int64 // UnixNano，受租户分片锁保护。
+}
+
+const tenantShardCount = 64
+
+type tenantShard struct {
+	mu                sync.Mutex
+	windows           map[string]*window
+	allowed, rejected int64
+	_                 [64]byte
+}
+
+func (s *tenantShard) reject(result Result) Result {
+	s.rejected++
+	return result
 }
 
 // Limiter 是租户级限流器。
 type Limiter struct {
-	cfg Config
+	cfg    Config
+	shards [tenantShardCount]tenantShard
 
-	mu      sync.Mutex
-	windows map[string]*window
+	globalWindow   atomic.Pointer[globalQPSWindow]
+	globalInflight atomic.Int64
+}
 
-	// global 是全局窗口。
-	global window
-
-	// 统计
-	rejected atomic.Int64
-	allowed  atomic.Int64
+// The expiry is immutable once published. A new window allocates once per
+// second, while admissions in the same window only contend on the counter.
+type globalQPSWindow struct {
+	end   time.Time
+	count atomic.Int64
 }
 
 // New 创建限流器。
@@ -120,10 +136,11 @@ func New(cfg Config) *Limiter {
 	if cfg.IdleTTL <= 0 {
 		cfg.IdleTTL = 10 * time.Minute
 	}
-	return &Limiter{
-		cfg:     cfg,
-		windows: make(map[string]*window),
-	}
+	return &Limiter{cfg: cfg}
+}
+
+func (l *Limiter) shardFor(tenant string) *tenantShard {
+	return &l.shards[xxhash.Sum64String(tenant)&(tenantShardCount-1)]
 }
 
 // Enabled 返回限流是否启用。
@@ -147,16 +164,17 @@ func (l *Limiter) Stats() Stats {
 	if l == nil {
 		return Stats{}
 	}
-	l.mu.Lock()
-	tenants := len(l.windows)
-	l.mu.Unlock()
-	return Stats{
-		Enabled:        l.cfg.Enabled,
-		Allowed:        l.allowed.Load(),
-		Rejected:       l.rejected.Load(),
-		ActiveTenants:  tenants,
-		GlobalInflight: l.global.inflight.Load(),
+	stats := Stats{Enabled: l.cfg.Enabled}
+	for i := range l.shards {
+		shard := &l.shards[i]
+		shard.mu.Lock()
+		stats.ActiveTenants += len(shard.windows)
+		stats.Allowed += shard.allowed
+		stats.Rejected += shard.rejected
+		shard.mu.Unlock()
 	}
+	stats.GlobalInflight = l.globalInflight.Load()
+	return stats
 }
 
 // limitsFor 返回租户的限额。
@@ -179,97 +197,107 @@ func (l *Limiter) Acquire(tenant string) Result {
 		return Result{Allowed: true}
 	}
 
+	shard := l.shardFor(tenant)
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+
+	globalBurst := int64(l.cfg.GlobalBurst)
+	globalBusy := Result{Dimension: "global_concurrency", Limit: l.cfg.GlobalBurst, RetryAfter: time.Second}
+	if globalBurst > 0 && l.globalInflight.Load() >= globalBurst {
+		return shard.reject(globalBusy)
+	}
 	now := time.Now()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	// --- 全局并发 ---
-	if l.cfg.GlobalBurst > 0 {
-		if l.global.inflight.Load() >= int64(l.cfg.GlobalBurst) {
-			l.rejected.Add(1)
-			return Result{
-				Allowed:    false,
-				Dimension:  "global_concurrency",
-				Limit:      l.cfg.GlobalBurst,
-				RetryAfter: time.Second,
+	globalQPS := int64(l.cfg.GlobalQPS)
+	var globalWindow *globalQPSWindow
+	if globalQPS > 0 {
+		globalWindow = l.currentGlobalWindow(now)
+		if globalWindow.count.Load() >= globalQPS {
+			if globalBurst > 0 && l.globalInflight.Load() >= globalBurst {
+				return shard.reject(globalBusy)
 			}
+			return shard.reject(globalWindow.throttled(l.cfg.GlobalQPS))
 		}
 	}
 
-	// --- 全局 QPS ---
-	if l.cfg.GlobalQPS > 0 {
-		if now.Sub(l.global.start) >= time.Second {
-			l.global.start = now
-			l.global.count = 0
-		}
-		if l.global.count >= l.cfg.GlobalQPS {
-			l.rejected.Add(1)
-			return Result{
-				Allowed:    false,
-				Dimension:  "global_qps",
-				Limit:      l.cfg.GlobalQPS,
-				RetryAfter: time.Second,
-			}
-		}
-	}
-
-	// --- 租户级 ---
 	lim := l.limitsFor(tenant)
-
-	w, ok := l.windows[tenant]
-	if !ok {
+	w := shard.windows[tenant]
+	if w == nil {
 		w = &window{start: now}
-		l.windows[tenant] = w
+		if shard.windows == nil {
+			shard.windows = make(map[string]*window)
+		}
+		shard.windows[tenant] = w
 	}
-	w.lastSeen = now
-
-	// 租户 QPS。
+	w.lastSeen = now.UnixNano()
 	if lim.QPS > 0 {
 		if now.Sub(w.start) >= time.Second {
-			w.start = now
-			w.count = 0
+			w.start, w.count = now, 0
 		}
 		if w.count >= lim.QPS {
-			l.rejected.Add(1)
-			return Result{
-				Allowed:    false,
-				Dimension:  "qps",
-				Tenant:     tenant,
-				Limit:      lim.QPS,
-				RetryAfter: w.start.Add(time.Second).Sub(now),
-			}
+			return shard.reject(Result{Dimension: "qps", Tenant: tenant, Limit: lim.QPS,
+				RetryAfter: w.start.Add(time.Second).Sub(now)})
 		}
 	}
+	if lim.Burst > 0 && w.inflight >= lim.Burst {
+		return shard.reject(Result{Dimension: "concurrency", Tenant: tenant, Limit: lim.Burst, RetryAfter: time.Second})
+	}
+	if globalBurst > 0 && !l.reserveGlobalSlot(globalBurst) {
+		return shard.reject(globalBusy)
+	}
 
-	// 租户并发。
-	if lim.Burst > 0 {
-		if w.inflight.Load() >= int64(lim.Burst) {
-			l.rejected.Add(1)
-			return Result{
-				Allowed:    false,
-				Dimension:  "concurrency",
-				Tenant:     tenant,
-				Limit:      lim.Burst,
-				RetryAfter: time.Second,
-			}
+	// A rejection never spends quota in another dimension.
+	if globalWindow != nil && !globalWindow.reserve(globalQPS) {
+		if globalBurst > 0 {
+			l.globalInflight.Add(-1)
 		}
-	}
-
-	// Commit all dimensions together only after every limit permits the request.
-	// Track inflight even when the tenant burst limit is disabled so idle cleanup
-	// cannot discard a live request or make a later Release unaccountable.
-	if l.cfg.GlobalQPS > 0 {
-		l.global.count++
-	}
-	if l.cfg.GlobalBurst > 0 {
-		l.global.inflight.Add(1)
+		return shard.reject(globalWindow.throttled(l.cfg.GlobalQPS))
 	}
 	if lim.QPS > 0 {
 		w.count++
 	}
-	w.inflight.Add(1)
-	l.allowed.Add(1)
+	if globalBurst <= 0 {
+		l.globalInflight.Add(1)
+	}
+	w.inflight++
+	shard.allowed++
 	return Result{Allowed: true, Tenant: tenant}
+}
+
+func (l *Limiter) currentGlobalWindow(now time.Time) *globalQPSWindow {
+	current := l.globalWindow.Load()
+	if current != nil && now.Before(current.end) {
+		return current
+	}
+	next := &globalQPSWindow{end: now.Add(time.Second)}
+	for !l.globalWindow.CompareAndSwap(current, next) {
+		current = l.globalWindow.Load()
+		if now.Before(current.end) {
+			return current
+		}
+	}
+	return next
+}
+
+func (w *globalQPSWindow) throttled(limit int) Result {
+	return Result{Dimension: "global_qps", Limit: limit, RetryAfter: max(time.Until(w.end), time.Millisecond)}
+}
+
+func (w *globalQPSWindow) reserve(limit int64) bool {
+	for n := w.count.Load(); n < limit; n = w.count.Load() {
+		if w.count.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+	return false
+}
+
+func (l *Limiter) reserveGlobalSlot(limit int64) bool {
+	for n := l.globalInflight.Load(); n < limit; n = l.globalInflight.Load() {
+		if l.globalInflight.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+	return false
 }
 
 // Release 释放一个请求名额。
@@ -277,43 +305,35 @@ func (l *Limiter) Release(tenant string) {
 	if l == nil || !l.cfg.Enabled {
 		return
 	}
-	l.mu.Lock()
-	if w, ok := l.windows[tenant]; ok {
-		if w.inflight.Load() > 0 {
-			w.inflight.Add(-1)
-			if l.cfg.GlobalBurst > 0 {
-				l.global.inflight.Add(-1)
-			}
+	shard := l.shardFor(tenant)
+	shard.mu.Lock()
+	if w := shard.windows[tenant]; w != nil {
+		if w.inflight > 0 {
+			w.inflight--
+			l.globalInflight.Add(-1)
 		}
-		w.lastSeen = time.Now()
+		w.lastSeen = time.Now().UnixNano()
 	}
-	l.mu.Unlock()
+	shard.mu.Unlock()
 }
 
-// PurgeIdle 回收长时间未使用的租户计数，返回回收数量。
-//
-// 这是必须的：租户 ID 来自请求头，若不回收，随机租户 ID 可以制造
-// 无限多的计数条目，把限流器本身变成内存耗尽攻击面。
+// PurgeIdle 回收空闲租户。分片锁保证仍在途或刚被访问的条目不会被移除。
 func (l *Limiter) PurgeIdle() int {
 	if l == nil {
 		return 0
 	}
-	cutoff := time.Now().Add(-l.cfg.IdleTTL)
-
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
+	cutoff := time.Now().Add(-l.cfg.IdleTTL).UnixNano()
 	removed := 0
-	for tenant, w := range l.windows {
-		// 仍在途的租户不能被回收，否则并发计数会丢失，
-		// 该租户下次请求会因为计数从 0 开始而绕过并发限制。
-		if w.inflight.Load() > 0 {
-			continue
+	for i := range l.shards {
+		shard := &l.shards[i]
+		shard.mu.Lock()
+		for tenant, w := range shard.windows {
+			if w.inflight == 0 && w.lastSeen < cutoff {
+				delete(shard.windows, tenant)
+				removed++
+			}
 		}
-		if w.lastSeen.Before(cutoff) {
-			delete(l.windows, tenant)
-			removed++
-		}
+		shard.mu.Unlock()
 	}
 	return removed
 }

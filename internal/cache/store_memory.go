@@ -22,6 +22,7 @@ type memoryStore struct {
 	items    map[string]*Entry
 	ttl      time.Duration
 	capacity int
+	tags     *tagIndex
 
 	// order 是按首次写入时间维护的淘汰顺序。
 	// 与 L1 的 LRU 不同，L2 用 FIFO + 容量上限：跨副本共享的缓存
@@ -88,6 +89,9 @@ func (s *memoryStore) Set(key string, entry *Entry) error {
 	if entry.ExpiresAt.IsZero() {
 		entry.ExpiresAt = entry.StoredAt.Add(s.ttl)
 	}
+	if !s.tags.add(key, entry.tags.set()) {
+		return errTagCapacity
+	}
 
 	if _, exists := s.items[key]; !exists {
 		s.positions[key] = s.order.PushBack(key)
@@ -114,11 +118,24 @@ func (s *memoryStore) Delete(key string) error {
 // removeLocked removes both the value and its FIFO position. Stale positions
 // must not survive deletion/expiry and evict a later insertion of the same key.
 func (s *memoryStore) removeLocked(key string) {
+	if entry := s.items[key]; entry != nil {
+		s.tags.remove(key, entry.tags.set())
+	}
 	delete(s.items, key)
 	if position := s.positions[key]; position != nil {
 		s.order.Remove(position)
 		delete(s.positions, key)
 	}
+}
+
+func (s *memoryStore) deleteTags(tags tagSet) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys := s.tags.members(tags)
+	for key := range keys {
+		s.removeLocked(key)
+	}
+	return len(keys)
 }
 
 // Stats 返回统计。
@@ -285,6 +302,7 @@ func (s *memoryStore) PurgeAll() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := len(s.items)
+	s.tags.clear()
 	s.items = make(map[string]*Entry, s.capacity)
 	s.order.Init()
 	s.positions = make(map[string]*list.Element, s.capacity)

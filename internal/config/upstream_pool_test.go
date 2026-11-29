@@ -6,6 +6,25 @@ import (
 	"testing"
 )
 
+func TestPlainUpstreamHTTP2IsOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		want  bool
+	}{
+		{"", false},
+		{"\nupstream:\n  unencrypted_http2: false\n", false},
+		{"\nupstream:\n  unencrypted_http2: true\n", true},
+	} {
+		cfg, err := Load(writeTemp(t, validConfig+tc.field))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Upstream.UnencryptedHTTP2; got != tc.want {
+			t.Fatalf("config %q gave %t, want %t", tc.field, got, tc.want)
+		}
+	}
+}
+
 func TestUpstreamPoolConfiguration(t *testing.T) {
 	for _, tc := range []struct {
 		global, host int

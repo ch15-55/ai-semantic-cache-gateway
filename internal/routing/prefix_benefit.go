@@ -16,6 +16,8 @@ package routing
 import (
 	"fmt"
 	"math"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"maas-smart-gateway/internal/registry"
@@ -433,7 +435,7 @@ func (s *Scheduler) prefixBenefitOf(
 
 // ---------------------------------------------------------------- 热点治理
 
-// prefixShareState 是一个前缀的**衰减派发份额**。
+// prefixShareSlot 发布一个前缀的衰减派发份额。
 //
 // 它回答的问题是："这个前缀的请求最近都去了哪几个实例，各占多少"。
 //
@@ -444,13 +446,9 @@ func (s *Scheduler) prefixBenefitOf(
 // "这个实例整体忙不忙"（`AffinityGate`）与"它的 decode 压力相对集群多高"
 // （`AffinityOverride`），两者都**看不出"同一个前缀的份额过度集中"**——
 // 实例可能整体不忙、压力也不高，却已经把某个热点前缀吃成了独占。
-type prefixShareState struct {
-	// counts 是"实例 → 衰减后的该前缀派发次数"。
-	counts map[string]float64
-	// total 是分母（同样衰减）。
-	total float64
-	// lastDecay 是上一次衰减的时刻，仅用于诊断"这份份额有多旧"。
-	lastDecay time.Time
+type prefixShareSlot struct {
+	mu       sync.Mutex
+	snapshot atomic.Pointer[dispatchSnapshot]
 }
 
 // commitPrefixShare 记录一次**真实派发**（前缀 → 实例）。
@@ -464,26 +462,14 @@ func (s *Scheduler) commitPrefixShare(prefixKey, instanceID string) {
 	if prefixKey == "" || instanceID == "" {
 		return
 	}
-	now := time.Now()
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.prefixShare == nil {
-		s.prefixShare = make(map[string]*prefixShareState, 8)
-	}
-	st, ok := s.prefixShare[prefixKey]
+	value, ok := s.prefixShare.Load(prefixKey)
 	if !ok {
-		st = &prefixShareState{counts: make(map[string]float64, 4)}
-		s.prefixShare[prefixKey] = st
+		value, _ = s.prefixShare.LoadOrStore(prefixKey, &prefixShareSlot{})
 	}
-	for id := range st.counts {
-		st.counts[id] *= prefixShareDecay
-	}
-	st.total *= prefixShareDecay
-	st.counts[instanceID]++
-	st.total++
-	st.lastDecay = now
+	slot := value.(*prefixShareSlot)
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	slot.snapshot.Store(slot.snapshot.Load().recorded(instanceID, prefixShareDecay))
 }
 
 // prefixShareOf 返回某实例在某前缀上的衰减派发份额与有效位。
@@ -498,9 +484,11 @@ func (s *Scheduler) prefixShareOf(prefixKey, instanceID string, clusterSize int)
 	if prefixKey == "" || instanceID == "" || clusterSize <= 0 {
 		return 0, false
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	st := s.prefixShare[prefixKey]
+	value, ok := s.prefixShare.Load(prefixKey)
+	if !ok {
+		return 0, false
+	}
+	st := value.(*prefixShareSlot).snapshot.Load()
 	if st == nil || st.total < prefixShareMinSamples {
 		return 0, false
 	}
@@ -636,8 +624,6 @@ type PrefixControlView struct {
 // 没有它，"亲和收益被谁吃掉了"只能在日志里逐条翻。
 func (s *Scheduler) PrefixControlSnapshot() map[string]PrefixControlView {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	out := make(map[string]PrefixControlView, len(s.prefixBenefit))
 	for id, st := range s.prefixBenefit {
 		if st == nil {
@@ -655,12 +641,18 @@ func (s *Scheduler) PrefixControlSnapshot() map[string]PrefixControlView {
 			HotShareFactor:       1,
 		}
 	}
+	s.mu.Unlock()
+	shares := make(map[string]*dispatchSnapshot)
+	s.prefixShare.Range(func(key, value any) bool {
+		shares[key.(string)] = value.(*prefixShareSlot).snapshot.Load()
+		return true
+	})
 	// 份额上限的分母需要"候选实例数"。诊断面没有一次具体决策，因此用
 	// **当前被跟踪的实例数**（即曾出现在份额统计里的实例数）作分母——
 	// 它与决策时的候选数在稳定期一致，在扩缩容瞬间可能差一两个实例；
 	// 这一点在接口文档里写明，避免把诊断值当成决策值。
 	clusterSize := 0
-	for _, sh := range s.prefixShare {
+	for _, sh := range shares {
 		if sh == nil || sh.total <= 0 {
 			continue
 		}
@@ -668,7 +660,7 @@ func (s *Scheduler) PrefixControlSnapshot() map[string]PrefixControlView {
 			clusterSize = n
 		}
 	}
-	for prefixKey, sh := range s.prefixShare {
+	for prefixKey, sh := range shares {
 		if sh == nil || sh.total <= 0 {
 			continue
 		}
@@ -686,7 +678,7 @@ func (s *Scheduler) PrefixControlSnapshot() map[string]PrefixControlView {
 			out[id] = v
 		}
 	}
-	tracked := len(s.prefixShare)
+	tracked := len(shares)
 	for id, v := range out {
 		v.TrackedPrefixes = tracked
 		if v.HotShareFactor <= 0 {
@@ -730,8 +722,6 @@ func shortPrefixKey(key string) string {
 
 // PrefixControlDescription 返回一句话描述联合决策的生效形态，供启动日志确认。
 func (s *Scheduler) PrefixControlDescription() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	margin := s.cfg.CumulativeShareMargin
 	return fmt.Sprintf(
 		"prefix-joint(on, share_decay=%.3f, share_min_samples=%.0f, share_margin=%.2f, break_even=%.2f)",
@@ -745,6 +735,6 @@ func (s *Scheduler) ResetPrefixControlForTest() {
 	}
 	s.mu.Lock()
 	s.prefixBenefit = nil
-	s.prefixShare = nil
+	s.prefixShare.Clear()
 	s.mu.Unlock()
 }

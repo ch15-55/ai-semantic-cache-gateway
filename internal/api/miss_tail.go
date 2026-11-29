@@ -38,12 +38,6 @@ type missStage struct {
 	Source   string
 }
 
-type missStageInput struct {
-	Name, Source string
-	MS           float64
-	Observed     bool
-}
-
 func newMissTail(capacity int, window time.Duration, slow float64) *MissTail {
 	if capacity <= 0 {
 		capacity = 4096

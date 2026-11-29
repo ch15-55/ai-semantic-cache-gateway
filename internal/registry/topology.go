@@ -2,6 +2,7 @@ package registry
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -36,7 +37,12 @@ func (r *Registry) UpsertModel(mc config.ModelConfig) (added, updated int) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.topologyEpoch.Add(1)
+	defer r.publishRoutingIndexLocked()
+	return r.upsertModelLocked(mc)
+}
 
+func (r *Registry) upsertModelLocked(mc config.ModelConfig) (added, updated int) {
 	// 先更新模型级配置，再处理实例。
 	r.modelCfg[mc.Name] = mc
 
@@ -56,10 +62,11 @@ func (r *Registry) UpsertModel(mc config.ModelConfig) (added, updated int) {
 			revision := effectiveBackendRevision(mc)
 			identityChanged := in.Model != mc.Name || in.URL != e.URL ||
 				in.BackendModel != mc.BackendModel || in.Revision != revision
-			changed := identityChanged || in.Weight != e.Weight || in.MaxCtx != maxCtx
+			changed := identityChanged || in.Weight != e.Weight || in.MaxCtx != maxCtx || in.apiKey != e.APIKey || in.Role != e.Role
 			in.URL = e.URL
-			in.Model = mc.Name
+			in.apiKey = e.APIKey
 			in.BackendModel = mc.BackendModel
+			in.Role = e.Role
 			in.Revision = revision
 			in.Weight = e.Weight
 			in.MaxCtx = maxCtx
@@ -68,6 +75,9 @@ func (r *Registry) UpsertModel(mc config.ModelConfig) (added, updated int) {
 				r.identityGeneration++
 				in.IdentityGeneration = r.identityGeneration
 				in.capacityLedger = r.capacityClock.newLedger(mc.Name, e.ID, mc.BackendModel, revision, r.identityGeneration)
+			}
+			if changed {
+				in.publishRoutingLocked()
 			}
 			in.mu.Unlock()
 			// 全局 ID 索引也要跟着走（实例可能被改到另一个模型名下）。
@@ -87,6 +97,7 @@ func (r *Registry) UpsertModel(mc config.ModelConfig) (added, updated int) {
 		}
 		r.byModel[mc.Name] = append(r.byModel[mc.Name], in)
 		r.byID[e.ID] = in
+		r.breakerTracker.attach(in)
 		added++
 	}
 
@@ -100,6 +111,7 @@ func (r *Registry) UpsertModel(mc config.ModelConfig) (added, updated int) {
 		for _, in := range r.byModel[mc.Name] {
 			if _, gone := existing[in.ID]; gone {
 				in.retireCapacity()
+				r.breakerTracker.detach(in)
 				delete(r.byID, in.ID)
 				continue
 			}
@@ -124,12 +136,15 @@ func (r *Registry) newInstance(e config.EndpointConfig, mc config.ModelConfig) *
 		maxCtx = e.MaxContext
 	}
 	r.identityGeneration++
-	return &Instance{
+	in := &Instance{
+		breakerTracker:     r.breakerTracker,
 		capacityLedger:     r.capacityClock.newLedger(mc.Name, e.ID, mc.BackendModel, effectiveBackendRevision(mc), r.identityGeneration),
 		ID:                 e.ID,
 		Model:              mc.Name,
 		URL:                e.URL,
+		apiKey:             e.APIKey,
 		BackendModel:       mc.BackendModel,
+		Role:               e.Role,
 		Revision:           effectiveBackendRevision(mc),
 		IdentityGeneration: r.identityGeneration,
 		Weight:             weight,
@@ -149,6 +164,8 @@ func (r *Registry) newInstance(e config.EndpointConfig, mc config.ModelConfig) *
 		fallbackChunkTokens: r.fallbackChunkTokens,
 		signals:             Signals{UpdatedAt: time.Now()},
 	}
+	in.publishRoutingLocked()
+	return in
 }
 
 func effectiveBackendRevision(mc config.ModelConfig) string {
@@ -166,10 +183,16 @@ func effectiveBackendRevision(mc config.ModelConfig) string {
 func (r *Registry) RemoveModel(name string) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.topologyEpoch.Add(1)
+	defer r.publishRoutingIndexLocked()
+	return r.removeModelLocked(name)
+}
 
+func (r *Registry) removeModelLocked(name string) int {
 	insts := r.byModel[name]
 	for _, in := range insts {
 		in.retireCapacity()
+		r.breakerTracker.detach(in)
 		delete(r.byID, in.ID)
 	}
 	delete(r.byModel, name)
@@ -186,19 +209,26 @@ func (r *Registry) RemoveEndpoint(id string) bool {
 	if !ok {
 		return false
 	}
+	r.topologyEpoch.Add(1)
+	defer r.publishRoutingIndexLocked()
+	r.removeEndpointLocked(in)
+	return true
+}
+
+func (r *Registry) removeEndpointLocked(in *Instance) {
 	in.retireCapacity()
-	delete(r.byID, id)
+	r.breakerTracker.detach(in)
+	delete(r.byID, in.ID)
 
 	list := r.byModel[in.Model]
 	kept := list[:0]
 	for _, x := range list {
-		if x.ID == id {
+		if x.ID == in.ID {
 			continue
 		}
 		kept = append(kept, x)
 	}
 	r.byModel[in.Model] = kept
-	return true
 }
 
 // ApplyTopology 把一份模型拓扑声明整体应用到注册中心，返回变更摘要。
@@ -206,6 +236,11 @@ func (r *Registry) RemoveEndpoint(id string) bool {
 // 语义为**声明式**：newModels 是期望状态，不在其中的模型与实例会被移除。
 // 热加载与运行时注册都走这一条路径，避免出现两套语义不一致的代码。
 func (r *Registry) ApplyTopology(newModels []config.ModelConfig) TopologyDiff {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.topologyEpoch.Add(1)
+	defer r.publishRoutingIndexLocked()
+
 	var diff TopologyDiff
 
 	want := make(map[string]config.ModelConfig, len(newModels))
@@ -214,11 +249,24 @@ func (r *Registry) ApplyTopology(newModels []config.ModelConfig) TopologyDiff {
 	}
 
 	// 先移除不再需要的模型。
-	for _, name := range r.Models() {
+	for name := range r.modelCfg {
 		if _, ok := want[name]; !ok {
-			removed := r.RemoveModel(name)
+			removed := r.removeModelLocked(name)
 			diff.RemovedModels = append(diff.RemovedModels, name)
 			diff.RemovedEndpoints += removed
+		}
+	}
+	sort.Strings(diff.RemovedModels)
+
+	// Detach IDs moving between surviving models before any additions. A
+	// retained in-flight request still owns its original instance and stream.
+	for _, m := range newModels {
+		for _, endpoint := range m.Endpoints {
+			if in := r.byID[endpoint.ID]; in != nil && in.Model != m.Name {
+				diff.RemovedEndpointsDetail = append(diff.RemovedEndpointsDetail, in.Model+"/"+in.ID)
+				diff.RemovedEndpoints++
+				r.removeEndpointLocked(in)
+			}
 		}
 	}
 
@@ -230,9 +278,9 @@ func (r *Registry) ApplyTopology(newModels []config.ModelConfig) TopologyDiff {
 			diff.Skipped = append(diff.Skipped, fmt.Sprintf("模型 %s 没有实例，已跳过", m.Name))
 			continue
 		}
-		before := r.endpointIDs(m.Name)
-		added, updated := r.UpsertModel(m)
-		after := r.endpointIDs(m.Name)
+		before := r.endpointIDsLocked(m.Name)
+		added, updated := r.upsertModelLocked(m)
+		after := r.endpointIDsLocked(m.Name)
 
 		if len(before) == 0 && len(after) > 0 {
 			diff.AddedModels = append(diff.AddedModels, m.Name)
@@ -261,9 +309,7 @@ func (r *Registry) ApplyTopology(newModels []config.ModelConfig) TopologyDiff {
 }
 
 // endpointIDs 返回某模型当前的实例 ID 集合。
-func (r *Registry) endpointIDs(model string) map[string]struct{} {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
+func (r *Registry) endpointIDsLocked(model string) map[string]struct{} {
 	out := make(map[string]struct{}, len(r.byModel[model]))
 	for _, in := range r.byModel[model] {
 		out[in.ID] = struct{}{}

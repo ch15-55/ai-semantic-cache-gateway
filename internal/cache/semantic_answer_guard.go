@@ -1,12 +1,9 @@
 package cache
 
 import (
-	"encoding/json"
+	"maas-smart-gateway/internal/cache/legacyguard"
+
 	"errors"
-	"math/big"
-	"regexp"
-	"strings"
-	"sync"
 	"sync/atomic"
 )
 
@@ -47,7 +44,7 @@ func (o SemanticAnswerGuardOptions) validate(opts SemanticOptions) error {
 }
 
 func (s *semanticCache) answerGuardSnapshot() *SemanticAnswerGuardStats {
-	if s == nil || !s.opts.AnswerGuard.Enabled {
+	if s == nil || !s.opts.AnswerGuard.Enabled && !s.opts.Reranker.Equivalence {
 		return nil
 	}
 	c := &s.answerGuard
@@ -55,11 +52,20 @@ func (s *semanticCache) answerGuardSnapshot() *SemanticAnswerGuardStats {
 }
 
 func (s *semanticCache) guardAnswer(q, e semanticEntry, admission bool) AnswerCacheDecision {
-	if s == nil || !s.opts.AnswerGuard.Enabled {
+	if s == nil {
 		return AnswerCacheDecision{Allowed: true, Reason: "disabled"}
 	}
+	opts := s.opts.AnswerGuard
+	if !opts.Enabled {
+		if admission || !s.opts.Reranker.Equivalence {
+			return AnswerCacheDecision{Allowed: true, Reason: "disabled"}
+		}
+		// The judge only checks question equivalence. Check the selected L3
+		// answer independently without changing exact-cache admission policy.
+		opts.MaxAnswerBytes = DefaultSemanticResponseMaxBytes
+	}
 	s.answerGuard.checked.Add(1)
-	result := semanticCheckAnswer(q, e, s.opts.AnswerGuard)
+	result := semanticCheckAnswer(q, e, opts)
 	if result.MathVerified {
 		s.answerGuard.proved.Add(1)
 	}
@@ -84,12 +90,20 @@ func (o *Orchestrator) AnswerGuardEnabled() bool {
 // ValidateCacheAnswer must precede Store/JoinHandle.Complete on an untrusted
 // origin response. The HTTP caller still returns that original response.
 func (o *Orchestrator) ValidateCacheAnswer(in SemanticInput, value []byte, contentType string) AnswerCacheDecision {
+	toolScope := in.Extra[exactReadOnlyToolScope] == "v1"
+	allowReasoning := o.AllowsReasoningCompletion()
+	if toolScope && completeReadOnlyToolAnswer(value, in.Parameters.Tools, true, allowReasoning) {
+		return AnswerCacheDecision{Allowed: true, Reason: "complete_readonly_tool_response"}
+	}
+	if (o.StrictCompletionEnabled() || toolScope) && !completeAnswerFor(value, o.AllowsLengthFinishReason(), allowReasoning) {
+		return AnswerCacheDecision{Reason: "incomplete_response"}
+	}
 	if o == nil || o.semantic == nil || !o.semantic.opts.AnswerGuard.Enabled {
 		return AnswerCacheDecision{Allowed: true, Reason: "disabled"}
 	}
-	q := semanticEntryFrom(in, o.semantic.opts.KnowledgeRevision, o.semantic.opts.ContextWindowTokens)
+	q := o.semantic.entryFrom(in, false)
 	e := q
-	e.Value, e.ContentType = value, contentType
+	e.Value, e.ContentType = o.exactAnswerGuardValue(value), contentType
 	return o.semantic.guardAnswer(q, e, true)
 }
 
@@ -100,10 +114,18 @@ func (o *Orchestrator) cachedAnswerAllowed(in SemanticInput, entry *Entry) bool 
 	if entry == nil {
 		return false
 	}
-	q := semanticEntryFrom(in, o.semantic.opts.KnowledgeRevision, o.semantic.opts.ContextWindowTokens)
+	q := o.semantic.entryFrom(in, false)
 	e := q
-	e.Value, e.ContentType = entry.Value, entry.ContentType
+	e.Value, e.ContentType = o.exactAnswerGuardValue(entry.Value), entry.ContentType
 	return o.semantic.guardAnswer(q, e, false).Allowed
+}
+
+func (o *Orchestrator) exactAnswerGuardValue(value []byte) []byte {
+	stripped, hasReasoning := StripCompletionReasoning(value)
+	if hasReasoning && o.reasoningCompletion && completeAnswerFor(value, o.allowLengthFinishReason, true) {
+		return stripped
+	}
+	return value
 }
 
 func semanticCheckAnswer(q, e semanticEntry, opts SemanticAnswerGuardOptions) AnswerCacheDecision {
@@ -123,16 +145,16 @@ func semanticCheckAnswer(q, e semanticEntry, opts SemanticAnswerGuardOptions) An
 			return AnswerCacheDecision{Reason: "answer_output_contract"}
 		}
 		if !task.taskContextFree || task.Session != "" || task.Evidence != "" {
-			if semanticRectangleTaskDetected(task.Question) {
+			if legacyguard.DetectRectangle(task.Question) {
 				return AnswerCacheDecision{Reason: "answer_context_unproved"}
 			}
 			continue
 		}
-		expected, known := semanticGuardRectangle(task.Question)
+		expected, known := semanticGuardRectangle(task.Question, task.disableTaskAST)
 		if !known {
 			continue
 		}
-		if expected == nil || !expected.matches(answer) {
+		if expected == nil || !expected.Matches(answer) {
 			return AnswerCacheDecision{Reason: "answer_math_unproved"}
 		}
 		result.MathVerified, result.Reason = true, "rectangle_verified"
@@ -140,150 +162,10 @@ func semanticCheckAnswer(q, e semanticEntry, opts SemanticAnswerGuardOptions) An
 	return result
 }
 
-type semanticRectangleAnswer struct {
-	value       *big.Rat // physical millimetres, or square millimetres
-	task, unit  string
-	power       int
-	integerOnly bool
+func semanticGuardRectangle(question string, disableAST ...bool) (*legacyguard.RectangleAnswer, bool) {
+	return legacyguard.Rectangle(question, semanticSafetyQuestion, disableAST...)
 }
-
-// Only a final, explicit output directive constrains the envelope. Mentioning
-// or discussing an integer-only directive is not itself such a directive.
-var semanticAnswerIntegerOnlyRE = regexp.MustCompile(`(?:^|[，,。；;！？!?\n])\s*(?:请)?(?:只|仅)(?:需|须|要|能)?(?:输出|返回|回答|给出|答)(?:(?:一个|精确|准确|最终)(?:的)?)*整数(?:结果|答案)?(?:[，,]\s*(?:不要|无需|不需要)(?:解释|说明|其他内容|其它内容))?[。！!]?\s*$`)
-var semanticAnswerIntegerRE = regexp.MustCompile(`^[+-]?[0-9]+$`)
 
 func semanticGuardOutputContract(question, answer string) bool {
-	if clause := semanticAnswerIntegerOnlyRE.FindStringIndex(question); clause != nil {
-		// The legacy quoted-format parser does not understand this complete
-		// integer directive. Remove only that clause, preserving any earlier
-		// explicit constraint and rejecting contradictory output instructions.
-		return semanticAnswerIntegerRE.MatchString(strings.TrimSpace(answer)) && semanticReuseAnswerContract(question[:clause[0]], answer)
-	}
-	return semanticReuseAnswerContract(question, answer)
-}
-
-var semanticRectangleAnswerRE = regexp.MustCompile(`(?i)^\s*(?:(?:该|这个)?(?:矩形|长方形)(?:的)?\s*)?(?:(面积|周长|对角线(?:长度)?的?平方)\s*(?:为|是|=|：|:)?\s*)?(` + semanticOutputNumber + `)\s*(` + semanticRectangleUnit + `)[。.]?\s*$`)
-
-var semanticAnswerGrammarCache struct {
-	once     sync.Once
-	grammars []semanticASTGrammar
-}
-
-func semanticAnswerGrammars() []semanticASTGrammar {
-	semanticAnswerGrammarCache.once.Do(func() {
-		out := append([]semanticASTGrammar(nil), semanticASTAllGrammars()...)
-		for i := range out {
-			if out[i].Kind != "rectangle" {
-				continue
-			}
-			out[i].Rules = append(append([]semanticASTRule(nil), out[i].Rules...), semanticASTRule{Name: "rectangle.answer-unit", Parse: func(p *semanticASTState) bool {
-				if !p.Take("以", "用") {
-					return false
-				}
-				if _, ok := p.Unit("output_unit", "area"); !ok {
-					if _, ok = p.Unit("output_unit", "length"); !ok {
-						return false
-					}
-				}
-				return p.Take("为单位")
-			}})
-		}
-		semanticAnswerGrammarCache.grammars = out
-	})
-	return semanticAnswerGrammarCache.grammars
-}
-
-func semanticGuardRectangle(question string) (*semanticRectangleAnswer, bool) {
-	integerOnly := false
-	if clause := semanticAnswerIntegerOnlyRE.FindStringIndex(question); clause != nil {
-		// Output shape was checked separately. Consume only the recognized
-		// final directive; all physical facts and unit constraints remain.
-		integerOnly = true
-		question = question[:clause[0]]
-	}
-	contract := semanticSplitTaskOutput(question)
-	ast := semanticASTRun(contract.Body, semanticAnswerGrammars())
-	if ast.HardReject {
-		return nil, semanticRectangleTaskDetected(question)
-	}
-	var facts map[string]string
-	unit := ""
-	if !ast.HardReject && len(ast.Candidates) == 1 && ast.Candidates[0].Kind == "rectangle" {
-		facts = ast.Candidates[0].Facts
-		unit = semanticOutputUnit(facts["output_unit"])
-	} else {
-		view, proved := semanticClosedTaskProof(question)
-		if proved && view.structured != nil && view.structured.kind == "rectangle" {
-			facts = view.structured.facts
-		} else if proved && view.structured == nil {
-			var fields []string
-			if json.Unmarshal([]byte(semanticTaskRelationValue(semanticSafetyQuestion(question))), &fields) == nil && len(fields) == 8 && fields[0] == "rectangle" {
-				facts = map[string]string{"task": fields[1], "a": fields[2], "a_unit": fields[3], "b": fields[4], "b_unit": fields[5]}
-				unit = fields[6]
-				if fields[7] == "2" {
-					unit += "2"
-				}
-			}
-		}
-	}
-	if facts == nil {
-		return nil, semanticRectangleTaskDetected(question)
-	}
-	a, aok := new(big.Rat).SetString(facts["a"])
-	b, bok := new(big.Rat).SetString(facts["b"])
-	au, bu := semanticLengthUnit(facts["a_unit"]), semanticLengthUnit(facts["b_unit"])
-	if !aok || !bok || a.Sign() <= 0 || b.Sign() <= 0 || au == "" || bu == "" {
-		return nil, true
-	}
-	a = semanticRectanglePhysicalLength(a.RatString(), au)
-	b = semanticRectanglePhysicalLength(b.RatString(), bu)
-	r := &semanticRectangleAnswer{task: facts["task"], unit: unit, power: 2, integerOnly: integerOnly}
-	switch r.task {
-	case "area":
-		r.value = new(big.Rat).Mul(a, b)
-	case "perimeter":
-		r.value = new(big.Rat).Mul(new(big.Rat).Add(a, b), big.NewRat(2, 1))
-		r.power = 1
-	case "diagonal_squared":
-		r.value = new(big.Rat).Add(new(big.Rat).Mul(a, a), new(big.Rat).Mul(b, b))
-	default:
-		return nil, true
-	}
-	return r, true
-}
-
-func (r *semanticRectangleAnswer) matches(answer string) bool {
-	m := semanticRectangleAnswerRE.FindStringSubmatch(answer)
-	if r.integerOnly {
-		if r.unit == "" || !semanticAnswerIntegerRE.MatchString(strings.TrimSpace(answer)) {
-			return false // Never infer a missing physical output unit.
-		}
-		m = []string{"", "", strings.TrimSpace(answer), r.unit}
-	}
-	if m == nil {
-		return false
-	}
-	if m[1] != "" {
-		label := map[string]string{"面积": "area", "周长": "perimeter", "对角线平方": "diagonal_squared", "对角线的平方": "diagonal_squared", "对角线长度平方": "diagonal_squared", "对角线长度的平方": "diagonal_squared"}[m[1]]
-		if label != r.task {
-			return false
-		}
-	}
-	n, ok := new(big.Rat).SetString(m[2])
-	if !ok {
-		return false
-	}
-	unit := semanticOutputUnit(strings.ToLower(m[3]))
-	power := 1
-	if strings.HasSuffix(unit, "2") {
-		power = 2
-	}
-	if unit == "" || power != r.power || r.unit != "" && unit != r.unit {
-		return false
-	}
-	factor := semanticRectanglePhysicalLength("1", strings.TrimSuffix(unit, "2"))
-	if power == 2 {
-		factor.Mul(factor, factor)
-	}
-	return new(big.Rat).Mul(n, factor).Cmp(r.value) == 0
+	return legacyguard.CheckGuardedOutput(question, answer)
 }

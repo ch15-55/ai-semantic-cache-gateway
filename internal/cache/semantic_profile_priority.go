@@ -2,8 +2,13 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+type semanticProfileEmbeddingKey struct{}
+
+var errSemanticProfileEmbeddingDeferred = errors.New("profile embedding deferred for lookup")
 
 var semanticStage2Clock = time.Now()
 

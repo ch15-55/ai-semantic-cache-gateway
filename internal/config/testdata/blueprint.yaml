@@ -1,0 +1,85 @@
+server:
+  listen: 127.0.0.1:18090
+auth:
+  allow_anonymous: true
+models:
+- name: fixture
+  backend_model: fixture
+  endpoints:
+  - id: fixture-origin
+    url: http://127.0.0.1:8000
+    weight: 1
+cache:
+  enabled: true
+  epoch: 1
+  strict_completion: true
+  l3:
+    enabled: true
+    mode: enforce
+    knowledge_revision: test-blueprint
+    single_turn_only: true
+    skip_temporal: true
+    max_temperature: 0.3
+    min_cosine: 0.85
+    fast_accept_cosine: 0.95
+    min_length_ratio: 0.80
+    max_length_ratio: 1.25
+    startup_probe_ms: 5000
+    profile_embedding_timeout_ms: 250
+    profile_embedding_batch_size: 4
+    context_window_tokens: 32768
+    chunk_tokens: 2048
+    chunk_overlap_tokens: 256
+    dense_candidates: 8
+    sparse_candidates: 8
+    fused_candidates: 8
+    rerank_candidates: 3
+    query_budget_ms: 340
+    sync_budget_ms: 350
+    max_concurrent_queries: 64
+    acquire_timeout_ms: 150
+    min_stage2_budget_ms: 5
+    stage1:
+      enabled: true
+      fence_only: true
+      local_budget_us: 6000
+    profile_queue_capacity: 1024
+    max_entries: 12000
+    ttl_seconds: 86400
+    shadow_sample_ratio: 1
+    score:
+      question: 0.35
+      evidence: 0.35
+      session: 0.15
+      slots: 0.15
+      threshold: 0.92
+      margin: 0.08
+    embedding:
+      endpoint: http://127.0.0.1:8101/v1/embeddings
+      model: fixture-embedding
+      timeout_ms: 160
+    reranker:
+      endpoint: http://127.0.0.1:8102/rerank
+      model: fixture-reranker
+      timeout_ms: 185
+      max_concurrent_documents: 8
+      deduplicate_equivalent_answers: true
+    vector_store:
+      driver: redis_stack
+      address: 127.0.0.1:6379
+      collection: test-blueprint
+      hnsw_ef: 40
+      timeout_ms: 75
+routing:
+  strategy: weighted_cost
+  log_decisions: false
+  kv_capacity_tokens: 131072
+  kv_soft_limit: 0.75
+  kv_hard_limit: 0.92
+  weights:
+    gpu: 0.35
+    concurrency: 0
+    queue: 0.25
+    ewma_ttft: 0.2
+    context_mismatch: 0.2
+    prefix_affinity: 0.4

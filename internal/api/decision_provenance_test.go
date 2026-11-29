@@ -12,7 +12,7 @@ func TestDecisionEvidenceDisabledPreservesCalibration(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		cfg := &config.Config{}
 		cfg.Routing.LogDecisions = &enabled
-		dec := &routing.Decision{Chosen: "a", DecidedAt: time.Now(), OutputClass: "short",
+		dec := &routing.Decision{Chosen: "a", DecidedAt: time.Now(), OutputClass: "short", PrefixHotReplicas: []string{"a"}, PrefixQueueSpill: true,
 			Candidates: []routing.ScoreBreakdown{{InstanceID: "a", BackendIdentityGeneration: 7,
 				PredictedTTFTMS: 120, PredictedQueueWaitMS: 20, PredictedPrefillMS: 100,
 				ServiceAmplification: 2, PredictedTPOTMS: 16}},
@@ -21,6 +21,9 @@ func TestDecisionEvidenceDisabledPreservesCalibration(t *testing.T) {
 		s := &Server{}
 		s.cfg.Store(cfg)
 		s.recordDecisionEvidence(fields, dec, "a")
+		if hot, ok := fields["prefix_hot_replicas"].([]string); !ok || len(hot) != 1 || hot[0] != "a" || fields["prefix_queue_spill"] != true {
+			t.Fatalf("lost prefix access log fields: %#v", fields)
+		}
 		_, present := fields["route_decision_evidence"]
 		if present != enabled {
 			t.Fatalf("log_decisions=%v, evidence present=%v", enabled, present)

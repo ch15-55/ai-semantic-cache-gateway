@@ -1,4 +1,0 @@
-{
-  "error": "Traceback (most recent call last):\n  File \"${ARTIFACT_ROOT}\\routecache-target4030-implementation-20261115-01\\perf\\screen_v2.py\", line 397, in run\n    raise RuntimeError(\"request audit failed; preserved: \" + arm[\"name\"])\nRuntimeError: request audit failed; preserved: T1A\n",
-  "elapsed_seconds": 99.3247682999936
-}

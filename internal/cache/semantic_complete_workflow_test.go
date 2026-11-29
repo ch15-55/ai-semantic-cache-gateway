@@ -62,8 +62,9 @@ func TestSemanticCompleteLookupV2BoundsSameKeyWaiters(t *testing.T) {
 	completeLookupSignal(t, entered)
 	go func() { done <- o.LookupSemantic(ctx, in) }()
 	waitCompleteWorkflows(t, s, 2)
-	in.Observer = &SemanticObserver{}
-	result := o.LookupSemantic(context.Background(), in)
+	observed := in
+	observed.Observer = &SemanticObserver{}
+	result := o.LookupSemantic(context.Background(), observed)
 	if result.Hit || result.DecisionComplete || result.Reason != "stage2_admission_rejected" || result.Observation == nil {
 		t.Fatalf("same-key callers escaped finite admission: %+v", result)
 	}

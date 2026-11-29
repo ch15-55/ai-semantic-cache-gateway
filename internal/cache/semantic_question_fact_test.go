@@ -128,6 +128,65 @@ func TestSemanticQuestionFactBindsRequestedClause(t *testing.T) {
 	}
 }
 
+func TestSemanticQuestionFactLookupWithTrailingOutputInstruction(t *testing.T) {
+	const source = "请查阅索引 RC001的缓存保留时间是多少秒？请照录登记结果。"
+	const query = "能否核对索引 RC001的缓存保留时长是多少秒？请输出登记原文。"
+	e := semanticEntry{Question: source, Slots: extractSlots(source), DenseScore: 1}
+	// Hybrid retrieval must rederive the fact if an older record stored ambiguity.
+	e.Slots[string(slotFact)] = "?"
+	opts := SemanticOptions{DenseCandidates: 1, SparseCandidates: 1, FusedCandidates: 1,
+		VectorStore: SemanticVectorStoreOptions{Driver: "redis_stack"}}
+	for _, tc := range []struct {
+		name, question string
+		reject         bool
+	}{
+		{"paraphrase", query, false},
+		{"different unit", "索引 RC001的缓存保留时长是多少分钟？请输出登记原文。", true},
+		{"different identifier", "索引 RC002的缓存保留时长是多少秒？请输出登记原文。", true},
+		{"additional question", query + "这个服务由谁维护？", true},
+		{"additional directive", query + "另请列出支持的认证方式。", true},
+		{"coordinated directive", "索引 RC001的缓存保留时长是多少秒，并且请提供认证地址。", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q := semanticEntry{Question: tc.question, Slots: extractSlots(tc.question)}
+			candidates, tally := hybridCandidates(q, nil, []semanticEntry{e}, opts)
+			if tc.reject {
+				if len(candidates) != 0 {
+					t.Fatalf("incompatible request reached ranking: %+v", candidates)
+				}
+				return
+			}
+			if len(candidates) != 1 || tally[semanticReasonMissingSlot] != 0 {
+				t.Fatalf("compatible fact rejected: query=%v, source=%v, tally=%v", q.Slots, semanticEntryQuestionFactSlots(e), tally)
+			}
+			if semanticTargetMismatch(q, candidates[0].entry) {
+				t.Fatal("fact pair failed the final target check")
+			}
+		})
+	}
+}
+
+func TestSemanticQuestionFactScopesRequestedUnits(t *testing.T) {
+	for _, tc := range []struct {
+		question, wantFact, wantUnit string
+	}{
+		{"缓存能存活多久？单位为秒。请复述答案。", "cache//lifetime", "s"},
+		{"请核实缓存能保留，单位为秒。请照录结果。", "cache//lifetime", "s"},
+		{"缓存的容量上限是多少 GB？请原样返回结果。", "cache//byte_capacity", "gb"},
+		{"缓存的容量上限是多少 GB？请给出测量结果。", "cache//byte_capacity", "gb"},
+		{"缓存的容量上限是多少 GB？请提供完整答复。", "cache//byte_capacity", "gb"},
+		{"缓存的容量上限是多少 GB？单位为 MB。", "cache//byte_capacity", "gb|mb"},
+		{"缓存的有效时间是多少秒？请说明向量的维数。", "?", "s"},
+		{"请核实缓存能保留。请提供密度，单位为秒。", "", "s"},
+	} {
+		t.Run(tc.question, func(t *testing.T) {
+			if fact, unit := semanticQuestionFactValue(tc.question), semanticRequestedUnit(tc.question); fact != tc.wantFact || unit != tc.wantUnit {
+				t.Fatalf("fact=%q, unit=%q, want %q, %q", fact, unit, tc.wantFact, tc.wantUnit)
+			}
+		})
+	}
+}
+
 func TestSemanticQuestionFactFreshProfilesAndCachedMetadata(t *testing.T) {
 	question := "单条嵌入向量的维度是多少？"
 	entry := semanticEntryFrom(stage1TestInput("tenant-a", question), "kb-r1", 128)

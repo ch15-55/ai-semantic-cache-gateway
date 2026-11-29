@@ -1,14 +1,10 @@
 # 评审演示配置（Mock 功能演示，L3 关闭）
 #
 # 用途：让评审在**没有真实模型上游、没有 GPU、没有向量库**的机器上，
-# 一条命令拉起网关并完成真实请求。它与 `config/config.docker.yaml` 的区别只有一处，
-# 但那一处是决定性的：
+# 一条命令拉起网关并完成真实请求。
 #
-#   config.docker.yaml  → cache.l3.enabled: true + mode: enforce
-#                         L3 是生产主链路，Embedding / Qdrant / Reranker 三个依赖
-#                         由环境变量强制注入，缺一项加载即失败。
-#                         **这是刻意的**：把运行期 failure-open 当作"已上线"，
-#                         会让"分布式缓存/语义缓存已上线"这个结论在不知不觉中失效。
+#   config.docker.yaml  → L3 由 ROUTECACHE_L3_ENABLED 控制，默认关闭。
+#                         开启时使用 Redis Stack、E5 和独立判等侧车，见 deploy/README.md。
 #
 #   config.review.yaml  → cache.l3.enabled: false
 #                         本文件**不引用任何 L3 环境变量**，因此不需要任何
@@ -87,6 +83,7 @@ routing:
 # ---- 上游通信 ----
 upstream:
   response_header_timeout_ms: 60000
+  unencrypted_http2: false
 
 breaker:
   failure_threshold: 3

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+
+	"maas-smart-gateway/internal/cache"
 )
 
 func isSSEDoneLine(line []byte) bool {
@@ -36,13 +38,26 @@ func cacheStreamObject(raw []byte, allowed ...string) (map[string]json.RawMessag
 	return object, true
 }
 
+func cacheStreamMetadataIsNull(object map[string]json.RawMessage, fields ...string) bool {
+	for _, field := range fields {
+		if value, exists := object[field]; exists && !bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+			return false
+		}
+	}
+	return true
+}
+
 // cacheStreamEnvelope proves the original SSE is one completed ordinary text
 // choice. A synthesized finish_reason must never serve as completion evidence.
 // It runs only during bounded cache extraction, after forwarding the source.
-func cacheStreamEnvelope(raw []byte) [][]byte {
+func cacheStreamEnvelope(raw []byte, allowLength bool) [][]byte {
+	return cacheStreamEnvelopeFor(raw, allowLength, false)
+}
+
+func cacheStreamEnvelopeFor(raw []byte, allowLength, toolCompletion bool, allowReasoning ...bool) [][]byte {
 	var data []string
 	var payloads [][]byte
-	finished, done, content := false, false, false
+	finished, done, content, toolCalls := false, false, false, false
 	id, model := "", ""
 	consume := func() bool {
 		if len(data) == 0 {
@@ -60,8 +75,9 @@ func cacheStreamEnvelope(raw []byte) [][]byte {
 		if done {
 			return false
 		}
-		chunk, ok := cacheStreamObject(payload, "id", "object", "created", "model", "choices", "usage", "system_fingerprint", "service_tier", "timings", "mock_diagnostic")
-		if !ok {
+		chunk, ok := cacheStreamObject(payload, "id", "object", "created", "model", "choices", "usage", "system_fingerprint", "service_tier",
+			"timings", "mock_diagnostic", "prompt_text", "prompt_token_ids", "kv_transfer_params", "prompt_logprobs", "metadata", "error")
+		if !ok || !cacheStreamMetadataIsNull(chunk, "prompt_text", "prompt_token_ids") || !cache.EmptyCompletionField(chunk["error"]) {
 			return false
 		}
 		payloads = append(payloads, payload)
@@ -90,8 +106,9 @@ func cacheStreamEnvelope(raw []byte) [][]byte {
 		if finished {
 			return false
 		}
-		choice, ok := cacheStreamObject(choices[0], "index", "delta", "message", "finish_reason", "logprobs")
-		if !ok || string(bytes.TrimSpace(choice["index"])) != "0" {
+		choice, ok := cacheStreamObject(choices[0], "index", "delta", "message", "finish_reason", "logprobs", "stop_reason", "matched_stop", "token_ids")
+		if !ok || !cacheStreamChoiceMetadata(choice) ||
+			string(bytes.TrimSpace(choice["index"])) != "0" {
 			return false
 		}
 		messages := 0
@@ -100,12 +117,22 @@ func cacheStreamEnvelope(raw []byte) [][]byte {
 			if !exists {
 				continue
 			}
-			message, ok := cacheStreamObject(value, "role", "content")
+			message, ok := cacheStreamObject(value, "role", "content", "reasoning_content", "reasoning", "tool_calls", "function_call", "refusal", "audio")
 			if !ok {
 				return false
 			}
+			if toolCompletion && !cache.EmptyCompletionField(message["tool_calls"]) {
+				if key != "delta" {
+					return false
+				}
+				delete(message, "tool_calls")
+				toolCalls = true
+			}
+			if !cache.ReplayableCompletionMessage(message, len(allowReasoning) > 0 && allowReasoning[0]) {
+				return false
+			}
 			messages++
-			if role, exists := message["role"]; exists {
+			if role, exists := message["role"]; exists && !bytes.Equal(bytes.TrimSpace(role), []byte("null")) {
 				var text string
 				if json.Unmarshal(role, &text) != nil || text != "assistant" {
 					return false
@@ -116,7 +143,7 @@ func cacheStreamEnvelope(raw []byte) [][]byte {
 				if json.Unmarshal(value, &text) != nil {
 					return false
 				}
-				content = content || text != ""
+				content = content || strings.TrimSpace(text) != ""
 			}
 		}
 		if messages > 1 {
@@ -124,7 +151,9 @@ func cacheStreamEnvelope(raw []byte) [][]byte {
 		}
 		if value, exists := choice["finish_reason"]; exists && !bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
 			var reason string
-			if json.Unmarshal(value, &reason) != nil || reason != "stop" {
+			if json.Unmarshal(value, &reason) != nil ||
+				toolCompletion && reason != "tool_calls" ||
+				!toolCompletion && !(reason == "stop" || allowLength && reason == "length") {
 				return false
 			}
 			finished = true
@@ -156,8 +185,19 @@ func cacheStreamEnvelope(raw []byte) [][]byte {
 			return nil
 		}
 	}
-	if len(data) != 0 || !finished || !done || !content {
+	if len(data) != 0 || !finished || !done || !(toolCompletion && toolCalls || !toolCompletion && content) {
 		return nil
 	}
 	return payloads
+}
+
+// These fields are validated as metadata and discarded by stream extraction.
+func cacheStreamChoiceMetadata(choice map[string]json.RawMessage) bool {
+	stop := bytes.TrimSpace(choice["stop_reason"])
+	if len(stop) > 0 && !bytes.Equal(stop, []byte("null")) &&
+		stop[0] != '"' && stop[0] != '-' && (stop[0] < '0' || stop[0] > '9') {
+		return false
+	}
+	tokens := bytes.TrimSpace(choice["token_ids"])
+	return len(tokens) == 0 || bytes.Equal(tokens, []byte("null")) || tokens[0] == '['
 }

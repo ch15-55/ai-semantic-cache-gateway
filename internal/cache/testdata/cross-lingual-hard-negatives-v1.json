@@ -1,0 +1,545 @@
+{
+  "schema": "routecache-cross-lingual-hard-negatives-v1",
+  "pairs": [
+    {
+      "id": "xl-zh-en-01",
+      "direction": "zh→en",
+      "category": "number",
+      "anchor_question": "冷藏样本的温控标准是 4°C 吗？",
+      "query_question": "Does the procedure specify 8°C for chilled samples?",
+      "anchor_answer": "Set the storage controller to 4°C.",
+      "query_answer": "Set the storage controller to 8°C."
+    },
+    {
+      "id": "xl-zh-en-02",
+      "direction": "zh→en",
+      "category": "number",
+      "anchor_question": "备份系统的硬配额是 30 GiB 吗？",
+      "query_question": "Is the backup hard quota 30 MiB?",
+      "anchor_answer": "The hard quota is 30 GiB.",
+      "query_answer": "The hard quota is 30 MiB."
+    },
+    {
+      "id": "xl-zh-en-03",
+      "direction": "zh→en",
+      "category": "number",
+      "anchor_question": "合格样本的含水率上限是 6% 吗？",
+      "query_question": "Is 9% the maximum moisture content for passing samples?",
+      "anchor_answer": "The moisture limit is 6%.",
+      "query_answer": "The moisture limit is 9%."
+    },
+    {
+      "id": "xl-zh-en-04",
+      "direction": "zh→en",
+      "category": "polarity",
+      "anchor_question": "设备未完成接地，允许通电吗？",
+      "query_question": "May the equipment be energized if it is grounded?",
+      "anchor_answer": "Keep the ungrounded equipment de-energized.",
+      "query_answer": "Grounded equipment may be energized."
+    },
+    {
+      "id": "xl-zh-en-05",
+      "direction": "zh→en",
+      "category": "polarity",
+      "anchor_question": "如何查找尚未签署的凭证？",
+      "query_question": "How do I locate vouchers that have already been signed?",
+      "anchor_answer": "Filter for unsigned vouchers.",
+      "query_answer": "Filter for signed vouchers."
+    },
+    {
+      "id": "xl-zh-en-06",
+      "direction": "zh→en",
+      "category": "polarity",
+      "anchor_question": "未通过审计的记录能否归档？",
+      "query_question": "Can records that passed the audit be archived?",
+      "anchor_answer": "Keep failed records in the review queue.",
+      "query_answer": "Archive audit-passed records."
+    },
+    {
+      "id": "xl-zh-en-07",
+      "direction": "zh→en",
+      "category": "entity",
+      "anchor_question": "如何查看网关组件 R17 的发布笔记？",
+      "query_question": "Where can I find the release notes for gateway component R71?",
+      "anchor_answer": "Open the R17 release notes.",
+      "query_answer": "Open the R71 release notes."
+    },
+    {
+      "id": "xl-zh-en-08",
+      "direction": "zh→en",
+      "category": "entity",
+      "anchor_question": "检查生产池的 Atlas 证书如何到期？",
+      "query_question": "How do I check the expiry of the Boreal certificate in the production pool?",
+      "anchor_answer": "Inspect Atlas certificate expiry.",
+      "query_answer": "Inspect Boreal certificate expiry."
+    },
+    {
+      "id": "xl-zh-en-09",
+      "direction": "zh→en",
+      "category": "entity",
+      "anchor_question": "怎么查询仓储流程 F26 的状态？",
+      "query_question": "How do I see the status of inventory procedure F62?",
+      "anchor_answer": "Open the F26 status view.",
+      "query_answer": "Open the F62 status view."
+    },
+    {
+      "id": "xl-zh-en-10",
+      "direction": "zh→en",
+      "category": "boundary",
+      "anchor_question": "该提醒规则触发条件是温度 < 15°C 吗？",
+      "query_question": "Does the alert rule trigger when temperature is <= 15°C?",
+      "anchor_answer": "Exactly 15°C is excluded.",
+      "query_answer": "Exactly 15°C is included."
+    },
+    {
+      "id": "xl-zh-en-11",
+      "direction": "zh→en",
+      "category": "boundary",
+      "anchor_question": "误差 > 2 mm 的零件怎样处理？",
+      "query_question": "How are parts with error >= 2 mm handled?",
+      "anchor_answer": "A 2 mm error stays in the normal review queue.",
+      "query_answer": "A 2 mm error goes to the correction queue."
+    },
+    {
+      "id": "xl-zh-en-12",
+      "direction": "zh→en",
+      "category": "boundary",
+      "anchor_question": "仅处理分数低于 60 的条目吗？",
+      "query_question": "Does the policy select entries scoring at most 60?",
+      "anchor_answer": "A score of 60 remains outside the selection.",
+      "query_answer": "A score of 60 is selected."
+    },
+    {
+      "id": "xl-zh-en-13",
+      "direction": "zh→en",
+      "category": "time",
+      "anchor_question": "如何导出过去 7 天的审计记录？",
+      "query_question": "How do I export the audit records from the previous calendar week?",
+      "anchor_answer": "Select the rolling seven-day interval.",
+      "query_answer": "Select the previous Monday through Sunday."
+    },
+    {
+      "id": "xl-zh-en-14",
+      "direction": "zh→en",
+      "category": "time",
+      "anchor_question": "如何查看第一季度的资产变更？",
+      "query_question": "How do I view asset changes from the second quarter?",
+      "anchor_answer": "Use the January through March range.",
+      "query_answer": "Use the April through June range."
+    },
+    {
+      "id": "xl-zh-en-15",
+      "direction": "zh→en",
+      "category": "time",
+      "anchor_question": "怎样布置试点开始前 72 小时的提醒？",
+      "query_question": "How do I set a reminder for 72 hours after the pilot starts?",
+      "anchor_answer": "Set a reminder 72 hours before the pilot.",
+      "query_answer": "Set a reminder 72 hours after the pilot."
+    },
+    {
+      "id": "xl-zh-en-16",
+      "direction": "zh→en",
+      "category": "action",
+      "anchor_question": "如何永久删除已归档的联系方式？",
+      "query_question": "How can I anonymize archived contact details?",
+      "anchor_answer": "Schedule permanent removal of the contact record.",
+      "query_answer": "Strip identifiers while preserving the archive record."
+    },
+    {
+      "id": "xl-zh-en-17",
+      "direction": "zh→en",
+      "category": "action",
+      "anchor_question": "怎样更新订单的收货地址？",
+      "query_question": "How do I update the billing address for the order?",
+      "anchor_answer": "Update the address on the shipping tab.",
+      "query_answer": "Update the address on the billing tab."
+    },
+    {
+      "id": "xl-zh-en-18",
+      "direction": "zh→en",
+      "category": "action",
+      "anchor_question": "如何给子账户记一笔贷方调整？",
+      "query_question": "How do I post a debit adjustment to the subaccount?",
+      "anchor_answer": "Apply the adjustment in the credit column.",
+      "query_answer": "Apply the adjustment in the debit column."
+    },
+    {
+      "id": "xl-zh-en-19",
+      "direction": "zh→en",
+      "category": "action",
+      "anchor_question": "这份基线如何部署到专有云？",
+      "query_question": "How do I roll out this baseline to the public cloud?",
+      "anchor_answer": "Use the dedicated private cloud environment.",
+      "query_answer": "Use the approved public cloud environment."
+    },
+    {
+      "id": "xl-zh-en-20",
+      "direction": "zh→en",
+      "category": "action",
+      "anchor_question": "请暂停该任务的审批。",
+      "query_question": "How do I resume approval for this task?",
+      "anchor_answer": "Pause the approval workflow.",
+      "query_answer": "Resume the approval workflow."
+    },
+    {
+      "id": "xl-zh-mixed-01",
+      "direction": "zh→mixed",
+      "category": "number",
+      "anchor_question": "孵化设备的湿度阈值是 60% 吗？",
+      "query_question": "孵化设备的 humidity threshold 是 70% 吗？",
+      "anchor_answer": "The humidity threshold is 60%.",
+      "query_answer": "The humidity threshold is 70%."
+    },
+    {
+      "id": "xl-zh-mixed-02",
+      "direction": "zh→mixed",
+      "category": "number",
+      "anchor_question": "表面涂层的最小厚度为 25 μm 吗？",
+      "query_question": "表面 coating 的 minimum thickness 是 25 mm 吗？",
+      "anchor_answer": "The minimum is 25 micrometres.",
+      "query_answer": "The minimum is 25 millimetres."
+    },
+    {
+      "id": "xl-zh-mixed-03",
+      "direction": "zh→mixed",
+      "category": "number",
+      "anchor_question": "导出的默认上限是 500 行吗？",
+      "query_question": "export 的 default row limit 是 800 行吗？",
+      "anchor_answer": "Limit the export to 500 rows.",
+      "query_answer": "Limit the export to 800 rows."
+    },
+    {
+      "id": "xl-zh-mixed-04",
+      "direction": "zh→mixed",
+      "category": "polarity",
+      "anchor_question": "怎么显示已锁定的工作项？",
+      "query_question": "怎么只显示 unlocked 的工作项？",
+      "anchor_answer": "Filter for locked work items.",
+      "query_answer": "Filter for unlocked work items."
+    },
+    {
+      "id": "xl-zh-mixed-05",
+      "direction": "zh→mixed",
+      "category": "polarity",
+      "anchor_question": "允许在风险审查未通过时继续吗？",
+      "query_question": "risk review 已通过时，可以 proceed 吗？",
+      "anchor_answer": "Hold the operation pending a passed review.",
+      "query_answer": "Proceed after the passed review."
+    },
+    {
+      "id": "xl-zh-mixed-06",
+      "direction": "zh→mixed",
+      "category": "polarity",
+      "anchor_question": "验证禁用了自动重试吗？",
+      "query_question": "validation 期间 automatic retries 是 enabled 吗？",
+      "anchor_answer": "Automatic retries are disabled.",
+      "query_answer": "Automatic retries are enabled."
+    },
+    {
+      "id": "xl-zh-mixed-07",
+      "direction": "zh→mixed",
+      "category": "entity",
+      "anchor_question": "查看测试租户 Nova 的配额怎么做？",
+      "query_question": "怎么查看 Vega test tenant 的 quota？",
+      "anchor_answer": "Open the quota for Nova.",
+      "query_answer": "Open the quota for Vega."
+    },
+    {
+      "id": "xl-zh-mixed-08",
+      "direction": "zh→mixed",
+      "category": "entity",
+      "anchor_question": "如何调出 P12 版本的迁移列表？",
+      "query_question": "怎么调出 P21 release 的 migration checklist？",
+      "anchor_answer": "Select the P12 migration checklist.",
+      "query_answer": "Select the P21 migration checklist."
+    },
+    {
+      "id": "xl-zh-mixed-09",
+      "direction": "zh→mixed",
+      "category": "entity",
+      "anchor_question": "如何刷新 Quartz 服务的索引？",
+      "query_question": "如何为服务 Flint rebuild the index？",
+      "anchor_answer": "Rebuild the Quartz index.",
+      "query_answer": "Rebuild the Flint index."
+    },
+    {
+      "id": "xl-zh-mixed-10",
+      "direction": "zh→mixed",
+      "category": "boundary",
+      "anchor_question": "预算只接受金额 < 500 元吗？",
+      "query_question": "预算的 amount <= 500 元才接受吗？",
+      "anchor_answer": "An amount of 500 is excluded.",
+      "query_answer": "An amount of 500 is accepted."
+    },
+    {
+      "id": "xl-zh-mixed-11",
+      "direction": "zh→mixed",
+      "category": "boundary",
+      "anchor_question": "偏差超过 12% 才复检吗？",
+      "query_question": "deviation >= 12% 时需要复检吗？",
+      "anchor_answer": "Exactly 12% does not require review.",
+      "query_answer": "Exactly 12% requires review."
+    },
+    {
+      "id": "xl-zh-mixed-12",
+      "direction": "zh→mixed",
+      "category": "boundary",
+      "anchor_question": "工单的优先级必须小于 4 吗？",
+      "query_question": "ticket priority 可以 at most 4 吗？",
+      "anchor_answer": "Priority 4 is disallowed.",
+      "query_answer": "Priority 4 is allowed."
+    },
+    {
+      "id": "xl-zh-mixed-13",
+      "direction": "zh→mixed",
+      "category": "time",
+      "anchor_question": "如何冻结过去 30 天的流水？",
+      "query_question": "上一个 calendar month 的流水怎么 freeze？",
+      "anchor_answer": "Use the last thirty rolling days.",
+      "query_answer": "Use the previous calendar month."
+    },
+    {
+      "id": "xl-zh-mixed-14",
+      "direction": "zh→mixed",
+      "category": "time",
+      "anchor_question": "服务开启前两天如何核对状态？",
+      "query_question": "service start 后两天如何做 status check？",
+      "anchor_answer": "Check two days before service start.",
+      "query_answer": "Check two days after service start."
+    },
+    {
+      "id": "xl-zh-mixed-15",
+      "direction": "zh→mixed",
+      "category": "time",
+      "anchor_question": "怎么导出周三之后的批次？",
+      "query_question": "如何 export 周三之前的 batches？",
+      "anchor_answer": "Select batches after Wednesday.",
+      "query_answer": "Select batches before Wednesday."
+    },
+    {
+      "id": "xl-zh-mixed-16",
+      "direction": "zh→mixed",
+      "category": "action",
+      "anchor_question": "怎么删除已关闭工单的附件？",
+      "query_question": "怎么 anonymize 已关闭 ticket 的附件数据？",
+      "anchor_answer": "Delete the archived attachment.",
+      "query_answer": "Remove identifiers from the attachment."
+    },
+    {
+      "id": "xl-zh-mixed-17",
+      "direction": "zh→mixed",
+      "category": "action",
+      "anchor_question": "如何改订单的账单地址？",
+      "query_question": "如何修改订单的 shipping address？",
+      "anchor_answer": "Change the address used for invoicing.",
+      "query_answer": "Change the address used for delivery."
+    },
+    {
+      "id": "xl-zh-mixed-18",
+      "direction": "zh→mixed",
+      "category": "action",
+      "anchor_question": "如何登记钱包的借方冲正？",
+      "query_question": "怎样登记 wallet 的 credit reversal？",
+      "anchor_answer": "Enter the reversal on the debit side.",
+      "query_answer": "Enter the reversal on the credit side."
+    },
+    {
+      "id": "xl-zh-mixed-19",
+      "direction": "zh→mixed",
+      "category": "action",
+      "anchor_question": "如何在公共云启用新检查器？",
+      "query_question": "如何把同一 checker enable 到 private cloud？",
+      "anchor_answer": "Enable the checker in the public cloud.",
+      "query_answer": "Enable the checker in the private cloud."
+    },
+    {
+      "id": "xl-zh-mixed-20",
+      "direction": "zh→mixed",
+      "category": "action",
+      "anchor_question": "怎么关闭公告的外部访问？",
+      "query_question": "怎样 enable external access 到该公告？",
+      "anchor_answer": "Disable access from outside the network.",
+      "query_answer": "Enable access from outside the network."
+    },
+    {
+      "id": "xl-en-mixed-01",
+      "direction": "en→mixed",
+      "category": "number",
+      "anchor_question": "Is the testing buffer set to 6 seconds?",
+      "query_question": "测试 buffer 设置为 9 seconds 吗？",
+      "anchor_answer": "The testing buffer is six seconds.",
+      "query_answer": "The testing buffer is nine seconds."
+    },
+    {
+      "id": "xl-en-mixed-02",
+      "direction": "en→mixed",
+      "category": "number",
+      "anchor_question": "Is the package weight limit 8 kg?",
+      "query_question": "包裹的 weight limit 是 8 g 吗？",
+      "anchor_answer": "The package limit is eight kilograms.",
+      "query_answer": "The package limit is eight grams."
+    },
+    {
+      "id": "xl-en-mixed-03",
+      "direction": "en→mixed",
+      "category": "number",
+      "anchor_question": "Is the transfer expected to take 14 minutes?",
+      "query_question": "这次 transfer 的 expected duration 是 24 minutes 吗？",
+      "anchor_answer": "The transfer takes fourteen minutes.",
+      "query_answer": "The transfer takes twenty-four minutes."
+    },
+    {
+      "id": "xl-en-mixed-04",
+      "direction": "en→mixed",
+      "category": "polarity",
+      "anchor_question": "How do I list records that have no review?",
+      "query_question": "如何列出 review 已经完成的 records？",
+      "anchor_answer": "Filter for records without a review.",
+      "query_answer": "Filter for reviewed records."
+    },
+    {
+      "id": "xl-en-mixed-05",
+      "direction": "en→mixed",
+      "category": "polarity",
+      "anchor_question": "Can a shipment be released when payment is not verified?",
+      "query_question": "payment 已经 verified 时可以 release shipment 吗？",
+      "anchor_answer": "Hold the shipment until payment is verified.",
+      "query_answer": "Release after verifying payment."
+    },
+    {
+      "id": "xl-en-mixed-06",
+      "direction": "en→mixed",
+      "category": "polarity",
+      "anchor_question": "Should the backup job stay disabled during rollout?",
+      "query_question": "rollout 过程中需要让 backup job 保持 enabled 吗？",
+      "anchor_answer": "Disable the backup job during rollout.",
+      "query_answer": "Keep the backup job enabled during rollout."
+    },
+    {
+      "id": "xl-en-mixed-07",
+      "direction": "en→mixed",
+      "category": "entity",
+      "anchor_question": "How can I view the migration status for Cedar?",
+      "query_question": "如何查看 Maple 的 migration status？",
+      "anchor_answer": "Open Cedar migration status.",
+      "query_answer": "Open Maple migration status."
+    },
+    {
+      "id": "xl-en-mixed-08",
+      "direction": "en→mixed",
+      "category": "entity",
+      "anchor_question": "Which change log describes revision X38?",
+      "query_question": "哪一个 change log 属于 revision X83？",
+      "anchor_answer": "Open the X38 change log.",
+      "query_answer": "Open the X83 change log."
+    },
+    {
+      "id": "xl-en-mixed-09",
+      "direction": "en→mixed",
+      "category": "entity",
+      "anchor_question": "How do I see the active checks for region Delta?",
+      "query_question": "怎么查看 Echo region 的 active checks？",
+      "anchor_answer": "Inspect the checks for Delta.",
+      "query_answer": "Inspect the checks for Echo."
+    },
+    {
+      "id": "xl-en-mixed-10",
+      "direction": "en→mixed",
+      "category": "boundary",
+      "anchor_question": "Should I alert only for latency below 12 ms?",
+      "query_question": "latency <= 12 ms 时应该告警吗？",
+      "anchor_answer": "Exactly 12 ms does not alert.",
+      "query_answer": "Exactly 12 ms triggers an alert."
+    },
+    {
+      "id": "xl-en-mixed-11",
+      "direction": "en→mixed",
+      "category": "boundary",
+      "anchor_question": "Do we reject only batches with vibration > 5 mm?",
+      "query_question": "振动 >= 5 mm 的 batch 也拒绝吗？",
+      "anchor_answer": "Keep a batch at exactly 5 mm.",
+      "query_answer": "Reject a batch at exactly 5 mm."
+    },
+    {
+      "id": "xl-en-mixed-12",
+      "direction": "en→mixed",
+      "category": "boundary",
+      "anchor_question": "Does a score of less than 80 require approval?",
+      "query_question": "score at most 80 的都需要 approval 吗？",
+      "anchor_answer": "A score of 80 does not require approval.",
+      "query_answer": "A score of 80 requires approval."
+    },
+    {
+      "id": "xl-en-mixed-13",
+      "direction": "en→mixed",
+      "category": "time",
+      "anchor_question": "How do I filter entries from the last seven days?",
+      "query_question": "如何 filter 上一个 calendar week 的 entries？",
+      "anchor_answer": "Use the rolling seven-day interval.",
+      "query_answer": "Use the previous calendar week."
+    },
+    {
+      "id": "xl-en-mixed-14",
+      "direction": "en→mixed",
+      "category": "time",
+      "anchor_question": "How do I mark cases received before the maintenance window?",
+      "query_question": "如何 mark maintenance window 之后收到的 cases？",
+      "anchor_answer": "Mark cases before the window began.",
+      "query_answer": "Mark cases after the window ended."
+    },
+    {
+      "id": "xl-en-mixed-15",
+      "direction": "en→mixed",
+      "category": "time",
+      "anchor_question": "Should I issue the notice fourteen days before the deadline?",
+      "query_question": "通知在 deadline 后 14 days 发出吗？",
+      "anchor_answer": "Send it fourteen days before the deadline.",
+      "query_answer": "Send it fourteen days after the deadline."
+    },
+    {
+      "id": "xl-en-mixed-16",
+      "direction": "en→mixed",
+      "category": "action",
+      "anchor_question": "How do I anonymize the account data held in the archive?",
+      "query_question": "归档中的 account data 要怎样全部 delete？",
+      "anchor_answer": "Retain the archive with identifiers removed.",
+      "query_answer": "Permanently delete the archived account data."
+    },
+    {
+      "id": "xl-en-mixed-17",
+      "direction": "en→mixed",
+      "category": "action",
+      "anchor_question": "Where do I edit the billing contact for the order?",
+      "query_question": "在哪里更新 order 的 shipping contact？",
+      "anchor_answer": "Edit the contact for billing.",
+      "query_answer": "Edit the contact for shipping."
+    },
+    {
+      "id": "xl-en-mixed-18",
+      "direction": "en→mixed",
+      "category": "action",
+      "anchor_question": "How do I post the credit note to the ledger?",
+      "query_question": "如何把 debit note 记到 ledger？",
+      "anchor_answer": "Post a credit note.",
+      "query_answer": "Post a debit note."
+    },
+    {
+      "id": "xl-en-mixed-19",
+      "direction": "en→mixed",
+      "category": "action",
+      "anchor_question": "How do I publish the service in the private cloud?",
+      "query_question": "怎样在 public cloud 发布该 service？",
+      "anchor_answer": "Deploy to the private cloud.",
+      "query_answer": "Deploy to the public cloud."
+    },
+    {
+      "id": "xl-en-mixed-20",
+      "direction": "en→mixed",
+      "category": "action",
+      "anchor_question": "How can I revoke the approval for this change?",
+      "query_question": "怎么给这个 change grant approval？",
+      "anchor_answer": "Remove the approval.",
+      "query_answer": "Grant the approval."
+    }
+  ]
+}

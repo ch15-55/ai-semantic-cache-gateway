@@ -32,8 +32,8 @@ func TestMockStreamEnvelopeKeepsRoleAndPayloadSeparate(t *testing.T) {
 		}
 		var body struct {
 			Choices []struct {
-				Delta map[string]json.RawMessage `json:"delta"`
-				Finish *string `json:"finish_reason"`
+				Delta  map[string]json.RawMessage `json:"delta"`
+				Finish *string                    `json:"finish_reason"`
 			} `json:"choices"`
 		}
 		if err := json.Unmarshal([]byte(payload), &body); err != nil {

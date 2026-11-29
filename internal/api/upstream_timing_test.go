@@ -38,14 +38,15 @@ func TestUpstreamTimingExcludesSerialSemanticWait(t *testing.T) {
 	if a.calls.Load() != 0 {
 		t.Fatal("candidate crossed serial dispatch barrier")
 	}
-	time.Sleep(5 * time.Millisecond)
+	time.Sleep(200 * time.Millisecond)
 	close(release)
 	overlapSignal(t, done)
 	row := stagedRow(t, output)
 	dispatch := row["upstream_attempt_dispatch_elapsed_ns"].(float64)
 	visible := row["first_visible_ttft_ns"].(float64)
 	upstream := row["upstream_first_visible_ttft_ns"].(float64)
-	if w.Code != 200 || dispatch <= 0 || visible-dispatch != upstream || a.calls.Load() != 1 {
+	if w.Code != 200 || dispatch < float64(200*time.Millisecond) ||
+		visible-dispatch != upstream || upstream >= dispatch || a.calls.Load() != 1 {
 		t.Fatalf("client/backend clocks are mixed: %v", row)
 	}
 	id := row["backend_id"].(string)
@@ -146,6 +147,72 @@ func TestUpstreamTimingClientWriteCancellationDoesNotTrain(t *testing.T) {
 		t.Fatalf("cancelled generation: visible=%v status=%v samples=%d EWMA=%f inflight=%d", fields["upstream_first_visible_ttft_ns"], fields["status"], inst.Snapshot().Signals.EWMASamples, inst.Snapshot().Signals.EWMATTFTMS, inst.InFlightLeakCheck())
 	}
 }
+
+func TestOrdinarySSECancelReleasesSlotAfterBodyCleanup(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	body := &cleanupGatedSSEBody{
+		PipeReader: reader,
+		reading:    make(chan struct{}),
+		called:     make(chan struct{}),
+		done:       make(chan struct{}),
+	}
+	defer func() {
+		select {
+		case <-body.done:
+		default:
+			close(body.done)
+		}
+	}()
+	r := httptest.NewRequest(http.MethodPost, "/", nil).WithContext(ctx)
+	inst := &registry.Instance{ID: "read-cancel", Model: "m1"}
+	inst.OnRequestStart()
+	fields := map[string]any{"model": "m1"}
+	finished := make(chan struct{})
+	s := New(testConfig(), nil, nil, nil)
+	go func() {
+		defer close(finished)
+		s.pipeStream(httptest.NewRecorder(), r, &backend.Response{StatusCode: http.StatusOK, Stream: body},
+			fields, time.Now(), "read-cancel", inst.ID, inst, nil, false, nil, streamCacheCtx{state: cacheStatusDisabled}, nil)
+	}()
+	overlapSignal(t, body.reading)
+	cancel()
+	overlapSignal(t, body.called)
+	if got := inst.InFlightLeakCheck(); got != 1 {
+		t.Fatalf("upstream slot was released during body cleanup: %d", got)
+	}
+	close(body.done)
+	overlapSignal(t, finished)
+	if fields["status"] != statusClientClosedRequest || inst.InFlightLeakCheck() != 0 ||
+		inst.Snapshot().Signals.EWMASamples != 0 || inst.Snapshot().Signals.EWMAErrorRate != 0 {
+		t.Fatalf("cancellation settlement: status=%v snapshot=%+v", fields["status"], inst.Snapshot())
+	}
+}
+
+type cleanupGatedSSEBody struct {
+	*io.PipeReader
+	reading chan struct{}
+	called  chan struct{}
+	done    chan struct{}
+}
+
+func (b *cleanupGatedSSEBody) Read(p []byte) (int, error) {
+	select {
+	case <-b.reading:
+	default:
+		close(b.reading)
+	}
+	return b.PipeReader.Read(p)
+}
+
+func (b *cleanupGatedSSEBody) Close() error {
+	close(b.called)
+	return b.PipeReader.Close()
+}
+
+func (b *cleanupGatedSSEBody) StreamCleanupDone() <-chan struct{} { return b.done }
 
 func TestUpstreamTimingNonstreamHasNoFirstTokenSample(t *testing.T) {
 	a := &overlapTestAdapter{started: make(chan struct{})}

@@ -1,6 +1,8 @@
 package ratelimit
 
 import (
+	"math"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -30,6 +32,31 @@ func TestNilLimiterSafe(t *testing.T) {
 	l.Release("t") // 不应 panic
 	if st := l.Stats(); st.Enabled {
 		t.Error("nil 限流器统计应为零值")
+	}
+}
+
+func TestGlobalInflightTrackedWithoutGlobalBurst(t *testing.T) {
+	l := New(Config{Enabled: true, DefaultBurst: 1})
+	for _, tenant := range []string{"alpha", "beta"} {
+		if r := l.Acquire(tenant); !r.Allowed {
+			t.Fatalf("acquire %s: %+v", tenant, r)
+		}
+	}
+	if r := l.Acquire("alpha"); r.Allowed || r.Dimension != "concurrency" {
+		t.Fatalf("expected tenant concurrency rejection: %+v", r)
+	}
+	if n := l.Stats().GlobalInflight; n != 2 {
+		t.Fatalf("after admissions: got %d, want 2", n)
+	}
+	l.Release("alpha")
+	l.Release("alpha")
+	l.Release("missing")
+	if n := l.Stats().GlobalInflight; n != 1 {
+		t.Fatalf("after alpha release: got %d, want 1", n)
+	}
+	l.Release("beta")
+	if n := l.Stats().GlobalInflight; n != 0 {
+		t.Fatalf("after all releases: got %d, want 0", n)
 	}
 }
 
@@ -342,4 +369,101 @@ func TestConcurrentAcquireRelease(t *testing.T) {
 	if st.GlobalInflight != 0 {
 		t.Errorf("全部释放后全局在途应为 0，实际 %d", st.GlobalInflight)
 	}
+}
+
+func TestConcurrentTenantShardsRespectGlobalLimits(t *testing.T) {
+	const tenants, global = 256, 37
+	for _, globalQPS := range []int{0, global} {
+		limiter := New(Config{Enabled: true, DefaultBurst: 1, GlobalBurst: global, GlobalQPS: globalQPS})
+		start := make(chan struct{})
+		results := make(chan Result, tenants)
+		for i := 0; i < tenants; i++ {
+			go func() {
+				<-start
+				results <- limiter.Acquire(strconv.Itoa(i))
+			}()
+		}
+		close(start)
+		accepted := make([]string, 0, global)
+		for i := 0; i < tenants; i++ {
+			if result := <-results; result.Allowed {
+				accepted = append(accepted, result.Tenant)
+			} else if result.Dimension != "global_concurrency" {
+				t.Fatalf("unexpected rejection: %+v", result)
+			}
+		}
+		if got := limiter.Stats(); len(accepted) != global || got.GlobalInflight != global ||
+			got.Allowed != global || got.Rejected != tenants-global {
+			t.Fatalf("accepted=%d stats=%+v", len(accepted), got)
+		}
+		var wg sync.WaitGroup
+		for _, tenant := range accepted {
+			wg.Go(func() { limiter.Release(tenant) })
+		}
+		wg.Wait()
+		if got := limiter.Stats().GlobalInflight; got != 0 {
+			t.Fatalf("global count after release = %d", got)
+		}
+	}
+}
+
+func TestConcurrentGlobalQPSAcrossWindows(t *testing.T) {
+	const limit, workers, requests = 37, 16, 16
+	l := New(Config{Enabled: true, GlobalQPS: limit, DefaultQPS: requests * 2})
+	for round := 0; round < 2; round++ {
+		l.globalWindow.Store(&globalQPSWindow{end: time.Now().Add(-time.Second)})
+		var allowed atomic.Int64
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		for i := range workers {
+			wg.Go(func() {
+				tenant := strconv.Itoa(i)
+				<-start
+				for range requests {
+					result := l.Acquire(tenant)
+					if result.Allowed {
+						allowed.Add(1)
+						l.Release(tenant)
+					} else if result.Dimension != "global_qps" {
+						t.Errorf("unexpected rejection: %+v", result)
+					}
+				}
+			})
+		}
+		close(start)
+		wg.Wait()
+		if n := allowed.Load(); n != limit {
+			t.Fatalf("window %d admitted %d, want %d", round, n, limit)
+		}
+	}
+}
+
+func BenchmarkLimiterParallelGlobalQPS(b *testing.B) {
+	limiter := New(Config{Enabled: true, DefaultBurst: 1, GlobalQPS: math.MaxInt})
+	var next atomic.Uint64
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		tenant := strconv.FormatUint(next.Add(1), 10)
+		for pb.Next() {
+			if !limiter.Acquire(tenant).Allowed {
+				b.Error("isolated tenant was rejected")
+			}
+			limiter.Release(tenant)
+		}
+	})
+}
+
+func BenchmarkLimiterParallelTenants(b *testing.B) {
+	limiter := New(Config{Enabled: true, DefaultBurst: 1})
+	var next atomic.Uint64
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		tenant := strconv.FormatUint(next.Add(1), 10)
+		for pb.Next() {
+			if !limiter.Acquire(tenant).Allowed {
+				b.Error("isolated tenant was rejected")
+			}
+			limiter.Release(tenant)
+		}
+	})
 }

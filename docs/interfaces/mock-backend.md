@@ -1,5 +1,11 @@
 # 接口文档 · M13 仿真后端
 
+## 双轨输出
+
+`-reasoning-tokens 0` 为默认值。指定正数后，每次流式响应在正文前按模拟解码节奏逐帧发送指定数量的 `delta.reasoning_content`。非流式使用 `message.reasoning_content`。`usage.completion_tokens_details.reasoning_tokens` 记录思考 token 数，`completion_tokens` 包含这部分模拟工作量。`-reasoning-tokens 16` 可复现 v3-4 双轨联调。
+
+`POST /admin/fault` 复用现有配置更新和参数校验。例如 `POST /admin/fault?baseLatencyMs=4000` 注入 4 秒基础时延。恢复可将同一参数设回该场景的冻结值。
+
 2026-11-02 main 集成兼容：保留原 -rng-seed 的校验和默认播种逻辑；显式提供 -seed 时，在 -rng-seed 校验通过后使用 -seed（包括 0/负值），与两个参数的出现顺序无关，并同步 PRNG 与状态中的 seed/rng_seed。省略 -seed 时旧行为不变，所有原容量及延迟参数默认值保持。
 
 ## 职责与边界
@@ -30,6 +36,16 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### 同节点 Prefill 与 Decode 干扰
+
+`-pd-role` 默认空。配置为 `prefill` 时接受一 Token 非流式远程 Decode 请求，模拟 Prefill 并按原设置填充前缀缓存及发射 KV 事件。返回的 `kv_transfer_params` 包含 `remote_engine_id`、`kv_session_id`、`prefill_wall_ms` 和 `prefill_tokens`。Mock 使用模型、消息和请求 ID 核验交接对象。
+
+`decode` 接受交接和单阶段请求。交接成功后等待 `-kv-handoff-ms` 所设时长（默认 3 ms），进入流式或 JSON 生成。单阶段输入低于 1024 个 Mock 估算 Token 时，使用独立轻量 Prefill 路径。较重的单阶段回退仍计入节点内干扰。 `both` 支持两种角色并保留共享干扰模型。阶段日志记录交接 ID、阶段角色和传输模拟用时。
+
+`-pd-interference-slope` 默认 0。启用时按同节点每 4096 单位在途 Prefill 工作量线性增加 Decode 步时延。每步采样一次，按 `-pd-interference-max-multiple` 封顶。该参数为 0 时使用上限 3。Mock 前缀命中会按建模的 Prefill 缩短比例折减工作量。排队阶段单独计量。
+
+`mock_request_stages` 与可选 `mock_diagnostic` 的 `decode_wall_tpot_ms` 采用实测 Decode 墙钟时长除以已生成的 Mock 工作单位。阶段日志另记受影响的步数和请求的附加等待量。
 
 ### 可选配置真值对照（2026-11-16）
 
@@ -126,7 +142,7 @@
 | `-queue-threshold` | **16** | 并发超过该值后开始出现排队延迟 |
 | `-queue-slope-ms` | 40 | 每超出一个并发增加的排队延迟 |
 | `-max-queue-delay-ms` | 1500 | 排队延迟上限。真实引擎不会无界排队 |
-| `-max-inflight` | **200** | 并发硬上限，超过返回 503（模拟 KV 缓存耗尽后的拒绝） |
+| `-max-inflight` | **200** | 并发硬上限，超过返回 503，附 `Retry-After: 1` 和 `error.code=backend_overloaded`（模拟 KV 缓存耗尽后的拒绝） |
 | `-tpot-batch-threshold` | 6 | 在途超过该值后 TPOT 随批大小上升（0 关闭该效应） |
 | `-tpot-batch-slope` | 0.08 | 每超出一个在途，TPOT 相对增加的比例 |
 | `-tpot-max-multiple` | 4.0 | TPOT 最大放大倍数 |
@@ -300,7 +316,17 @@ Mock 的默认标签值是 `mock`，而 `config/config.dev.yaml` 里那个模型
 
 越界时应怎么办：需要模拟一类新的真机问题（例如「显存不足导致请求被拒」）→ 这是 M13 单模块改动，在本文档「变更记录」登记即可。**但若新行为会改变速率—延迟曲线的形状**（新增容量约束），必须同步更新 D11 相关的四处参数口径，否则会再造一个「曲线不可比」的问题。
 
+## KV 事件流
+
+`-kv-events` 默认关闭。开启后可通过 `GET /admin/kv-events` 订阅 SSE。省略 `-prefix-cache-block-runes` 时采用 512 runes。连接时读取一份驻留快照，后续事件来自实际 LRU 新写入、驱逐和 `/admin/reset`。空闲时每秒发送心跳。队列积压超限会断开订阅端，重连时恢复最新快照。
+
+`/admin/status` 的 `kv_events` 提供真实变更次数、驱逐块数、驻留块数和订阅端数。Mock `mock_request_stages` 日志按请求提供 `prefix_block_queries`、有命中时的 `prefix_block_hits` 以及实测 `prefill_wall_ms`。
+
 ## 变更记录
+
+2026-11-24：当 `-queue-threshold > 32` 时，`/metrics` 中 `vllm:gpu_cache_usage_perc` 分母按 `max(maxInflight, queueThreshold*1.5)` 缩放（上限仍为 `0.95`），避免高并发仿真（如 `125/副本`）在阈值内即过早触顶；`queueThreshold <= 32` 保持原 `inflight/32.0` 不变。
+
+2026-11-22：并发硬上限拒绝的 503 增加 `error.code=backend_overloaded`，供网关识别容量拒绝。
 
 2026-11-16：新增默认关闭的完整请求答案 fixture，严格身份解析、未登记请求拒绝与可选显式回退、脱敏关联摘要和定向回归。保留原模拟 decode 工作量、SSE 聚合及延迟/容量默认值；新正文协议必须独立冻结和核验，不追认历史性能或语义正确性。
 
@@ -312,6 +338,7 @@ Mock 的默认标签值是 `mock`，而 `config/config.dev.yaml` 里那个模型
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-28 | v3-3 增加独立 Prefill、Decode 角色及模拟 KV 交接。 |
 | 2026-11-02 | 版本 0.3.0；新增默认关闭的任务级请求确定性随机选项、关联响应 ID 和默认 0 的受控 503 注入，保留旧共享 PRNG 与默认曲线。新增回归源码，执行结果以同候选隔离 CI 为准。 |
 | 2026-10-31 | 新增默认0兼容时间播种的 `-rng-seed` 与实际有效种子状态/启动日志；保留全部随机分布及物理曲线，明确跨 D/G/O 不保证每请求同长度，禁止事后挑 seed。 |
 | 2026-10-30 | 登记 Mock 指标口径：Mock 请求延迟**可以**统计 P50/P95/P99（最近秩）；TTFT 为客户端首个非空正文，TPOT 为首末正文窗口 ÷（输出单位数 − 1）；结论只适用于对应仿真协议。明确区分 **Mock 输出工作单位 / SSE 内容事件 / 真实 tokenizer token** 三者，Mock TPOT 只能表述为「毫秒 / Mock 输出工作单位」，缓存回放不计入生成 TPOT。**未改任何 Mock 运行行为、参数默认值或输出规律。** |

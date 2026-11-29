@@ -413,6 +413,7 @@ func TestLiveFanoutProductionHandlerSharesOneGenerationAndLateJoinPrefix(t *test
 	go func() {
 		defer close(leaderDone)
 		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer sk-test")
 		s.handleChatCompletions(leaderWriter, req)
 	}()
@@ -428,6 +429,7 @@ func TestLiveFanoutProductionHandlerSharesOneGenerationAndLateJoinPrefix(t *test
 	go func() {
 		defer close(waiterDone)
 		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer sk-test")
 		s.handleChatCompletions(waiterWriter, req)
 	}()

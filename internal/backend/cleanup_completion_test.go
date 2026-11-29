@@ -178,9 +178,18 @@ func TestResponseCleanupTimerAbortAndReadErrorShareOneOwner(t *testing.T) {
 }
 
 func TestHTTPAdapterAbortedStreamDoesNotCancelNextRequest(t *testing.T) {
+	t.Run("http1-default", func(t *testing.T) { testHTTPAdapterAbortedStream(t, false) })
+	t.Run("h2c", func(t *testing.T) { testHTTPAdapterAbortedStream(t, true) })
+}
+
+func testHTTPAdapterAbortedStream(t *testing.T, h2c bool) {
+	t.Helper()
 	stop, firstCanceled := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if gotH2 := r.ProtoMajor == 2; gotH2 != h2c {
+			t.Errorf("unexpected origin protocol %s", r.Proto)
+		}
 		_, _ = io.Copy(io.Discard, r.Body)
 		w.Header().Set("Content-Type", "text/event-stream")
 		if calls.Add(1) == 1 {
@@ -196,9 +205,17 @@ func TestHTTPAdapterAbortedStreamDoesNotCancelNextRequest(t *testing.T) {
 		_, _ = io.WriteString(w, "data: second\n\n")
 		_, _ = w.Write(SSEDone)
 	}))
+	if h2c {
+		server.Config.Protocols = new(http.Protocols)
+		server.Config.Protocols.SetUnencryptedHTTP2(true)
+	}
+	server.Start()
 	t.Cleanup(server.Close)
 	t.Cleanup(func() { close(stop) })
 	adapter := NewHTTPAdapterWithTimeout(time.Second)
+	if h2c {
+		adapter = NewHTTPAdapterWithHTTP2(time.Second, 0, 0, 0, true)
+	}
 	t.Cleanup(adapter.client.CloseIdleConnections)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

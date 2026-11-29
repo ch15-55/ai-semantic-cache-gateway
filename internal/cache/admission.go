@@ -16,8 +16,8 @@ type L1AdmissionOptions struct {
 	// Counters is the number of counters in each Count-Min Sketch row. Memory is
 	// bounded by four rows times this value; it never grows with request keys.
 	Counters int
-	// ResetAfter is the number of observed cacheable accesses after which all
-	// counters are halved, so old hotspots gradually lose admission priority.
+	// ResetAfter sets the aggregate aging interval for evenly distributed
+	// accesses. Each shard ages its counters after its share of accesses.
 	ResetAfter int
 }
 
@@ -31,29 +31,47 @@ func DefaultL1AdmissionOptions() L1AdmissionOptions {
 	}
 }
 
-// tinyLFU is a bounded Count-Min Sketch with periodic aging. The mutex covers
-// a small fixed-size array only; unlike a map[Key]count it cannot grow under a
-// one-time scan workload.
+// tinyLFU divides a bounded Count-Min Sketch into independently aged shards.
 type tinyLFU struct {
-	mu         sync.Mutex
-	counters   []uint16
-	width      int
+	shards     []tinyLFUShard
 	resetAfter int
-	accesses   int
 }
 
-const tinyLFURows = 4
+type tinyLFUShard struct {
+	mu       sync.Mutex
+	counters []uint16
+	accesses int
+	_        [64]byte // Keep neighboring shard locks on separate cache lines.
+}
+
+const (
+	tinyLFURows   = 4
+	tinyLFUShards = 64
+)
 
 func newTinyLFU(opts L1AdmissionOptions) *tinyLFU {
 	opts = normalizeL1AdmissionOptions(opts)
 	if !opts.Enabled {
 		return nil
 	}
-	return &tinyLFU{
-		counters:   make([]uint16, tinyLFURows*opts.Counters),
-		width:      opts.Counters,
-		resetAfter: opts.ResetAfter,
+	shards := min(tinyLFUShards, opts.Counters)
+	s := &tinyLFU{
+		shards: make([]tinyLFUShard, shards),
+		// Keep two accesses in the smallest aging window when the
+		// aggregate setting permits it, so a cold key can gain frequency.
+		resetAfter: min(opts.ResetAfter, max(2, 1+(opts.ResetAfter-1)/shards)),
 	}
+	counters := make([]uint16, tinyLFURows*opts.Counters)
+	for i := range s.shards {
+		width := opts.Counters / shards
+		if i < opts.Counters%shards {
+			width++
+		}
+		size := tinyLFURows * width
+		s.shards[i].counters = counters[:size:size]
+		counters = counters[size:]
+	}
+	return s
 }
 
 func normalizeL1AdmissionOptions(opts L1AdmissionOptions) L1AdmissionOptions {
@@ -77,49 +95,53 @@ func (s *tinyLFU) Increment(key string) int {
 	if s == nil {
 		return 0
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	h := fnv1a64(key)
+	shard := s.shard(h)
+	width := len(shard.counters) / tinyLFURows
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
+
 	min := int(^uint16(0))
 	for row := 0; row < tinyLFURows; row++ {
-		idx := row*s.width + int(mix64(h+uint64(row)*0x9e3779b97f4a7c15)%uint64(s.width))
-		if s.counters[idx] < ^uint16(0) {
-			s.counters[idx]++
+		idx := tinyLFUIndex(h, row, width)
+		if shard.counters[idx] < ^uint16(0) {
+			shard.counters[idx]++
 		}
-		if n := int(s.counters[idx]); n < min {
+		if n := int(shard.counters[idx]); n < min {
 			min = n
 		}
 	}
 
-	s.accesses++
-	if s.accesses >= s.resetAfter {
-		for i := range s.counters {
-			s.counters[i] >>= 1
+	shard.accesses++
+	if shard.accesses >= s.resetAfter {
+		for i := range shard.counters {
+			shard.counters[i] >>= 1
 		}
-		s.accesses = 0
-		// Return the post-aging estimate, otherwise a candidate right on the
-		// boundary can be admitted using a value no longer present in the sketch.
-		min = s.estimateLocked(key)
+		shard.accesses = 0
+		// Halving commutes with the minimum of the updated counters.
+		min >>= 1
 	}
 	return min
+}
+
+func (s *tinyLFU) shard(hash uint64) *tinyLFUShard {
+	// Use high bits for shard selection. Row zero uses the low bits
+	// of the same mix when its width is a power of two.
+	return &s.shards[(mix64(hash)>>32)%uint64(len(s.shards))]
 }
 
 func (s *tinyLFU) Estimate(key string) int {
 	if s == nil {
 		return 0
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.estimateLocked(key)
-}
-
-func (s *tinyLFU) estimateLocked(key string) int {
 	h := fnv1a64(key)
+	shard := s.shard(h)
+	width := len(shard.counters) / tinyLFURows
+	shard.mu.Lock()
+	defer shard.mu.Unlock()
 	min := int(^uint16(0))
 	for row := 0; row < tinyLFURows; row++ {
-		idx := row*s.width + int(mix64(h+uint64(row)*0x9e3779b97f4a7c15)%uint64(s.width))
-		if n := int(s.counters[idx]); n < min {
+		if n := int(shard.counters[tinyLFUIndex(h, row, width)]); n < min {
 			min = n
 		}
 	}
@@ -130,10 +152,18 @@ func (s *tinyLFU) Reset() {
 	if s == nil {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	clear(s.counters)
-	s.accesses = 0
+	// Explicit invalidation is rare. Acquire locks in a fixed order so
+	// Reset remains atomic with respect to Increment and Estimate.
+	for i := range s.shards {
+		s.shards[i].mu.Lock()
+	}
+	for i := range s.shards {
+		clear(s.shards[i].counters)
+		s.shards[i].accesses = 0
+	}
+	for i := range s.shards {
+		s.shards[i].mu.Unlock()
+	}
 }
 
 func fnv1a64(v string) uint64 {
@@ -147,6 +177,10 @@ func fnv1a64(v string) uint64 {
 		h *= prime
 	}
 	return h
+}
+
+func tinyLFUIndex(hash uint64, row, width int) int {
+	return row*width + int(mix64(hash+uint64(row)*0x9e3779b97f4a7c15)%uint64(width))
 }
 
 func mix64(v uint64) uint64 {

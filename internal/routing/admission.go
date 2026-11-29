@@ -653,9 +653,7 @@ func (s *Scheduler) EffectiveAdmissionBudgetFor(instanceID string) (AdmissionBud
 	if s == nil || s.reg == nil {
 		return AdmissionBudget{}, false
 	}
-	s.mu.Lock()
 	cfg := s.cfg
-	s.mu.Unlock()
 	inst := s.reg.Get(instanceID)
 	if inst == nil {
 		return AdmissionBudget{}, false
@@ -700,13 +698,13 @@ func (s *Scheduler) admissionFallback(
 		// 它比"直接取全局最小"更抗拥塞：全局最小要求读到全集群的准确压力，
 		// 而压力是带噪声的观测；只比较两个随机样本时，噪声不会系统性地
 		// 把流量引向同一个节点（这正是 p2c 在负载均衡里的原始动机）。
-		s.mu.Lock()
+		s.rndMu.Lock()
 		i := s.rnd.Intn(len(items))
 		j := s.rnd.Intn(len(items) - 1)
 		if j >= i {
 			j++
 		}
-		s.mu.Unlock()
+		s.rndMu.Unlock()
 		a, b := items[i], items[j]
 		if b.work.Score < a.work.Score {
 			a = b

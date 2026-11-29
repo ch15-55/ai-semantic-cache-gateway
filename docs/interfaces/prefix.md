@@ -1,5 +1,10 @@
 # 接口文档 · M9 前缀亲和
 
+### 工程化配置
+
+`Blocks` 按规范化消息和 Rune 边界建立模型内链式 xxHash 键。每次决策只构建一次，登记和查找最多 256 个块。
+`BlockWeight` 取该实例仍保留的最长匹配，并按匹配比例和年龄加权。启用自适应 TTL 时，缓存压力对 TTL 的缩放为 `max(0.25, 1-0.75×KV)`。
+
 ## 职责与边界
 
 负责回答两个问题，并维护回答它们所需的状态：
@@ -198,7 +203,39 @@ func NewRedisShared(opts RedisSharedOptions) (SharedStore, error)
 
 越界时应怎么办：需要改变前缀提取规则（例如把 `tools` 也纳入前缀）→ 这是 M9 单模块改动，但**会改变亲和命中率**，必须同步更新本文档的规则描述与 `README.md` 的 P3 实测数据说明。需要亲和度之外的信号（例如 KV 命中率的真实反馈）→ M4 的 `BackendPrefixCachedTokens` 已经是这个信号，走铁律 5 讨论是否接入 M7 打分。
 
+## 引擎 KV 事件
+
+动态调度可在 `prefix.kv_events` 启用驻留块同步。默认关闭。读取 `BlockWeight` 时，健康事件视图按已确认的连续块前缀给分。驱逐、清空或首块缺失会立即降低该实例的亲和权重。视图断开或超过 `stale_after_ms` 时，读取原有 TTL 目录。请求转发成功后继续维护 TTL 目录，供降级使用。
+
+```yaml
+prefix:
+  block_runes: 512
+  kv_events:
+    enabled: true
+    mode: sse
+    reconnect_ms: 250
+    stale_after_ms: 5000
+    max_confirmed_blocks: 65536
+```
+
+- `sse` 通过 `GET` 接收 `text/event-stream` 或 `application/x-ndjson`。在模型的 `endpoints[]` 可填 `kv_events_url`。省略时使用后端基址加 `/admin/kv-events`。同源订阅携带后端 Bearer 密钥。SSE 注释和 NDJSON 空行可续期。断开后重建视图，重连延迟按指数退避，上限 30 秒。
+- `push` 使用网关 `POST /admin/kv-events`，复用管理密钥，接收单个 JSON 事件，成功返回 204。实例 ID 必须匹配路由端点，`model` 使用 `backend_model`。推送视图以收到合法事件续期，发布端可以定期发送快照。
+- 三类事件为 `BlockStored`、`BlockRemoved`、`AllBlocksCleared`。每条包含 `type`、`instance_id`、`model`、`timestamp_ns`。存储和驱逐包含 `block_hashes`。每个实例与模型的 Unix 纳秒时间戳严格递增。推送时间戳冲突返回 409，较旧事件使当前视图失效。事件流与请求体单帧上限 2 MiB、普通事件最多 4,096 块。
+- 可用 `BlockStored` 加 `snapshot: true` 原子替换集合，空快照表示零驻留。重连应先发驻留快照，随后按引擎顺序发增量。流启动时从空集合接收已知驻留块。拓扑身份变更、丢序和驻留上限溢出会使旧视图失效。
+- HTTP 桥接收 vLLM 的存储、驱逐和清空语义，把事件转换为 RouteCache 当前块划分的键。Mock 和网关共享 `BuildBlockChain`，输入为归一化 messages、后端模型名和块大小。vLLM 原生哈希来自 token ID、父哈希及引擎附加键，桥接端须对齐哈希和驻留粒度。 vLLM 事件定义 · [vLLM 前缀缓存](https://docs.vllm.ai/en/latest/design/prefix_caching/)
+
+```json
+{"type":"BlockRemoved","instance_id":"ppu-1","model":"ppu32k","block_hashes":["block:812b1e"],"timestamp_ns":1795795200000000000}
+```
+
+管理鉴权的 `/debug/affinity` 返回 `kv_events[]`，字段为 `instance_id`、`model`、`connected` 和 `confirmed_blocks`。
+
+[原生 vLLM 桥接](../../deploy/vllm_kv_events_bridge.py)订阅单个引擎的 ZMQ PUB，用有序的 SSE 或 NDJSON 投递 GPU 驻留哈希。原生事件的 `native:...` 键独立于网关文本前缀键。原生流更新驻留观测，路由沿用 TTL 亲和。启用原生哈希加权需要部署方验证与引擎一致的分词、模板、块边界、盐值和哈希算法。
+
+
 ## 变更记录
+
+2026-11-28 新增实例级引擎驻留视图、SSE 与 NDJSON 订阅和管理推送。
 
 2026-11-11：修复共享时间戳刷新导致 `Records` 无界累加的统计错误；新增无 Redis 依赖的重复刷新与 Forget 回归。目录前缀键增加硬容量，超额新键软丢弃、已有键可更新；共享发布采用 M0 装配的有界后台预算。压力回归验证 10000 个唯一前缀不越界、远端导入和实例记录有界，以及发布预算 1/3/16 下饱和不丢本地记录。
 
@@ -207,3 +244,20 @@ func NewRedisShared(opts RedisSharedOptions) (SharedStore, error)
 | 日期 | 变更 |
 | --- | --- |
 | 2026-09-20 | 首次编写。冻结契约：入参必须是 `cache.NormalizeMessages` 的产物（无类型保证的隐式字节契约，唯一的跨模块隐式耦合）；`ExtractPrefix` 纳入连续 system + 完整历史轮次、**排除最后一条 user 消息**、上限 `MaxPrefixTokens = 2048`、无共享前缀时返回空串、非法输入不 panic；`Weight` 返回 0~1 且随时间衰减、有统计副作用、不发网络请求；`DefaultTTL = 5min`；`Options.TTL <= 0` 回落默认值；共享键前缀 `routecache:affinity:` 与 M8 的 `routecache:l2:` 分离；Redis 采用「一前缀一 hash」以支持键级 TTL；共享为最终一致且 `Publish` 失败不影响本地；`Evicted` 与 `Pruned` 分开计数。 |
+
+### vLLM 原生块对齐
+
+可信映射将一个 RouteCache 累积前缀块映射至同一引擎修订、同一分词和模板下从根起算的一整条原生块哈希序列。RouteCache 块键由 `Directory.Blocks(normalized, routeModel).Keys()` 生成。选点读取 `Directory.BlockWeight`，只有映射中的所有原生依赖仍驻留时才计入该边界的分数。删除任一依赖会降低匹配分。流断开、超时或拓扑代际替换时回退至软目录。
+
+桥接可通过 `--mapping-file` 加载可信文件。文件中的 `revision` 需匹配网关模型 `cache_revision`。原生块已到达后，桥接才发布 `NativeBlocksMapped`。推送模式也可通过已鉴权的 `POST /admin/kv-events` 提交同名事件。事件字段为 `instance_id`、`model`、`timestamp_ns`、`native: true`、`revision`、`block_hash` 和 `block_hashes`。
+
+```json
+{
+  "revision": "example-v1",
+  "mappings": [
+    {"block_hash": "block:abc123", "block_hashes": ["native:0000000000000047", "native:0000000000000048"]}
+  ]
+}
+```
+
+映射提供方应使用同一实际引擎部署的完整前缀证据。相同文本在其他模型、聊天模板、适配器或缓存盐下需要各自的映射。常规原生事件订阅可在未提供文件时独立运行。

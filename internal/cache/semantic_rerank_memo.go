@@ -25,25 +25,25 @@ type semanticRerankMemo struct {
 
 // prime runs synchronously in an already admitted profile worker. It must not
 // create a detached flight that can outlive that worker's dependency slot.
-func (m *semanticRerankMemo) prime(ctx context.Context, opts SemanticOptions, query string, candidates []semanticCandidate) error {
+func (m *semanticRerankMemo) prime(ctx context.Context, opts SemanticOptions, query string, candidates []semanticCandidate, admission ...semanticDependencyAdmission) error {
 	if opts.CanonicalRerankOrder {
 		ordered, order := semanticCanonicalRerankCandidates(candidates)
 		opts.CanonicalRerankOrder = false
-		err := m.prime(ctx, opts, query, ordered)
+		err := m.prime(ctx, opts, query, ordered, admission...)
 		semanticRestoreRerankScores(candidates, ordered, order)
 		return err
 	}
 	m.mu.Lock()
 	generation := m.generation
 	m.mu.Unlock()
-	return m.runDirect(ctx, opts, query, candidates, semanticRerankMemoKey(opts.Reranker, query, candidates), generation)
+	return m.runDirect(ctx, opts, query, candidates, semanticRerankMemoKey(opts.Reranker, query, candidates), generation, admission...)
 }
 
 type semanticRerankWaiter struct{ ctx context.Context }
 
 type semanticRerankFlight struct {
 	done        chan struct{}
-	cancel      context.CancelFunc
+	cancel      context.CancelCauseFunc
 	waiters     map[*semanticRerankWaiter]struct{}
 	scores      []semanticRerankMemoScore
 	err         error
@@ -119,8 +119,10 @@ func (m *semanticRerankMemo) runPoolObserved(ctx context.Context, opts SemanticO
 		m.stats.ttlEvictions.Add(1)
 	}
 	m.stats.misses.Add(1)
-	budget := opts.lookupQueryBudget()
-	if opts.Reranker.Timeout > 0 && (budget <= 0 || opts.Reranker.Timeout < budget) {
+	budget := opts.lookupQueryBudgetFor(ctx)
+	// The bounded document queue waits within the query budget. The HTTP
+	// client starts the service timeout only once the worker has its slots.
+	if opts.Reranker.MaxConcurrentDocuments == 0 && opts.Reranker.Timeout > 0 && (budget <= 0 || opts.Reranker.Timeout < budget) {
 		budget = opts.Reranker.Timeout
 	}
 	call := m.flights[key]
@@ -142,8 +144,20 @@ func (m *semanticRerankMemo) runPoolObserved(ctx context.Context, opts SemanticO
 	var work []semanticCandidate
 	if call == nil {
 		var cancel context.CancelFunc
-		workCtx, cancel = opts.modelWorkContext(ctx, budget)
-		call = &semanticRerankFlight{done: make(chan struct{}), cancel: cancel, waiters: make(map[*semanticRerankWaiter]struct{})}
+		if opts.Reranker.MinRPCBudget > 0 && !opts.CompleteLookup {
+			// The new flight must fit the caller that starts it. Joining an
+			// existing flight or reading already-proven scores needs no new slot.
+			if deadline, ok := ctx.Deadline(); ok {
+				budget = min(budget, time.Until(deadline))
+			}
+		}
+		budgetCtx, cancel := opts.modelWorkContext(ctx, budget)
+		var cancelCause context.CancelCauseFunc
+		workCtx, cancelCause = context.WithCancelCause(budgetCtx)
+		call = &semanticRerankFlight{done: make(chan struct{}), cancel: func(cause error) {
+			cancelCause(cause)
+			cancel()
+		}, waiters: make(map[*semanticRerankWaiter]struct{})}
 		workCtx, call.observation = semanticObserveWork(workCtx, observation != nil)
 		if m.flights == nil {
 			m.flights = make(map[[sha256.Size]byte]*semanticRerankFlight)
@@ -243,9 +257,9 @@ func (m *semanticRerankMemo) storeLocked(key [sha256.Size]byte, scores []semanti
 }
 
 func (m *semanticRerankMemo) runFlight(ctx context.Context, opts SemanticOptions, query string, candidates []semanticCandidate, key [sha256.Size]byte, generation uint64, call *semanticRerankFlight, admission ...semanticDependencyAdmission) {
-	defer call.cancel()
+	defer call.cancel(nil)
 	err := admittedSemanticRerank(ctx, opts, query, candidates, admission...)
-	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudget(), opts.Reranker.Timeout)
+	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudgetFor(ctx), opts.Reranker.Timeout)
 	// Preserve partial-response behavior for existing waiters without memoizing
 	// missing scores or errors for subsequent requests.
 	scores, complete := semanticRerankMemoScores(candidates)
@@ -256,7 +270,7 @@ func (m *semanticRerankMemo) runFlight(ctx context.Context, opts SemanticOptions
 		}
 	}
 	m.mu.Lock()
-	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudget(), opts.Reranker.Timeout)
+	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudgetFor(ctx), opts.Reranker.Timeout)
 	if m.flights[key] == call {
 		delete(m.flights, key)
 		live := false
@@ -281,7 +295,7 @@ func (m *semanticRerankMemo) leaveFlight(key [sha256.Size]byte, call *semanticRe
 			delete(m.flights, key)
 			m.stats.lastWaiterCancels.Add(1)
 		}
-		call.cancel()
+		call.cancel(context.Cause(waiter.ctx))
 	}
 }
 
@@ -290,7 +304,7 @@ func (m *semanticRerankMemo) clear() {
 	m.generation++
 	m.stats.resetInvalidations.Add(int64(len(m.entries)))
 	for _, call := range m.flights {
-		call.cancel()
+		call.cancel(nil)
 	}
 	m.flights = nil
 	m.entries, m.order = nil, nil
@@ -310,8 +324,11 @@ func semanticRerankMemoScores(candidates []semanticCandidate) ([]semanticRerankM
 
 func semanticRerankMemoKey(service SemanticServiceOptions, query string, candidates []semanticCandidate) [sha256.Size]byte {
 	digest := sha256.New()
-	writeSemanticRerankKey(digest, service.Endpoint)
+	service.writeEndpointIdentity(digest)
 	writeSemanticRerankKey(digest, service.Model)
+	if service.AllowCrossLingual {
+		writeSemanticRerankKey(digest, "cross-lingual")
+	}
 	identity := sha256.Sum256([]byte(service.APIKey))
 	_, _ = digest.Write(identity[:])
 	writeSemanticRerankKey(digest, query)
@@ -323,7 +340,7 @@ func semanticRerankMemoKey(service SemanticServiceOptions, query string, candida
 		for _, scope := range []string{entry.TenantScope, entry.ModelScope, entry.RevisionScope, entry.KnowledgeScope, entry.ConstraintScope, entry.ExtraScope, entry.PromptScope} {
 			writeSemanticRerankKey(digest, scope)
 		}
-		writeSemanticRerankKey(digest, entry.Question+"\n"+entry.Evidence)
+		writeSemanticRerankKey(digest, semanticRerankDocument(entry))
 	}
 	var key [sha256.Size]byte
 	copy(key[:], digest.Sum(nil))

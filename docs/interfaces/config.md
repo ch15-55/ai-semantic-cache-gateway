@@ -1,5 +1,118 @@
 # 接口文档 · M0 配置契约
 
+## 部署预设
+
+根键 `profile` 支持 `minimal`、`balanced`、`ppu32k`、`ppu32k_compat`、`ppu32k_cpu_fallback`。配置按内置默认、预设、用户字段依次叠加，然后校验完整配置。未指定预设时保留原有加载行为。显式 `false`、`0`、列表替换和可空配置段的 `null` 参与覆盖，组合仍须满足各项校验。
+
+| 预设 | 用途 |
+| --- | --- |
+| `minimal` | 单上游启动和精确缓存 |
+| `balanced` | 加权路由、前缀亲和、Soft-PD 与工作守恒队列 SLO |
+| `ppu32k` | PPU 32K 四副本的缓存、路由与严格后端预检参数 |
+| `ppu32k_compat` | PPU 参数与隐藏后端监控时的兼容预检 |
+| `ppu32k_cpu_fallback` | L1、L2 与前缀亲和兜底。L3 默认关闭，单槽试运行可用显式覆盖启用 |
+
+[PPU 32K 精简模板](../../config/config.ppu32k.preset.yaml)提供上游与密钥的环境变量入口。显式替换 `models` 即可指定不同数量的上游。CPU 模板给出的预算对应单条短问题的桌面测量，启用前按部署硬件验证预算和误复用。
+
+### L3 语言模式
+
+`cache.l3.embedding.language_mode` 接受 `monolingual`（缺省）或 `multilingual`。多语言模式默认关闭概念桥接，并降低跨脚本候选的稀疏融合权重。`cache.l3.bilingual_bridge` 可显式开启或关闭。启用时，`cache.l3.bilingual_lexicon_file` 可加载相对网关配置文件的扩展词表，格式见[内置词表](../../internal/cache/bilingual/default.yaml)。词表只影响候选检索，复用仍由向量门槛、槽位与等价判定授权。Redis Stack 混合索引使用带词表指纹的新命名空间，需重新预热。
+
+切换原生多语言模型时，同时指定新向量集合，避免同维度异模型的向量混用。以下段落可覆盖任一启用 L3 的预设。
+
+```yaml
+cache:
+  l3:
+    embedding:
+      language_mode: multilingual
+      model: BAAI/bge-m3
+      endpoint: ${ROUTECACHE_MULTI_EMBEDDING_URL:?set ROUTECACHE_MULTI_EMBEDDING_URL}
+    vector_store:
+      collection: routecache-ppu32k-bge-m3
+```
+
+## v3.0 启动配置
+
+[最小启动模板](../../config/config.minimal.yaml)提供模型、上游 URL、缓存开关和监听端口。模板声明环回匿名访问，部署时由可信入口负责外部认证。L3、额外模型和运营参数按需配置。
+
+- `cache.l3.guard_mode` 默认 `full`。`generic_only` 与 `model_only` 需启用等价判等，`model_only` 用于消融。
+- `cache.l3.domain_policy_file` 在 `full` 下可替换[默认包](../../config/semantic-guard-default.yaml)。相对路径按主 YAML 所在目录解析。无效路径、未知 YAML 字段与无效规则让配置检查失败。
+- 已启用 SLO 调度时，`routing.queue.slo.work_conserving` 默认开启。`min_prefill_ms` 为已标定不可压缩下限，默认 0。`gold_burst_window_ms` 默认 40，0 关闭近期突发触发，等待者仍可触发。明确关闭工作守恒选用原派发截止和余量策略。
+
+## 受控热更新与流式脱敏
+
+热更新允许修改 `models`、`routing.weights`、`routing.max_concurrency_per_instance`、`routing.soft_pd`、`routing.cascade`、`routing.queue.slo`、`security.pii_redaction`，以及 `cache.policy` 的 `deny_tools`、`read_only_tools` 和 `auto_detect_readonly_annotations`。其他设置通过启动配置生效。动态调度将端点权重用于近似等成本节点的抽签。单实例并发上限计算现有租约和在途工作。
+
+```yaml
+security:
+  pii_redaction:
+    enabled: false
+    mode: mask
+    lookback_runes: 32
+    custom_patterns: []
+```
+
+- `mask` 局部遮盖手机号、身份证、银行卡、邮箱和常见密钥。`block` 用带规则名的占位符替换命中片段。窗口可设为 1 至 256 个 Unicode 字符，零使用默认值。仍有敏感匹配可能的超长片段会保守遮盖，后续只保留识别状态。可能构成邮箱的 ASCII 后缀可跨帧等待，已确定安全的文本随当前帧交付。
+- `custom_patterns` 最多 16 条，每条包含唯一 `name`、RE2 `pattern` 和可选的字面量 `replacement`。规则必须消耗至少一个字符。相同起点优先选择较长匹配。无法在窗口内判定的超长片段使用通用占位符。生成输出规则覆盖正文、思考、拒答文本和工具参数字符串。
+
+## v3-4 可选配置
+
+```yaml
+server:
+  protocols:
+    openai_responses: false
+    anthropic_messages: false
+metrics:
+  reasoning_ttft_enabled: false
+cache:
+  reasoning_strip_on_replay: false
+  tool_result:
+    enabled: false
+    ttl_seconds: 300
+    max_entries: 4096
+  policy:
+    deny_tools: true
+    auto_detect_readonly_annotations: false
+```
+
+协议和工具结果入口在进程启动时注册。`cache.tool_result.enabled` 依赖 `cache.enabled`。TTL 和容量省略或设 0 时使用示例默认值。工具结果缓存沿用 L2 Redis 连接配置，L2 采用内存时工具结果使用独立的进程内 LRU。存储标签需要 `cache.tags.enabled`。`cache.read_only` 允许查找和标签作废，写入返回 403。
+
+`metrics.reasoning_ttft_enabled` 开关控制首字观测。启用任一新协议、双轨观测或回放裁剪后，精确缓存的严格完成校验支持格式正确的 `reasoning_content`。严格校验默认开启的既有部署仍按原有纯正文规则接收响应，直到启用上述一项。`cache.reasoning_strip_on_replay` 开启时始终裁剪已缓存的思考轨，关闭时可以由单次请求头选择裁剪。
+
+### 工程化配置
+
+`config/config.blueprint.yaml` 集中启用新增能力。旧 YAML 省略新增键时沿用其原有配置行为。
+
+| 字段 | 有效值 |
+|---|---|
+| `gateway` | `mode` 取 `baseline`、`router_only` 或 `full`。配置 `mode_reload_ms` 后周期校验 YAML 并原子应用模式。正值 `max_concurrency` 限制同时处理的请求数，满额返回 HTTP 429，并附带 `Retry-After: 1`。 |
+| `cache.epoch` | 非零值隔离 Redis 精确数据、锁、失效通知及 L3 知识域。切换 epoch 需要同一集群统一更新配置。 |
+| `cache.strict_completion`、`cache.writeback` | 前者启用独立响应完整性校验。后者设置队列项数、字节数和工作线程数，三个值需一同提供。 |
+| `cache.singleflight.shards` | 0 或 1 使用单分片。可显式设置最大为 256 的二次幂。 |
+| `cache.l1`、`cache.l2` | L1 设定二次幂分片数后启用 W-TinyLFU，须同时设置字节和单条限制，可启用 Zstd。Redis 可启用 `sliding_ttl` 和 `compression: zstd`。Redis 压缩要求非零 epoch。 |
+| `cache.l3` | 可分别配置单轮、时效、温度、相似度、字符长度比和在线预算。Redis Stack 使用 `vector_store.driver: redis_stack`，要求非零 epoch、独立集合名及服务端 `ON_TIMEOUT FAIL`。启动探活及后台建库的嵌入预算均独立于在线查询。Redis Stack 的 `fast_accept_cosine` 省略或置 0 时禁用。启用阈值至少 0.95 且不低于 `min_cosine`，同时要求严格响应、单轮、时效过滤、最高温度 0.30 和显式长度比配置。直出的长度比取配置与 `[0.80, 1.25]` 的交集，重排使用配置长度比。灰区仍检查 `min_cosine` 和 `score.threshold`。 |
+| `prefix`、`routing` | 正值 `block_runes` 启用链式块。可结合 `adaptive_ttl` 与 KV 水位。启用软或硬水位时必须配置正数 `kv_capacity_tokens`，Blueprint 使用每节点 131072 tokens，真机按 vLLM 每副本的总 KV token 容量填写。`kv_cluster_limit` 启用模型级 KV 平均压力准入。队列同时指定两个输入边界与三个正权重。 |
+| `breaker.outlier`、`retry` | 可启用有界滑窗、真实推理探测恢复和最长冷却。`min_slow_ttft_ms` 取 1–60000，省略或置 0 时取 800 ms。`slow_confirm_ticks` 接受 2 或 3，省略或置 0 时取 2。启用 Outlier 且省略 `success_threshold` 时取 3，其他配置沿用默认值 2。首包超时最大 60 秒，5xx 重试须显式启用并继续受单次与全局预算约束。 |
+
+Blueprint 的 `query_budget_ms` 和 `sync_budget_ms` 分别为 340 和 350。Embedding、Redis Stack `vector_store.timeout_ms`、Reranker 分别为 160、75、185 ms，阶段仍受总查询期限约束。Redis FT.SEARCH 单阶段超时省略时取查询预算的三分之一，显式配置须小于查询预算。向量候选余弦下限 0.85，快速接受余弦下限 0.95，重排阈值 0.92，不同答案分差下限 0.08。
+
+### Agent 对话与 SLO 队列
+
+- `prefix.observe_assistant_turn` 缺省为 `false`。启用块亲和后，单候选非空文本以 `stop` 完成时把 Assistant 块写入已服务实例的软目录。SSE 还要求收到 `[DONE]`。KV 事件已确认的状态优先。
+- `cache.l3.single_turn_only: false` 时，最后一条消息须为非空文本 User。前序消息按完整规范字节和顺序进入严格围栏。检索查询取末轮 User 文本。工具、空内容及末轮 User 后还有消息的请求跳过 L3。多轮历史围栏升级后，旧语义记录随各自 TTL 到期。
+- `cache.policy.read_only_tools` 缺省为空。与 `deny_tools: true` 一起配置时，只允许列出的只读函数进入 L1/L2。检查 `tools`、`tool_choice`、历史调用及 Tool 结果的调用 ID。调用名按去首尾空白后的精确拼写匹配。L1/L2 的键包含规范工具定义及工具选择。L3 跳过工具请求。
+- `routing.queue.slo.enabled` 缺省为 `false`。SLO 排队还需要 `routing.queue.enabled`。`default_tier` 缺省为 `silver`，`shed_expired` 缺省为 `true`，`aging_boost_ms` 缺省为 1000，设 0 关闭老化。启用 `observe_only` 可保留原有队列仲裁并统计 SLO，缺省为 `false`。
+
+| `routing.queue.slo.tiers` | `ttft_ms` | `tpot_ms` | `priority` |
+| --- | ---: | ---: | ---: |
+| `gold` | 1500 | 40 | 3 |
+| `silver` | 3000 | 60 | 2 |
+| `best-effort` | 8000 | 120 | 1 |
+
+请求可用 `X-RouteCache-Tier` 选择档位，未知档位回落至默认档。两个目标可用 `X-RouteCache-SLO-TTFT-MS` 和 `X-RouteCache-SLO-TPOT-MS` 覆盖，接受 1–120000 ms 的整数。TTFT 从网关入口起算。队列在硬可行请求间先看优先级，同级优先派发仍在估计窗口内的请求。窗口内按最早派发截止排序，软超期时优先选择硬预算余量较大的请求。低档位超过老化阈值且仍可达时获得提升。队列判定硬不可达返回 HTTP 503 和 `queue_slo_shed`。
+
+`routing.queue.slo.deduct_estimated_prefill` 默认 `false`。启用时按预计首段服务时长计算软派发窗口。`prefill_reserve_ms` 取 0–120000，默认 0，有样本时作为下限，冷启动时作为估计。快丢由 `shed_expired` 控制。观测模式可以记录估计值。
+
 ## 职责与边界
 
 负责把 YAML 配置文件加载成强类型结构，做严格校验与环境变量展开，并把「配置项 → 运行参数」的默认值语义收敛在这里。**M0 只描述数据，不实现任何运行时行为**——它不知道自己被谁用、用来做什么。
@@ -21,6 +134,61 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+### 物理 PD 分离
+
+模型端点可配置 `role: prefill`、`role: decode` 或 `role: both`。空值与 `both` 等效。至少配置一个专用角色的模型参与分离。该功能通过动态调度运行，`gateway.mode` 可用 `router_only` 或 `full`。
+
+| `routing.disaggregated_pd` | 默认值 | 含义 |
+| --- | --- | --- |
+| `enabled` | `false` | 开启两阶段编排 |
+| `min_prompt_tokens` | 1024 | 估算输入达到阈值时分离。0 让参与模型的全部请求进入两阶段 |
+| `prefill_timeout_ms` | 30000 | Stage 1 超时，覆盖排队与非流式请求。0 使用默认值 |
+| `kv_transfer_field` | `kv_transfer_params` | 上游响应和 Decode 请求使用的顶层 JSON 字段 |
+| `fallback_to_unified` | `true` | 无可用 Prefill 或 Stage 1 失败时尝试由健康的 Decode 或 Both 端点完成整次推理 |
+
+关闭回退时，参与模型必须各有至少一个显式 Prefill 与 Decode 端点。启动和模型拓扑更新都校验角色，运行时选点应用探活和熔断状态。提供回退的 Decode 端点须支持接收普通请求及本地 Prefill。
+
+### v3-2 多网关和 L3 侧车
+
+| YAML 键 | 默认值 | 生效条件和约束 |
+| --- | --- | --- |
+| `routing.distributed_admission.enabled` | `false` | 动态调度使用共享的后端并发上限。同一组网关须使用一致的模型名、实例 ID、键前缀与 `routing.max_concurrency_per_instance`。 |
+| `redis_addr`、`redis_password`、`redis_db` | 空、空、`0` | 属于 `routing.distributed_admission`。省略地址且 L2 使用 Redis 时复用 L2 地址和未显式配置的认证、库号。 |
+| `key_prefix`、`gateway_id` | `rc:da:`、进程启动时生成 | 属于 `routing.distributed_admission`。使用不同键前缀可隔离共享 Redis 上的部署。 |
+| `lease_ttl_ms`、`heartbeat_interval_ms`、`timeout_ms` | `30000`、`10000`、`50` | 属于 `routing.distributed_admission`。续期周期须小于 TTL 的一半，超时约束每次 Redis 操作。 |
+| `routing.distributed_admission.fail_open` | `true` | Redis 异常时使用本地准入。设为 `false` 时 Redis 异常拒绝派发。Redis 返回全局名额已满时两种配置均转试其他候选。 |
+| `cache.singleflight.distributed.enabled` | `false` | 开启后要求可写且启用的 Redis L2。旧 Redis L2 配置继续使用原有选主与轮询。 |
+| `lock_ttl_ms`、`wait_timeout_ms`、`use_pubsub`、`poll_fallback_ms` | `30000`、`15000`、`true`、`50` | 属于 `cache.singleflight.distributed`。锁 TTL 至少 3 毫秒。等待超时、Redis 故障退到本地合并。 |
+| `cache.l3.embedding.endpoints`、`cache.l3.reranker.endpoints` | 空列表 | 各角色的非空列表优先使用池，列表内地址须不同，且部署同一模型和接口。空列表时使用原 `endpoint`。 |
+| `cache.l3.embedding.strategy`、`cache.l3.reranker.strategy` | `least_inflight` | 池可选 `least_inflight` 或 `round_robin`。各端点复用本角色的请求时间预算，以及 `cache.l3.breaker.failure_threshold` 与 `open_ms`。 |
+
+### 软 PD 调度
+
+`routing.soft_pd` 用于动态 `weighted_cost` 路由。
+
+| 配置项 | 默认值 | 取值 |
+| --- | ---: | --- |
+| `enabled` | `false` | 布尔值 |
+| `long_prompt_tokens` | 4096 | 触发长输入调度的未命中 Token 数，正整数 |
+| `prefill_heavy_tokens` | 4096 | 在途 Prefill Token 水位，正整数 |
+| `decode_heavy_active` | 2 | 活跃 Decode 并发水位，正整数 |
+| `isolate_penalty` | 1 | 加权成本的附加惩罚上限，有限正数 |
+| `prefix_hit_exempt_ratio` | 0.75 | 长输入的前缀覆盖豁免阈值，`(0,1]` |
+
+`routing.affinity_queue_soft_ratio`、`routing.affinity_queue_spill.max_inflight_ratio`、`routing.affinity_queue_spill.max_waiting_ratio` 缺省为 0。启用值须在 (0,1]，须配置正的单实例并发上限，且同一阈值的绝对量与比例互斥。按标称上限换算后，温节点在途上限须高于软线，等待上限须小于温节点在途上限。
+
+`routing.affinity_queue_soft_limit` 仅适用于 `weighted_cost`。默认 0。正值需小于或等于显式配置的单实例并发上限，建议取压测测得的后端排队起点。
+
+`routing.affinity_queue_spill` 默认关闭。开启需配置正值软线及启用前缀块亲和。 `min_reused_tokens` 为估算可复用输入 token 数的下限。 `max_inflight` 为选点前严格上界，须高于软线且位于硬上限以内。 `max_waiting` 为允许的后端排队数上限，包含边界，可为零。
+
+Blueprint 设置 `retry.first_chunk_timeout_ms: 15000`、`routing.queue.max_wait_ms: 10000`、`cache.l3.reranker.min_rpc_budget_ms: 80`。最小 RPC 预算默认为 0，正值须小于 `query_budget_ms` 且不大于服务 `timeout_ms`。显式较短的首块截止按配置生效。
+
+Blueprint 设置 `cache.l3.reranker.max_concurrent_documents: 8`。0 使用旧准入，正数须介于 `rerank_candidates` 与 32767 之间，并匹配重排服务的实际槽位数。槽位等待受 query budget 约束，HTTP 使用单独的 `timeout_ms`，Blueprint 为 185 ms。`deduplicate_equivalent_answers` 缺省 false，Blueprint 显式启用，候选合并遵循 M8 的答案等价、目标及 margin 契约。
+
+`cache.l3.profile_embedding_batch_size` 接受 0–4。0 和 1 使用单条画像 RPC。2–4 需要 Redis Stack 的 `stage1.fence_only` 和支持数组输入的后台 Embedding 端点。Blueprint 设 4，L3 `max_entries` 设 12,000。侧车前台优先，后台请求须在画像 Embedding 预算内完成。
+
+Blueprint 设置 `routing.log_decisions: false`，排查时可启用完整候选证据。
 
 ### L3 完整判定（2026-11-16）
 
@@ -218,7 +386,8 @@ auth:
 | --- | --- | --- |
 | `listen` | `host:port` | HTTP 监听地址 |
 | `read_header_timeout_ms` | 毫秒 | 只限制请求头读取。**刻意不设 write timeout**，否则流式长回答会被中途掐断 |
-| `max_request_body_bytes` | 字节 | **2026-10-02 新增**。请求体上限，消费模块 M11。**0 / 缺省 = 未配置** → M11 回落 8 MiB（`8 << 20`）；负数加载即失败。超限请求在读取阶段即被拒（错误码 `request_too_large`，HTTP 400），不会先把整份请求体读进内存 |
+| `read_body_timeout_ms` | 毫秒 | 推理请求体读取的总时限，缺省或 0 使用 30000，正值最大 3600000。超时返回 408。 |
+| `max_request_body_bytes` | 字节 | **2026-10-02 新增**。请求体上限，消费模块 M11。**0 / 缺省 = 未配置** → M11 回落 8 MiB（`8 << 20`）；负数加载即失败。超限请求在读取阶段即被拒（错误码 `request_too_large`，HTTP 413），不会先把整份请求体读进内存 |
 
 `AuthConfig`：
 
@@ -283,7 +452,7 @@ L3 由 M8 实现并由 M12 装配。**L3 缺失或 `enabled: false` 时不得创
 | --- | --- | --- |
 | `enabled` | 配置缺失时 `false`；正式样例为 `true` | L3 总开关；启用时必须同时 `cache.enabled: true`。离线开发样例可显式关闭，生产样例不得关闭。 |
 | `mode` | `shadow` / `enforce`；启用时必填 | `shadow` 只记录候选、分数与评估，**绝不返回缓存答案**；`enforce` 才允许经全部安全门控后返回答案。 |
-| `suppress_ambiguous_writeback` | 布尔值，缺省 `false` | M8 消费，M12 映射到 `SemanticOptions.SuppressAmbiguousWriteback`。开启时仅对本请求最终 `enforce` 模式的 `low_margin` MISS 阻止新语义记录/Profile 入队；保留 `checkAnswerDrift`、后端响应、L1/L2、原评分和 TTL。不额外限制模式或启用状态，不会隐式启用 L3。 |
+| `suppress_ambiguous_writeback` | 布尔值，缺省 `false` | M8 消费，M12 映射到 `SemanticOptions.SuppressAmbiguousWriteback`。开启时以本请求最终 lookup 回执为据。enforce 模式下，近邻未获判等、领先间隔不足、查找超时或依赖错误、判等熔断与二阶段拒入时暂停新语义记录入队；保留 `checkAnswerDrift`、后端响应、L1/L2、原评分和 TTL。不额外限制模式或启用状态，不会隐式启用 L3。 |
 | `overlap_upstream` | 布尔值，缺省 `false` | M11 直接消费。仅 L3 已启用、流式、完整回放且已确定 singleflight leader 的请求可将语义判断与唯一上游等待并行；live fanout 及其他路径沿用串行。命中时可能已有真实上游工作，必须取消并关闭本地响应后才释放真实工作凭据，不能记为零后台成本；MISS 采用同一请求，不重复派发。此开关不改变安全阈值、输入或查询预算，不隐式启用 L3；远端停止时刻未获证明时保持未知。 |
 | `knowledge_revision` | 启用时必填，非空字符串 | 检索语料、系统提示词或知识快照的版本边界；变更时必须更新，避免跨版本命中。 |
 | `context_window_tokens` | 启用时正整数；样例 32768 | 标定上下文窗口，单位 token；不应由实现写死。 |
@@ -308,7 +477,9 @@ L3 由 M8 实现并由 M12 装配。**L3 缺失或 `enabled: false` 时不得创
 | `stage1.repeat_miss_capacity` | 非负整数；0 → M8 默认 4096 | 负缓存容量，只在 `repeat_miss_ttl_ms > 0` 时被用到。 |
 | `max_concurrent_queries` | 非负整数；0 → M8 默认 16 | L3 查询（第二阶段）的并发上限。防止一次压测把 embedding / 重排服务打爆，反过来拖长所有未命中请求。 |
 | `acquire_timeout_ms` | 非负整数；0 → M8 默认 2 | 等一个并发槽位的上限（毫秒）。拿不到槽位**立即回源，绝不排队**。显式配置时必须小于 `query_budget_ms`。 |
-| `vector_store.search_concurrency` | 非负整数；0/缺省使用既有共享闸门；正数仅允许qdrant | 显式启用独立密集检索池。它只限制真实Qdrant检索工作，模型计算仍受`max_concurrent_queries`限制；等待消耗当前`query_budget_ms`，超时/取消回源。两个池的总工作并发可能为两项上限之和。 |
+| `vector_store.search_concurrency` | 非负整数。0 或省略时共用检索与 Embedding 并发池。正数支持 `qdrant` 和 `redis_stack` | 正数为前台密集检索设置独立并发池。等待消耗当前查询预算。Redis Stack 重排使用独立的文档槽或 RPC 池。 |
+| `overload_query_budget_ms` | 缺省 0，正值不小于 `query_budget_ms` | 同模型路由队列有等待请求且重排器可用时，采用本次查询的扩展预算。 |
+| `overload_sync_budget_ms` | 缺省 0，正值不小于 `sync_budget_ms` 和 `overload_query_budget_ms` | 同一条件下的整次同步查询上限。仅配置扩展查询预算时，外层同步期限随查询预算提高。调用方较早的截止时间、重排 RPC 超时、最小 RPC 预算和文档槽上限仍然生效。完整判定模式继续沿用自身的准入规则。 |
 | `min_stage2_budget_ms` | 非负整数；**⚠️ 0 在当前 M8 实现里等于「关闭这道门」，不是 20ms** —— 见下方「零值语义」的**例外**说明 | 进入第二阶段前要求的**客户端剩余 deadline**（毫秒）。小于它意味着这次查询几乎必然超时，此时回源优于等一个注定超时的查询。显式配置时必须小于 `query_budget_ms`。 |
 | `fp_sample_capacity` | 非负整数；0 → M8 默认 64 | false positive 脱敏样本环的容量。样本**只含哈希与分数**，绝不含提示词或答案原文（铁律 8）。 |
 | `breaker.failure_threshold` | 非负整数；0 → M8 默认 5 | L3 依赖（embedding / 向量库 / 重排）连续失败多少次打开熔断。它守的是 M8 自己的依赖，**不是** M4 的实例熔断。 |
@@ -322,6 +493,8 @@ L3 由 M8 实现并由 M12 装配。**L3 缺失或 `enabled: false` 时不得创
 > 1. **M12 若希望这道门真的按 20ms 生效**，必须显式给值（例如先 `Tuning = cache.DefaultSemanticTuning()` 再按非零配置键覆盖，或在 `min_stage2_budget_ms` 为 0 时填入 `cache.DefaultSemanticTuning().MinStage2Budget`）；
 > 2. 或者把 M8 的 `normalizeSemanticTuning` 改成 `<= 0`（一行）。**这会改变默认行为**（门默认从「开」变成……准确地说从「关」变成「开」），意味着客户端剩余 deadline < 20ms 的查询会被跳过、**可能少一次命中**，属可测量的策略变更 ⇒ **不由本轮擅自决定**。
 > 3. 本轮已把 `config.md` 与 `cache.md` 的措辞改成与实现一致，**不让文档继续声称一个实现做不到的默认值**。
+
+`stage1.fence_only` 默认为 false。启用需使用 `redis_stack`，且 `stage1.enabled` 为 true 或缺省。在此模式下 `local_budget_us`（默认 2000）限制同一 Redis HNSW 索引的七围栏等值计数查询。仅确证零条目时跳过 Embedding 和 KNN，围栏命中及查询不可用时继续完整检索。Blueprint 启用此模式并使用 6 ms 探测预算，原有单阶段对照仍可显式配置 `stage1: {enabled: false}`。
 
 `stage1.enabled` 是**指针**（`*bool`），与 `cache.l1_admission.enabled` 同一约定：缺失表示「采用 M8 的默认策略」，显式 `false` 表示「关闭第一阶段、退化成单阶段消融基线」。用普通 `bool` 会让这两种正确行为相反的情况无法区分。
 
@@ -389,6 +562,7 @@ L3 由 M8 实现并由 M12 装配。**L3 缺失或 `enabled: false` 时不得创
 | 字段 | 取值与默认 | 说明 |
 | --- | --- | --- |
 | `strategy` | `"weighted_cost"` / `"first_token"` / `"estimated_completion"` / `"capacity_aware"` / `"service_curve"`；**缺省或空串等价于 `weighted_cost`** | 调度策略。缺省是既有的加权成本评分；`estimated_completion` 是"预计完成时间最短优先"；`capacity_aware` 是"容量感知评分"（`work / capacity × kv_pressure_penalty`，参数见下文 `routing.capacity`）。**拼错的策略名在 `Load` 阶段被拒绝**，不会静默回落默认值——一个被静默忽略的策略名会让"这轮压测到底用了哪种调度"无法回答 |
+| `prefill_burst_cost` | 非负有限数，默认 0 | 仅供 `weighted_cost`。按等待首字的在途请求与 Token 工作量增计成本。Blueprint 设 0.16。 |
 | `estimate.decode_capacity` | 非负有限数；**0 → M7 默认 4** | 单实例可并行高效 decode 的流数。预计排队时间公式 `tokens_inflight × TPOT / decode_capacity` 的分母 |
 | `estimate.default_output_tokens` | 非负整数；**0 → M7 默认 256** | 请求未给出 `max_tokens` 时的保守输出长度估计 |
 | `estimate.max_tokens_scan_bytes` | 非负整数；**0 → M7 默认 262144** | 解析请求体 `max_tokens` 的体积上限（字节）。超过则不再解析，直接用默认输出长度 |
@@ -603,11 +777,12 @@ score = work / capacity × kv_pressure_penalty
 | --- | --- | --- |
 | `default.reserved_decode_slots_long` / `overrides.<实例 ID>.reserved_decode_slots_long` | `int64`；必须非负 | 为 **long / xlong 档预留的解码槽位数**。> 0 且 `max_decode_streams` > 0 时：long/xlong 用满上限，**short/medium 的生效槽位 = 上限 − 本值**。**必须严格小于生效的 `max_decode_streams`**（否则短档额度变成 0 或负数 = 把短请求完全关掉），按**生效值**校验（覆盖表只写上限、保留数沿用 `default` 的组合也算） |
 
-**`routing.queue` 新增键（长请求老化）**：
+**`routing.queue` 等待调度键**：
 
 | 字段 | 取值与默认 | 说明 |
 | --- | --- | --- |
 | `aging_ms` | 非负整数 | **0 = 不启用**（默认）。长队列队首年龄达到该值即越过保底额度放行一次，并把 `longCredit` 归零。**必须小于 `max_wait_ms` 的生效值**（未写时生效值 2000），否则长请求在老化生效前先被等待超时拒绝，aging 静默失效 |
+| `release_affinity_scan` | `0` 或 `2–64` 的整数，默认 `0` | 实例释放容量时的前缀亲和扫描窗口。`0` 关闭。窗口内候选须与队首有效档位相同，且原始档位不得高于队首。队首最多被跳过窗口大小减一次 |
 | `max_redispatch_attempts` | 非负整数 | 一次入队内最多执行多少次"原子复检 + 选点 + 租约"。**0 = 未配置**（不是"0 次"）：生效值由 `ceil(max_wait_ms / retry_interval_ms) + 1` 推导（下限 3），因此复检额度**不会在声明窗口用完之前耗尽**。显式写下的值原样生效 ⇒ 写 3 逐位恢复"有效等待 ≈ 3 × retry_interval`"的旧行为。修复 D2 前该额度是**硬编码常数 3 且无配置键**（铁律 6 违规），实测 `max_wait_ms=4000` / `retry_interval_ms=50` 时请求在 **51–102 ms** 就被 503 |
 
 **`routing.timing` 新增键（前缀收益单价的可估计性）**：
@@ -724,7 +899,7 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 | `Validate() error` | 校验错误 | 由 `Load` 内部调用 |
 | `RetrySettings()` | `(enabled, ratio, burst)` | enabled 默认 true，ratio 0.05，burst 非零（见下方语义坑） |
 | `RateLimitSettings()` | `(enabled, idleTTL, overrides)` | enabled 默认 **false**；idleTTL 默认 10 分钟 |
-| `PrefixOptions()` | `(enabled, ttl, maxInstances)` | `prefix.enabled` 缺省为 false；ttl 默认 5 分钟 |
+| `PrefixOptions()` | `(enabled, ttl, maxInstances)` | 前缀亲和默认开启，每个前缀保留 2 个实例记录，TTL 默认 5 分钟。`block_runes` 省略时为 512，显式设为 0 时使用整段前缀。 |
 | `BreakerSettings()` | `(failure, success, cooldown)` | 3 / 2 / 10s，与 `registry.DefaultBreakerConfig()` 一致 |
 | `CollectorIntervals()` | `(health, metrics)` | 5s / 5s |
 | `MetricsInterval()` | `time.Duration` | 5s |
@@ -742,6 +917,46 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 | --- | --- | --- |
 | `DefaultUpstreamResponseHeaderTimeout` | 60s | M3 等待上游响应头的默认上限 |
 
+### 文档标签 `cache.tags`
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `false` | 开启请求标签与管理作废接口。启用 L3 时支持 `redis_stack` 或内存影子模式。 |
+| `max_tags_per_request` | `16` | 请求头与请求体合计的标签数上限，去重前计数。 |
+| `max_tag_length` | `128` | 单个标签去除首尾空白后的字节上限。 |
+| `max_keys_per_tag` | `100000` | 各层每个租户标签的倒排成员上限，满额时跳过对应层新增写入。 |
+| `invalid_policy` | `reject` | `reject` 返回 400，`ignore` 继续回源并跳过缓存。两者均记录固定的 `cache_tags_reason`。管理端始终严格校验。 |
+
+数值省略或设为 `0` 时使用默认值。向同一租户缓存发请求的网关副本应使用相同的标签和存储配置。
+
+### 跨模型级联 `routing.cascade`
+
+`enabled` 默认 `false`。开启后应提供至少一条 `rules`。`entry_model` 在规则中唯一，可以使用已有模型名，也可以添加虚拟模型名。`fast_model` 和 `strong_model` 必须是 `models[]` 中两个不同的模型。启用规则后，运行时拓扑更新须保留这两个目标。修改级联规则需重启网关。
+
+| 规则字段 | 默认值 | 说明 |
+| --- | --- | --- |
+| `complexity_threshold` | `0.55` | 范围 `(0, 1]`。分数达到阈值直达强模型。 |
+| `long_prompt_tokens` | `2048` | 正整数。输入估算超过此值直达强模型。 |
+| `escalate_on_tools` | `true` | 有工具声明或指定 `tool_choice` 时优先选择强模型。 |
+| `escalate_on_low_confidence` | `true` | 开启小模型质量检查与提交前升级。 |
+| `stream_prebuffer_chars` | `128` | 范围 `[0, 65536]`。以非空白 Unicode 字符计数。设为 `0` 时仅能在首个上游正文 byte 前升级。 |
+| `refusal_patterns` | `[]` | 附加中英文拒答规则的 Go 正则。加载时编译。 |
+| `fast_cost_per_1k_tokens` | `0` | 小模型每千输入与输出 token 的估算单价，取有限非负值。 |
+| `strong_cost_per_1k_tokens` | `0` | 强模型对应单价，使用相同计价单位。 |
+| `allow_header_override` | `true` | 允许 `X-RouteCache-Cascade: fast\|strong\|auto` 选择初始模型。 |
+
+```yaml
+routing:
+  cascade:
+    enabled: true
+    rules:
+      - entry_model: qwen-auto
+        fast_model: qwen-7b
+        strong_model: qwen-27b
+        fast_cost_per_1k_tokens: 0.2
+        strong_cost_per_1k_tokens: 1.0
+```
+
 ## 禁止事项
 
 1. **不得在 M0 里实现任何运行时行为。** 不调用网络、不起 goroutine、不做 I/O 之外的事情。判断标准：这个函数是否能在纯单元测试里同步返回？不能就说明放错了模块。
@@ -752,7 +967,33 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 
 越界时应怎么办：如果发现需要一个 M0 没有的配置项，走铁律 4——在本文档「变更记录」登记需求，由 M0 增字段；不要在业务模块里硬编码，也不要新建一个旁路配置文件。
 
+## 引擎 KV 事件配置
+
+`prefix.kv_events.enabled` 默认关闭。启用时要求 `prefix.enabled` 生效，且 `prefix.block_runes` 为正数。模式默认 `sse`，可选 `push`。`reconnect_ms` 默认 250，范围 10–30,000。`stale_after_ms` 默认 5,000，范围 100–180,000。`max_confirmed_blocks` 默认 65,536，范围 1–65,536。三项填 0 使用默认值。后端端点可配置 `kv_events_url`。 [协议与示例](prefix.md#引擎-kv-事件)
+
 ## 变更记录
+
+2026-11-26 PPU GPU 示例将 `fast_accept_cosine` 设为 0，在线 Embedding 超时设为 250 ms，启动探测延迟上限为 40 ms。CPU 兜底继续使用其独立资源约束。
+
+2026-11-25 增加亲和队列软线和溢出边界的可选比例字段。
+
+2026-11-25 L3 新增 overload_query_budget_ms 与 overload_sync_budget_ms，缺省零值关闭。
+
+- 2026-11-25 增加 `routing.affinity_queue_spill`，允许对显著前缀复用设置轻度排队的绝对边界。
+
+- 2026-11-24：增加加权成本的可选 `affinity_queue_soft_limit`。
+
+- 2026-11-24：启用高余弦直出时允许配置更宽的重排长度范围。L3 检索与重排按 `cache.l3.breaker` 独立计票和冷却。
+
+- 2026-11-24：新增 `routing.queue.release_affinity_scan`，默认关闭。
+
+- 2026-11-22：增加重排在途文档上限、等价答案合并和画像 Embedding 批大小。Blueprint 使用轻量访问日志，并将画像容量设为 12,000，在线/同步/重排预算设为 340/350/185 ms。
+
+- 2026-11-22：新增零值兼容的 `routing.prefill_burst_cost` 和 `cache.l3.stage1.fence_only`，Blueprint 显式启用。Blueprint 重排阶段预算设为 160 ms，总查询与同步预算沿用 300/310 ms。
+
+2026-11-22 新增 Redis Stack 快速通道阈值。Blueprint 更新语义知识版本、KV 总容量和在线并发预算。
+
+2026-11-22 工程化收口。启用 KV 水位须填写有效容量。Outlier 半开默认需要 3 次达标推理，慢节点新增绝对阈值和连续采集确认。Blueprint 在线 L3 查询和同步预算分别为 300 和 310 ms。
 
 2026-11-16 v2：冻结完整查询容量字段及默认64；此前只读诊断中的“默认随MaxConcurrentQueries”是未采用的建议。
 
@@ -796,11 +1037,13 @@ enforce 不新增拒绝门，也不替换准入租约。若同一服务曲线 ti
 | 2026-10-08 | 冻结 `upstream.max_idle_conns` / `max_idle_conns_per_host`（整数）：0/缺省沿用 M3 的 512/64，正数指定全局/单主机空闲连接预算，负数加载失败。不限制活动连接；M12 传给 `NewHTTPAdapterWithPool`。不改变响应头超时和流式总时长。 |
 
 | 2026-10-01 | `routing.service_curve.decode_load_mode` 新增独立解码负载实验开关：空 / `legacy` 使用冻结历史占比与评分；`shadow` 单次写入观测并只读对照历史与修正口径；`output_only` 由 M7 在显式启用后选择修正占比与输出负载公式。`shadow` / `output_only` 要求 service_curve 策略。默认未配置即关闭。 |
+| 2026-11-22 | 增加 Reranker 最小 RPC 剩余预算。Blueprint 延长流式启动和路由容量等待窗口。 |
 | 2026-10-02 | 新增 `routing.service_curve.ttft_queue_mode`（缺省 `legacy`，可选 `observed`）。Observed 以完成请求阶段头训练独立 queue/Prefill 模型；要求 `strategy=service_curve`；不改解码预测公式和生产默认。 |
 | 2026-10-01 | 保持 `legacy` 兼容冻结源码：新增窗口样本同时存储历史与修正输出占比；通过 `decode_load_mode` 决定有效 `InflightOutputTokens` 与 tokens-per-stream。配置样例默认值不变。 |
 
 | 日期 | 变更 |
 | --- | --- |
+| 2026-11-28 | v3-3 增加模型端点角色、物理 PD 配置及 SLO Prefill 扣减。两个功能缺省关闭。 |
 | 2026-10-02 | **`cache.l2` 新增四个 Redis 连接参数键（消费模块 M8），修复铁律 6 违规。** ① **缺陷**：`internal/cache/store_redis.go` 里 `dialTimeout = 2s` / `readTimeout = 500ms` / `TTL = 30min` / `PoolSize = 64` / `MinIdleConns = 2` 全是硬编码兜底，而 `cache.l2` 只有 `redis_addr` / `redis_password` / `redis_db` 三个键 ⇒ **这些值没有任何配置入口**。② **新增四键**：`redis_pool_size`（0 → 64）、`redis_min_idle_conns`（0 → 2）、`redis_dial_timeout_ms`（0 → 2000）、`redis_read_timeout_ms`（0 → 500，**写超时与之同值，不可单独配置**）。**TTL 不重复加键**——既有 `ttl_seconds` 已覆盖。③ **零值语义与既有约定一致**：四键一律 **0 / 缺省 = 未配置**，由 M8 的兜底接管；**负数是非法值，加载即失败**。④ **关键不可回退项**：不写这四个键的旧配置，行为与改动前逐位一致（默认仍是 64 / 2 / 2s / 500ms / 30min）。⑤ **`Validate`**：在既有「`driver=redis` 必须配 `redis_addr`」校验**之后**追加四项负数检查，**既有校验一字未改**；`redis_addr` / `redis_password` / `redis_db` 三个既有键的名字与语义均未动。⑥ **本文档补记**：`cache.l2` 此前在本文档**没有任何小节**（连既有的三个键也未登记），本次一并补齐「对外接口」小节，其中既有键逐条标注「既有键，语义未改动」以便与新增键区分。⑦ `config/config.example.yaml` 的 `cache.l2` 段补齐四键的注释骨架（默认按注释保留，显式写出值才生效）。⑧ **新增单测** `internal/config/l2_redis_tuning_test.go`（不写新键 == 0 / 写了新键 == 配置值 / 四个键负数各自加载失败）。**需要 M12 配合**：把四键映射到 `cache.RedisStoreOptions` 是装配职责，见 `docs/interfaces/gateway.md`。**验证（2026-10-02 复核）**：`go build ./...` 退出 0；`go vet ./internal/config/ ./internal/cache/ ./cmd/gateway/` 退出 0；`go test -count=1 ./internal/config/ ./internal/cache/` 两个包均 `ok`、退出码 0——复核当次输出的用时为 `ok maas-smart-gateway/internal/config 1.607s` 与 `ok maas-smart-gateway/internal/cache 26.445s`（单测耗时随机器负载波动，仅作复核凭据，不作性能指标）。 |
 | 2026-10-02 | **`server` 新增 `max_request_body_bytes`（消费模块 M11），修复铁律 6 违规。** ① **缺陷**：M11 的请求体上限写死 8 MiB（`defaultMaxRequestBody`），没有任何配置入口。② **新增一键**：**0 / 缺省 = 未配置** → M11 回落 8 MiB（`8 << 20`）；**负数是非法值，加载即失败**（`Validate` 在既有 `listen` 检查之后追加一项负数检查，**既有校验一字未改**）。③ **不改默认行为**：不写该键的旧配置上限仍是 8 MiB，对外错误码 `request_too_large` 与 HTTP 400 未动。④ **`config/config.example.yaml`** 的 `server` 段补齐注释骨架（默认按注释保留，显式写出值才生效），并同步修正该段「ServerConfig 只有 listen 与 read_header_timeout_ms」的旧表述。⑤ **新增单测** `internal/config/server_body_limit_test.go`（不写 == 0 / 写了 == 配置值 / 负数加载失败且错误文案含键名）。**验证（2026-10-02 复核）**：`go test -count=1 ./internal/config/ ./internal/api/` 两包均 `ok`、退出码 0；`go build ./...` 退出 0。 |
 | 2026-09-30 | 新增 `cache.singleflight` delivery/resource 配置，默认 `complete_replay`；显式 `live_fanout` 时使用固定的 journal、subscriber、queue、flight 和 write-timeout 上限。 |

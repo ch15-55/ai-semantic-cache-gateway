@@ -8,8 +8,8 @@ import (
 func TestLiveWorkSnapshotLifecycle(t *testing.T) {
 	in := testRegistry().Get("e1")
 	in.OnRequestStart()
-	work := in.BeginWork(100)
-	if got := in.LiveWorkSnapshot(); got != (LiveWorkCounters{Concurrency: 1, TokensInflight: 100}) {
+	work := in.BeginPrefillWork(100, 60)
+	if got := in.LiveWorkSnapshot(); got != (LiveWorkCounters{Concurrency: 1, TokensInflight: 100, PrefillInflightTokens: 60}) {
 		t.Fatalf("prefill: %+v", got)
 	}
 	work.StartDecode()
@@ -35,6 +35,7 @@ func TestLiveWorkSnapshotCoherentRead(t *testing.T) {
 			in.signals.Concurrency = n
 			in.signals.TokensInflight = n * 100
 			in.signals.ActiveDecode = n
+			in.publishWorkLocked()
 			in.mu.Unlock()
 		}
 	}()

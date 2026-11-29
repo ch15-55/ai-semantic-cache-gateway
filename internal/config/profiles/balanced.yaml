@@ -1,0 +1,23 @@
+gateway:
+  mode: full
+cache:
+  enabled: true
+  l3:
+    task_ast_enabled: false
+prefix:
+  enabled: true
+routing:
+  strategy: weighted_cost
+  soft_pd:
+    enabled: true
+  weights:
+    gpu: 0.10
+    concurrency: 0.55
+    queue: 0.30
+    ewma_ttft: 0.05
+    prefix_affinity: 4.25
+  queue:
+    enabled: true
+    slo:
+      enabled: true
+      work_conserving: true

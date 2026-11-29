@@ -20,10 +20,10 @@ type SemanticQueryMemoOptions struct {
 }
 
 type semanticQueryMemoEntry struct {
-	key        [sha256.Size]byte
-	generation uint64
-	expires    time.Time
-	result     SemanticLookupResult
+	key     [sha256.Size]byte
+	tags    *tagBinding
+	expires time.Time
+	result  SemanticLookupResult
 }
 
 type semanticQueryMemo struct {
@@ -80,7 +80,7 @@ func (m *semanticQueryMemo) get(ctx context.Context, key [sha256.Size]byte, now 
 	element := m.entries[key]
 	if element != nil {
 		entry := element.Value.(semanticQueryMemoEntry)
-		if entry.generation == m.generation && entry.expires.After(now) && (!entry.result.Hit || (entry.result.Entry != nil && entry.result.Entry.ExpiresAt.After(now))) {
+		if entry.expires.After(now) && (!entry.result.Hit || (entry.result.Entry != nil && entry.result.Entry.ExpiresAt.After(now))) {
 			m.order.MoveToFront(element)
 			m.hits++
 			if entry.result.Hit {
@@ -112,7 +112,7 @@ func semanticDecisionMemoizable(result SemanticLookupResult) bool {
 	return false
 }
 
-func (m *semanticQueryMemo) put(ctx context.Context, key [sha256.Size]byte, generation uint64, now time.Time, result SemanticLookupResult, opts SemanticQueryMemoOptions) {
+func (m *semanticQueryMemo) put(ctx context.Context, key [sha256.Size]byte, generation uint64, now time.Time, result SemanticLookupResult, opts SemanticQueryMemoOptions, tags ...*tagBinding) {
 	if !opts.Enabled || ctx.Err() != nil || !semanticDecisionMemoizable(result) {
 		return
 	}
@@ -130,7 +130,10 @@ func (m *semanticQueryMemo) put(ctx context.Context, key [sha256.Size]byte, gene
 	if !expires.After(now) {
 		return
 	}
-	entry := semanticQueryMemoEntry{key: key, generation: generation, expires: expires, result: cloneSemanticDecision(result)}
+	entry := semanticQueryMemoEntry{key: key, expires: expires, result: cloneSemanticDecision(result)}
+	if len(tags) > 0 {
+		entry.tags = tags[0]
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if ctx.Err() != nil || generation != m.generation {

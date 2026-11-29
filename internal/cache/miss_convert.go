@@ -124,7 +124,9 @@ func ConvertMissCorpus(raw []byte, opts MissConversionOptions) (MissConversionPl
 				return plan, err
 			}
 		}
-		decision := opts.Policy.Check(CheckInput{Temperature: params.Temperature, Tools: params.Tools, ResponseFormat: params.ResponseFormat, Text: string(row.Messages)})
+		check := CheckInput{Temperature: params.Temperature, Tools: params.Tools,
+			HasToolChoice: params.HasToolChoice(), ResponseFormat: params.ResponseFormat, Text: string(row.Messages)}
+		decision := opts.Policy.Check(opts.Policy.toolPolicyInput(check, params, row.Messages))
 		if !decision.Allowed || decision.BypassOnly {
 			plan.Stats.SkippedFence++
 			continue
@@ -140,7 +142,7 @@ func ConvertMissCorpus(raw []byte, opts MissConversionOptions) (MissConversionPl
 			Temperature:        row.Temperature,
 			TenantID:           row.TenantID,
 			Parameters:         params,
-			Extra:              row.Extra,
+			Extra:              toolPolicyScope(row.Extra, decision),
 		})
 		plan.Stats.Preheated++
 	}

@@ -51,6 +51,7 @@ func TestAnswerGuardHTTPAndSSEAdmission(t *testing.T) {
 			invoke := func() *httptest.ResponseRecorder {
 				body, _ := json.Marshal(map[string]any{"model": "m1", "messages": []map[string]string{{"role": "user", "content": "矩形长51厘米、宽57厘米，求面积，单位用平方厘米。只输出“面积为 N 平方厘米。”"}}, "temperature": 0, "max_tokens": 128, "stream": stream})
 				req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body)))
+				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer sk-test")
 				rec := httptest.NewRecorder()
 				s.handleChatCompletions(&overlapResponseWriter{rec}, req)

@@ -1,0 +1,198 @@
+gateway:
+  mode: full
+  mode_reload_ms: 1000
+  max_concurrency: 2048
+server:
+  listen: 127.0.0.1:18090
+upstream:
+  response_header_timeout_ms: 60000
+  unencrypted_http2: false
+logging:
+  level: info
+  access_log: true
+cache:
+  enabled: true
+  strict_completion: true
+  allow_length_finish_reason: true
+  epoch: 1
+  writeback:
+    capacity: 2048
+    max_bytes: 67108864
+    workers: 4
+  singleflight:
+    delivery_mode: live_fanout
+    shards: 256
+    max_subscribers: 128
+  l1:
+    shards: 256
+    compression: zstd
+    max_bytes: 536870912
+    max_entry_bytes: 262144
+    max_entries: 65536
+    ttl_seconds: 600
+  l2:
+    driver: redis
+    # 现场 Redis Stack 使用 --maxmemory 8gb --maxmemory-policy noeviction。
+    redis_addr: ${ROUTECACHE_PPU_REDIS_ADDR:-127.0.0.1:6379}
+    ttl_seconds: 1800
+    sliding_ttl: true
+    compression: zstd
+  policy:
+    allow_non_zero_temperature: true
+    require_explicit_temperature: false
+    temperature_threshold: 0.2
+    deny_tools: true
+  l3:
+    enabled: true
+    mode: enforce
+    suppress_ambiguous_writeback: true
+    overlap_upstream: false
+    execution_core: staged
+    knowledge_revision: ppu32k-01
+    single_turn_only: false
+    task_ast_enabled: false
+    guard_mode: generic_only # full 启用额外的 15 组通用合规规则
+    skip_temporal: true
+    max_temperature: 0.3
+    min_cosine: 0.66
+    fast_accept_cosine: 0
+    min_length_ratio: 0.55
+    max_length_ratio: 1.65
+    startup_probe_ms: 5000
+    profile_embedding_timeout_ms: 250
+    profile_embedding_batch_size: 4
+    max_prompt_tokens: 32768
+    max_question_bytes: 2800
+    context_window_tokens: 32768
+    chunk_tokens: 2048
+    chunk_overlap_tokens: 256
+    dense_candidates: 8
+    sparse_candidates: 8
+    fused_candidates: 8
+    rerank_candidates: 2
+    query_budget_ms: 820
+    sync_budget_ms: 880
+    overload_query_budget_ms: 820
+    overload_sync_budget_ms: 880
+    long_prompt_tokens: 0
+    long_prompt_query_budget_ms: 0
+    max_concurrent_queries: 64
+    acquire_timeout_ms: 150
+    min_stage2_budget_ms: 5
+    stage1:
+      enabled: true
+      fence_only: true
+      local_budget_us: 6000
+    profile_queue_capacity: 1024
+    max_entries: 12000
+    ttl_seconds: 86400
+    shadow_sample_ratio: 1
+    score:
+      question: 0.35
+      evidence: 0.35
+      session: 0.15
+      slots: 0.15
+      threshold: 0.657
+      margin: 0.30
+    embedding:
+      endpoint: ${ROUTECACHE_PPU_EMBEDDING:-http://127.0.0.1:8101/v1/embeddings}
+      # 默认多语言 E5。切换 BGE 时同时将 L3_EMBEDDING_LANGUAGE_MODE 设为 monolingual。
+      model: ${L3_EMBEDDING_MODEL_NAME:-intfloat/multilingual-e5-small}
+      language_mode: ${L3_EMBEDDING_LANGUAGE_MODE:-multilingual}
+      timeout_ms: 250
+      max_probe_latency_ms: 40
+    reranker:
+      equivalence: true
+      endpoint: ${ROUTECACHE_PPU_RERANKER:-http://127.0.0.1:8102/rerank}
+      model: ${L3_RERANKER_MODEL_NAME:-Qwen/Qwen2.5-1.5B-Instruct}
+      timeout_ms: 400
+      max_concurrent_documents: 4
+      min_rpc_budget_ms: 80
+      max_queue_wait_ms: 60
+      max_probe_latency_ms: 200
+      deduplicate_equivalent_answers: true
+    vector_store:
+      driver: redis_stack
+      address: ${ROUTECACHE_PPU_REDIS_ADDR:-127.0.0.1:6379}
+      collection: routecache-ppu32k
+      hnsw_ef: 40
+      timeout_ms: 75
+routing:
+  context_hard_ratio: 1.25
+  strategy: weighted_cost
+  soft_pd:
+    enabled: true
+  log_decisions: false
+  # 16×96 GB PPU、四副本的容量估算值。现场以各副本 vLLM 启动日志的 KV token capacity 校准。
+  kv_capacity_tokens: 1048576
+  kv_soft_limit: 0.75
+  kv_hard_limit: 0.92
+  kv_cluster_limit: 0.9
+  # 用单副本逐级加压，按 TTFT/TPOT 开始持续恶化的并发拐点校准。
+  # 保守起步值，按 Cockpit v3.0 的逐副本校准结果覆盖。
+  max_concurrency_per_instance: 32
+  affinity_queue_soft_ratio: 0.85
+  affinity_queue_spill:
+    sticky_secondary: false
+    min_reused_tokens: 192
+    max_inflight_ratio: 0.97
+    max_waiting_ratio: 0.10
+  affinity_override:
+    enabled: true
+  prefill_burst_cost: 0.16
+  weights:
+    gpu: 0.10
+    concurrency: 0.55
+    queue: 0.30
+    ewma_ttft: 0.05
+    context_mismatch: 0
+    prefix_affinity: 4.25
+  queue:
+    enabled: true
+    release_affinity_scan: 32
+    max_wait_ms: 10000
+    input_buckets:
+    - 2048
+    - 8192
+    input_weights:
+    - 5
+    - 3
+    - 2
+    aging_ms: 500
+    slo:
+      enabled: true
+      work_conserving: false
+prefix:
+  enabled: true
+  max_instances_per_prefix: 4
+  block_runes: 512
+  max_entries: 131072
+  adaptive_ttl: false
+  ttl_seconds: 600
+breaker:
+  failure_threshold: 3
+  success_threshold: 3
+  cooldown_ms: 10000
+  outlier:
+    window_seconds: 30
+    min_requests: 20
+    error_rate: 0.15
+    slow_ratio: 2.5
+    min_slow_ttft_ms: 2500
+    slow_confirm_ticks: 2
+    max_cooldown_ms: 60000
+    keep_one: true
+collector:
+  health_interval_ms: 1000
+  metrics_interval_ms: 100
+  require_backend_preflight: true
+  require_prefix_cache_metrics: true
+retry:
+  enabled: true
+  first_chunk_timeout_ms: 30000
+  retry_upstream_5xx: true
+  budget_ratio: 0.05
+  budget_burst: 5
+metrics:
+  enabled: true
+  stats_interval_ms: 1000

@@ -274,6 +274,30 @@ func TestExtractParams(t *testing.T) {
 }
 
 // TestExtractParamsStopOrderIndependent 验证 stop 顺序不影响参数。
+func TestToolPolicyIncludesExplicitToolChoice(t *testing.T) {
+	policy := DefaultPolicy()
+	for _, tc := range []struct {
+		body    string
+		allowed bool
+	}{
+		{`{"temperature":0}`, true},
+		{`{"temperature":0,"tools":[]}`, true},
+		{`{"temperature":0,"tools":[{"type":"function","function":{"name":"get"}}]}`, false},
+		{`{"temperature":0,"tool_choice":"none"}`, false},
+		{`{"temperature":0,"tools":[],"tool_choice":"auto"}`, false},
+		{`{"temperature":0,"tool_choice":null}`, false},
+	} {
+		params, err := ExtractParams([]byte(tc.body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := policy.Check(CheckInput{Temperature: params.Temperature, Tools: params.Tools, HasToolChoice: params.HasToolChoice()})
+		if got.Allowed != tc.allowed {
+			t.Fatalf("%s: got %+v want allowed=%v", tc.body, got, tc.allowed)
+		}
+	}
+}
+
 func TestExtractParamsStopOrderIndependent(t *testing.T) {
 	a, _ := ExtractParams([]byte(`{"messages":[],"stop":["a","b"]}`))
 	b, _ := ExtractParams([]byte(`{"messages":[],"stop":["b","a"]}`))

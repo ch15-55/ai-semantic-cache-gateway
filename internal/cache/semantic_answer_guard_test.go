@@ -1,6 +1,9 @@
 package cache
 
 import (
+	"maas-smart-gateway/internal/cache/legacyguard"
+	"maas-smart-gateway/internal/cache/taskast"
+
 	"context"
 	"encoding/json"
 	"os"
@@ -48,15 +51,15 @@ func TestSemanticAnswerGuardExplicitIntegerOutput(t *testing.T) {
 
 func TestSemanticAnswerGuardKeepsRetrievalGrammarUnchanged(t *testing.T) {
 	question := "矩形的宽为57厘米，长为51厘米。请计算其面积，以平方厘米为单位。只输出“面积为 N 平方厘米。”"
-	body := semanticSplitTaskOutput(question).Body
-	before := semanticASTRun(body, semanticASTAllGrammars())
+	body := legacyguard.SplitOutput(question).Body
+	before := taskast.Parse(body)
 	q := semanticEntry{Question: question, taskContextFree: true}
 	e := q
 	e.Value = reuseShadowAnswer("面积为 2907 平方厘米。")
 	if !semanticCheckAnswer(q, e, SemanticAnswerGuardOptions{Enabled: true, MaxAnswerBytes: 4096}).Allowed {
 		t.Fatal("private response proof did not cover complete unit constraint")
 	}
-	if after := semanticASTRun(body, semanticASTAllGrammars()); !reflect.DeepEqual(before, after) {
+	if after := taskast.Parse(body); !reflect.DeepEqual(before, after) {
 		t.Fatal("answer proof changed the shared retrieval grammar")
 	}
 }
@@ -93,8 +96,8 @@ func TestSemanticAnswerGuardOriginalAndNewWording(t *testing.T) {
 		e.Value = reuseShadowAnswer(sample.GoldAnswer)
 		if result := semanticCheckAnswer(q, e, opts); !result.Allowed || !result.MathVerified {
 			expected, known := semanticGuardRectangle(question)
-			contract := semanticSplitTaskOutput(question)
-			t.Fatalf("valid result lost: %+v question=%s expected=%+v known=%v ast=%+v", result, question, expected, known, semanticASTRun(contract.Body, semanticASTAllGrammars()))
+			contract := legacyguard.SplitOutput(question)
+			t.Fatalf("valid result lost: %+v question=%s expected=%+v known=%v ast=%+v", result, question, expected, known, taskast.Parse(contract.Body))
 		}
 	}
 }
@@ -135,6 +138,23 @@ func TestSemanticAnswerGuardUnitsRolesContextAndBounds(t *testing.T) {
 	e.Value = reuseShadowAnswer(strings.Repeat("x", 4097))
 	if result := semanticCheckAnswer(q, e, opts); result.Allowed || result.Reason != "answer_too_large" {
 		t.Fatal(result)
+	}
+}
+
+func TestEquivalenceRequiresIndependentAnswerCheck(t *testing.T) {
+	sample := answerGuardOriginal(t)
+	s := &semanticCache{opts: SemanticOptions{Reranker: SemanticServiceOptions{Equivalence: true}}}
+	q := semanticEntry{Question: sample.TargetQuestion, taskContextFree: true}
+	e := semanticEntry{Question: sample.SourceQuestion, taskContextFree: true, Value: reuseShadowAnswer(sample.BadAnswer)}
+	if s.guardAnswer(q, e, false).Allowed {
+		t.Fatal("equivalence permitted the frozen wrong answer")
+	}
+	e.Value = reuseShadowAnswer(sample.GoldAnswer)
+	if !s.guardAnswer(q, e, false).Allowed {
+		t.Fatal("verified answer was rejected")
+	}
+	if counters := s.answerGuardSnapshot(); counters.ReplayRejected != 1 || counters.MathVerified != 1 {
+		t.Fatalf("unexpected guard counters: %+v", counters)
 	}
 }
 

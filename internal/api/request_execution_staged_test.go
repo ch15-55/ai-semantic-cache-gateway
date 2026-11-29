@@ -19,11 +19,25 @@ func TestRequestExecutionStagedPlanPopulation(t *testing.T) {
 	for _, verdict := range []cache.SemanticStage1Verdict{cache.SemanticStage1DefiniteMiss, cache.SemanticStage1Escalate, "unrecognized"} {
 		t.Run(string(verdict), func(t *testing.T) {
 			e := &requestExecution{done: make(chan struct{})}
-			progress := make(chan cache.SemanticStage1Decision, 1)
+			progress := make(chan cache.SemanticStage1Decision)
+			result := make(chan bool, 1)
+			go func() {
+				got, ready := e.awaitStagedDispatch(context.Background(), progress)
+				want := string(verdict)
+				if verdict == "unrecognized" {
+					want = "unknown"
+				}
+				result <- ready && got == want
+			}()
 			progress <- cache.SemanticStage1Decision{Verdict: verdict}
-			got, ready := e.awaitStagedDispatch(context.Background(), progress)
-			if ready || got == "" {
-				t.Fatalf("noncandidate waited for unfinished lookup: verdict=%q ready=%t", got, ready)
+			select {
+			case <-result:
+				t.Fatal("staged dispatch released before lookup completed")
+			default:
+			}
+			close(e.done)
+			if !<-result {
+				t.Fatal("staged dispatch lost the plan after lookup completed")
 			}
 		})
 	}
@@ -93,10 +107,14 @@ func stagedRow(t *testing.T, output *bytes.Buffer) map[string]any {
 // fixture keeps the subsequent real vector query behind an explicit barrier.
 func stagedCandidateFixture(t *testing.T, a *overlapTestAdapter, hit bool, configure ...func(*cache.Options)) (*Server, chan struct{}, chan struct{}, *bytes.Buffer) {
 	t.Helper()
+	stage1Enabled := true
 	s, lookup, release, output := overlapFixture(t, a, false, hit, func(opts *cache.Options) {
 		opts.Semantic.Stage1.Enabled = nil
 		for _, configureOptions := range configure {
 			configureOptions(opts)
+		}
+		if enabled := opts.Semantic.Stage1.Enabled; enabled != nil {
+			stage1Enabled = *enabled
 		}
 	})
 	s.cfg.Load().Cache.L3.ExecutionCore = "staged"
@@ -107,6 +125,7 @@ func stagedCandidateFixture(t *testing.T, a *overlapTestAdapter, hit bool, confi
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer sk-test")
 	model := s.cfg.Load().Models[0]
 	exact, err := s.buildLookup("m1", &model, body, req, r)
@@ -120,7 +139,7 @@ func stagedCandidateFixture(t *testing.T, a *overlapTestAdapter, hit bool, confi
 	t.Cleanup(func() { cancel(); overlapSignal(t, done); forgetNormalizedMessages(body) })
 	s.cache.StoreSemantic(in, []byte(`{"choices":[{"message":{"role":"assistant","content":"cached"}}]}`), "application/json")
 	deadline := time.Now().Add(2 * time.Second)
-	for stats := s.cache.Stats().Semantic; stats.Stores == 0 || !stats.Index.Ready || stats.Index.Entries == 0; stats = s.cache.Stats().Semantic {
+	for stats := s.cache.Stats().Semantic; stats.Stores == 0 || (stage1Enabled && (!stats.Index.Ready || stats.Index.Entries == 0)); stats = s.cache.Stats().Semantic {
 		if time.Now().After(deadline) {
 			t.Fatalf("public profile did not finish: %+v", s.cache.Stats().Semantic)
 		}
@@ -221,16 +240,36 @@ func TestRequestExecutionStagedHandlerCandidateClientCancel(t *testing.T) {
 	overlapWork(t, s, 0)
 }
 
+func TestRequestExecutionStagedHandlerEscalateHitNeverDispatches(t *testing.T) {
+	a := &overlapTestAdapter{started: make(chan struct{})}
+	stage1 := false
+	s, lookup, release, output := stagedCandidateFixture(t, a, true, func(opts *cache.Options) {
+		opts.Semantic.Stage1.Enabled = &stage1
+	})
+	w, done := overlapRequest(s, context.Background())
+	overlapSignal(t, lookup)
+	if a.calls.Load() != 0 {
+		t.Fatal("escalated lookup dispatched before it concluded")
+	}
+	close(release)
+	overlapSignal(t, done)
+	row := stagedRow(t, output)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "cached") || a.calls.Load() != 0 || row["semantic_overlap_do_calls"] != float64(0) || row["request_execution_stage1_verdict"] != "escalate" {
+		t.Fatalf("escalated HIT dispatched: calls=%d code=%d row=%v", a.calls.Load(), w.Code, row)
+	}
+}
+
 func TestRequestExecutionStagedHandlerEscalateRetainsCloseBoundary(t *testing.T) {
 	drain := &overlapDrain{entered: make(chan struct{}), release: make(chan struct{})}
 	a := &overlapTestAdapter{started: make(chan struct{}), stream: drain}
-	s, _, release, output := overlapFixture(t, a, false, false)
+	s, lookup, release, output := overlapFixture(t, a, false, false)
 	s.cfg.Load().Cache.L3.ExecutionCore = "staged"
 	_, done := overlapRequest(s, context.Background())
+	overlapSignal(t, lookup)
+	close(release)
 	overlapSignal(t, a.started)
 	overlapSignal(t, drain.entered)
 	overlapWork(t, s, 1)
-	close(release)
 	close(drain.release)
 	overlapSignal(t, done)
 	row := stagedRow(t, output)
@@ -245,8 +284,8 @@ func TestRequestExecutionStagedHandlerEscalateStreamError(t *testing.T) {
 	s, _, release, output := overlapFixture(t, a, false, false)
 	s.cfg.Load().Cache.L3.ExecutionCore = "staged"
 	_, done := overlapRequest(s, context.Background())
-	overlapSignal(t, a.started)
 	close(release)
+	overlapSignal(t, a.started)
 	overlapSignal(t, done)
 	row := stagedRow(t, output)
 	if a.calls.Load() != 1 || row["terminal"] == "sse_done" {

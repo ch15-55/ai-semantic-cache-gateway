@@ -343,11 +343,12 @@ func (s *semanticCache) lookupLifecycleDecision(ctx context.Context, in Semantic
 	}
 	// Publication waiting is part of the same synchronous lookup budget. The
 	// inner lookup inherits this deadline instead of restarting it after the gate.
-	ctx, cancelSyncBudget := bindSyncBudget(ctx, s.opts.lookupSyncBudget())
+	queryBudget, syncBudget := s.opts.lookupRequestBudgets(in)
+	ctx, cancelSyncBudget := bindSyncBudget(ctx, syncBudget)
 	defer cancelSyncBudget()
-	if budget := s.opts.lookupQueryBudget(); budget > 0 {
+	if queryBudget > 0 {
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, budget)
+		ctx, cancel = context.WithTimeout(ctx, queryBudget)
 		defer cancel()
 	}
 	if ctx.Err() != nil {
@@ -380,13 +381,13 @@ func (s *semanticCache) lookupLifecycleDecision(ctx context.Context, in Semantic
 	if !cached {
 		result = s.lookup(ctx, in)
 		if useMemo {
-			s.queryMemo.put(ctx, fingerprint, generation, time.Now(), result, s.opts.QueryMemo)
+			s.queryMemo.put(ctx, fingerprint, generation, time.Now(), result, s.opts.QueryMemo, in.tags)
 		}
 	} else {
 		s.lookups.Add(1)
 		if result.Hit {
 			s.hits.Add(1)
-			s.rememberReplay(semanticEntryFrom(in, s.opts.KnowledgeRevision, s.opts.ContextWindowTokens), result.Entry.Value)
+			s.rememberReplay(s.entryFrom(in, false), result.Entry.Value)
 		}
 	}
 	if ctx.Err() != nil || (in.reuseFinalFence != nil && !in.reuseFinalFence()) {

@@ -1,0 +1,31 @@
+{
+  "routing": {
+    "weights": {
+      "concurrency": 0.25,
+      "context_mismatch": 0.15,
+      "decode_queue": 0.05,
+      "decode_tokens": 0.05,
+      "ewma_ttft": 0.2,
+      "gpu": 0.25,
+      "long_request": 0.05,
+      "prefix_affinity": 0.2,
+      "queue": 0.1,
+      "tpot": 0.2
+    },
+    "max_concurrency_per_instance": 1024,
+    "ttft_normalize_ms": 3000,
+    "tpot_normalize_ms": 50,
+    "queue_normalize": 16,
+    "decode_queue_normalize": 16,
+    "decode_tokens_normalize": 2048,
+    "tie_epsilon": 0.02,
+    "hysteresis_bonus": 0.0,
+    "ewma_alpha": 0.2,
+    "estimate": {
+      "decode_capacity": 128.0
+    },
+    "decode_guard": {
+      "enabled": true
+    }
+  }
+}

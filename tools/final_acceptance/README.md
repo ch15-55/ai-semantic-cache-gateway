@@ -1,10 +1,10 @@
-# AIPerf 压测脚本
+# AIPerf 历史参数复现
 
-[运行入口](native_reproduce.py) · [R13/R14 的参数构造器](sealed_profiles.py) · [固定输入](../../data/final-c32/manifest.json) · [网关与双 Mock 的构建和启动](../../deploy/final/README.md)
+[运行入口](native_reproduce.py) · [R13/R14 的参数构造器](sealed_profiles.py) · [构建与部署说明](../../deploy/README.md)
 
-[下载包含脚本、历史依赖和输入的 ZIP](https://github.com/ch15-55/ai-semantic-cache-gateway/releases/download/aiperf-benchmark-scripts-20261109/routecache-aiperf-c32-c64.zip) · [历史脚本目录与逐文件 SHA256](../../deliverables/routecache-c32-toolchain-fixed-20261106/HISTORICAL-SCRIPTS.md)
+从源码包根目录执行下列命令。v3.0 现场计分流程见[复验说明](../../retest/README.md)。
 
-从仓库根目录执行下列命令。D 把请求轮询发给两台快慢 Mock；G 将同一输入发给 DG22＋P 全缓存网关。每一臂独立启动服务，输出到一个新目录。
+D 把请求轮询发给两台快慢 Mock；G 将同一输入发给 DG22＋P 全缓存网关。每一臂独立启动服务，输出到一个新目录。
 
 ## 1. 安装与解包
 
@@ -35,7 +35,7 @@ python tools/final_acceptance/native_reproduce.py profile --protocol acceptance 
 
 ## 3. 运行直连和网关
 
-先按[部署说明](../../deploy/final/README.md)准备指定构建及依赖。跑 D 时只启动两台 Mock（local_stack.py 使用 --direct --run）；等 D 完成并关闭这组进程后，再独立启动网关全开环境（--run）。URL 参数使用本机服务基地址；脚本会添加 chat 接口路径。两臂的配置、输入和各自的四条初始化请求按历史复现口径留证。
+先按[构建与部署说明](../../deploy/README.md)准备指定构建及依赖。跑 D 时只启动两台 Mock（local_stack.py 使用 --direct --run）；等 D 完成并关闭这组进程后，再独立启动网关全开环境（--run）。URL 参数使用本机服务基地址；脚本会添加 chat 接口路径。两臂的配置、输入和各自的四条初始化请求按历史复现口径留证。
 
 ```powershell
 # 仓库附带的本地演示配置；其他配置填对应业务密钥
@@ -52,8 +52,8 @@ python tools/final_acceptance/native_reproduce.py profile --protocol acceptance 
 
 每臂的 artifacts/profile_export_aiperf.json 提供 TTFT P99（time_to_first_token.p99）、原生平均 ITL（inter_token_latency.avg）与吞吐（request_throughput.avg）。按全请求平均 TPOT 比较时，应像历史报告一样，从逐请求首末正文、Mock 工作单位和成功数核对分母，并计入单帧 HIT 的零值。成功 RPS 须同时披露成功与失败数。原生 JSON、CSV、逐请求导出、HTTP trace 和 stdout/stderr 保存在各自臂的输出目录。
 
-- [2026-11-06 十分钟 C32 实测控制脚本](../../deliverables/routecache-c32-toolchain-fixed-20261106/runner-src/run.py)及[原始计划](../../deliverables/routecache-c32-toolchain-fixed-20261106/runner-src/plan.json)。这些历史控制脚本绑定原实验布局。
-- [逐请求复算脚本](../../deliverables/routecache-c32-toolchain-fixed-20261106/reporting/report.py)、[原生指标展示脚本](../../deliverables/routecache-c32-toolchain-fixed-20261106/reporting/display_native.py)和[历史完整结果](../../deliverables/routecache-c32-toolchain-fixed-20261106/reporting/results/REPORT.md)。
-- [项目交接说明](../../deliverables/gateway-handoff-20261108/README.md)链接原始证据与正式控制器，包含来源、执行权限和历史结果边界。
+- 2026-11-06 十分钟 C32 实测控制脚本及原始计划。这些历史控制脚本绑定原实验布局，固定输入随上方脚本归档分发。
+- 逐请求复算脚本、原生指标展示脚本和历史完整结果。
+- 项目交接说明链接原始证据与正式控制器，包含来源、执行权限和历史结果边界。
 
 离线检查可运行 python -B -m unittest discover -s tools/final_acceptance -p "test_*.py" -v。

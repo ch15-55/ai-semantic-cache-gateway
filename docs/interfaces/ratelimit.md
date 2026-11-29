@@ -160,3 +160,5 @@ type Stats struct {
 | 日期 | 变更 |
 | --- | --- |
 | 2026-09-20 | 首次编写。冻结契约：四个维度（租户/全局 × QPS/并发）；`0` 表示该维度不限制；`DefaultConfig()` 为 `Enabled:false` + `IdleTTL:10min`；`Acquire` 非阻塞、允许时必须配对 `Release`、不允许时无需释放；租户维度被拒时回滚已占的全局配额；`Release` 有下界保护；`PurgeIdle` 跳过有在途请求的租户；`RunJanitor(stop <-chan struct{}, interval)` 的签名与退出方式；四个 `Dimension` 字符串为 M2 标签口径；nil 接收者安全（放行）。 |
+
+- 2026-11-29 租户计数由 64 个 xxhash 分片管理。仅启用全局 QPS 时取得独立窗口锁，全局并发用原子槽位。回收逐分片进行并保留在途条目。

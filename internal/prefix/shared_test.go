@@ -21,7 +21,7 @@ func testShared(t *testing.T) SharedStore {
 	}
 	s, err := NewRedisShared(RedisSharedOptions{
 		Addr:      addr,
-		KeyPrefix: "routecache:test:affinity:",
+		KeyPrefix: fmt.Sprintf("routecache:test:affinity:%s:%d:", t.Name(), time.Now().UnixNano()),
 		TTL:       time.Minute,
 	})
 	if err != nil {
@@ -35,10 +35,30 @@ func testShared(t *testing.T) SharedStore {
 			_ = c.Close()
 		}
 	})
+	return s
+}
+
+func waitForSharedRecord(t *testing.T, store SharedStore, prefixHash, instanceID string, want bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = clearShared(ctx, s)
-	return s
+	ticker := time.NewTicker(20 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		records, err := store.Snapshot(ctx)
+		if err != nil {
+			t.Fatalf("读取共享亲和目录失败: %v", err)
+		}
+		_, present := records[prefixHash][instanceID]
+		if present == want {
+			return
+		}
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			t.Fatalf("等待共享记录 %s/%s 的存在状态变为 %v 超时", prefixHash, instanceID, want)
+		}
+	}
 }
 
 // TestSharedAffinityVisibleAcrossReplicas 是本项能力的核心验证。
@@ -48,7 +68,6 @@ func testShared(t *testing.T) SharedStore {
 // 的前提。若做不到，4 个副本各记 1/4 流量，亲和的价值会被副本数抵消掉。
 func TestSharedAffinityVisibleAcrossReplicas(t *testing.T) {
 	shared := testShared(t)
-	ctx := context.Background()
 
 	// 两个独立的目录实例，模拟两个网关副本。
 	a := NewDirectory(Options{TTL: time.Minute, Shared: shared})
@@ -66,73 +85,40 @@ func TestSharedAffinityVisibleAcrossReplicas(t *testing.T) {
 		t.Fatalf("前置条件不成立：B 本来不该知道这个前缀，实际权重 %v", got)
 	}
 
-	// 副本 A 观察到一次。
+	// 等待异步发布真正可见，避免把固定休眠当作 Redis 同步屏障。
 	a.Observe(ph, inst)
-	// Observe 是异步发布的，等它落地。
-	time.Sleep(300 * time.Millisecond)
-
-	// 副本 B 同步。
-	merged, err := b.SyncFromShared(ctx)
-	if err != nil {
-		t.Fatalf("同步失败: %v", err)
-	}
-	if merged == 0 {
-		t.Fatal("B 应当从共享存储合并到至少 1 条记录——" +
-			"否则跨副本亲和没有生效，亲和命中率会随副本数下降")
-	}
-
-	if got := b.Weight(ph, inst); got <= 0 {
-		t.Errorf("同步后 B 应当知道该前缀属于 %s，实际权重 %v", inst, got)
+	waitForSharedRecord(t, shared, ph, inst, true)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if merged, err := b.SyncFromShared(ctx); err != nil || merged != 1 || b.Weight(ph, inst) <= 0 {
+		t.Fatalf("副本 B 未合并共享记录: merged=%d, err=%v", merged, err)
 	}
 }
 
-// TestSharedMergesNewerTimestamp 验证合并取"更新的时间"而不是盲目覆盖。
-//
-// 为什么这条重要：亲和权重按时间衰减（越久没出现权重越低）。
-// 若合并时用了旧时间，一个刚被服务过的实例会显示成"很久没出现"，
-// 权重被算低，进而被排到后面——正好与亲和的目的相反。
-//
-// 断言方式说明（这里踩过一次坑）：不能简单地比较"合并前后的权重大小"。
-// 权重本身随时间单调衰减，两个不同时刻测到的权重天然不可比——
-// 第一版测试就是这样误报的（合并后的 0.995 < 合并前的 1.0，
-// 但那只是 300ms 的正常衰减，与合并逻辑无关）。
-//
-// 正确做法是设置一个**对照目录**：它只保留 B 的旧记录、不参与同步。
-// 若合并真的取了较新的时间，B 的权重必然高于对照目录的权重。
+// TestSharedMergesNewerTimestamp 验证从 Redis 同步时只保留更新的时间。
 func TestSharedMergesNewerTimestamp(t *testing.T) {
 	shared := testShared(t)
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 
-	a := NewDirectory(Options{TTL: time.Minute, Shared: shared})
 	b := NewDirectory(Options{TTL: time.Minute, Shared: shared})
-	// 对照组：只记录 B 的旧观察，之后不再更新。
-	control := NewDirectory(Options{TTL: time.Minute})
-
 	const ph = "prefix-hash-2"
 	const inst = "e1"
-
-	// B 与对照组同时记录一条旧观察。
-	b.Observe(ph, inst)
-	control.Observe(ph, inst)
-
-	// 等足够长的时间，让"新旧时间戳"的差别明显大于测量噪声。
-	time.Sleep(600 * time.Millisecond)
-
-	// A 记录一条更新鲜的观察。
-	a.Observe(ph, inst)
-	time.Sleep(300 * time.Millisecond)
-
-	if _, err := b.SyncFromShared(ctx); err != nil {
-		t.Fatalf("同步失败: %v", err)
+	old := time.Now().Add(-time.Second).Truncate(time.Millisecond)
+	newer := old.Add(500 * time.Millisecond)
+	for _, step := range []struct {
+		published, expected time.Time
+		merged              int
+	}{{old, old, 1}, {newer, newer, 1}, {old, newer, 0}} {
+		if err := shared.Publish(ctx, ph, inst, step.published); err != nil {
+			t.Fatalf("发布共享时间戳失败: %v", err)
+		}
+		merged, err := b.SyncFromShared(ctx)
+		if err != nil || merged != step.merged || !b.entries[ph][inst].Equal(step.expected) {
+			t.Fatalf("同步时间戳 %v: 得到 %v，期望 %v；merged=%d，err=%v",
+				step.published, b.entries[ph][inst], step.expected, merged, err)
+		}
 	}
-
-	got := b.Weight(ph, inst)
-	ref := control.Weight(ph, inst)
-	if got <= ref {
-		t.Errorf("合并后 B 的权重（%.4f）应高于只保留旧记录的对照目录（%.4f）——"+
-			"说明合并时用了更旧的时间戳，会把刚服务过的实例判低", got, ref)
-	}
-	t.Logf("合并后权重=%.4f，仅旧记录的对照=%.4f", got, ref)
 }
 
 // TestSharedDisabledIsNoop 验证未启用共享时目录行为与之前完全一致。
@@ -167,11 +153,11 @@ func TestSharedForgetRemovesAcrossReplicas(t *testing.T) {
 	const inst = "e-down"
 
 	a.Observe(ph, inst)
-	time.Sleep(300 * time.Millisecond)
+	waitForSharedRecord(t, shared, ph, inst, true)
 
 	// 实例下线：A 调用 Forget。
 	a.Forget(inst)
-	time.Sleep(400 * time.Millisecond)
+	waitForSharedRecord(t, shared, ph, inst, false)
 
 	// B 同步后不应再看到这个已下线的实例。
 	if _, err := b.SyncFromShared(ctx); err != nil {
@@ -196,11 +182,10 @@ func TestSharedClearRemovesSharedState(t *testing.T) {
 
 	const ph = "prefix-hash-4"
 	a.Observe(ph, "e1")
-	time.Sleep(300 * time.Millisecond)
+	waitForSharedRecord(t, shared, ph, "e1", true)
 
 	a.Clear()
-	// Clear 里的共享清理是异步的，给它一点时间。
-	time.Sleep(500 * time.Millisecond)
+	waitForSharedRecord(t, shared, ph, "e1", false)
 
 	if _, err := b.SyncFromShared(ctx); err != nil {
 		t.Fatalf("同步失败: %v", err)

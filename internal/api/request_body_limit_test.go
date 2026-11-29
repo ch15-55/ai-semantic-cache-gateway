@@ -42,6 +42,7 @@ func TestMaxRequestBodyValue(t *testing.T) {
 func postChat(s *Server, body string) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer sk-test")
 	s.Handler().ServeHTTP(rec, req)
 	return rec
@@ -60,17 +61,15 @@ func decodeAPIError(t *testing.T, rec *httptest.ResponseRecorder) ErrorResponse 
 // TestRequestBodyLimitRejectsOverLimit 走完整 HTTP 路径，证明配置值真的被用于
 // 读取上限判定，而不是只算出来没人用。
 //
-// 注意状态码是 400 而不是 413：M11 把超限归入错误码 `request_too_large`
-// （ErrBodyTooLarge → ErrTypeInvalidRequest → 400），该 code 值属对外契约，
-// 改动前就是如此，这里只做锁定不作修正。
+// 超限返回 HTTP 413，客户端仍可按 request_too_large 识别错误。
 func TestRequestBodyLimitRejectsOverLimit(t *testing.T) {
 	cfg := testConfig()
 	cfg.Server.MaxRequestBodyBytes = 1024
 	s := testServer(cfg)
 
 	rec := postChat(s, strings.Repeat("a", 2048))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("超过 1024 字节应被拒（400），实际 %d，正文: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("超过 1024 字节应被拒（413），实际 %d，正文: %s", rec.Code, rec.Body.String())
 	}
 	if got := decodeAPIError(t, rec).Error.Code; got != "request_too_large" {
 		t.Fatalf("错误码应为 request_too_large，实际 %q", got)
@@ -100,8 +99,8 @@ func TestDefaultRequestBodyLimitUnchanged(t *testing.T) {
 	s := testServer(testConfig())
 
 	rec := postChat(s, strings.Repeat("a", defaultMaxRequestBody+1))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("未配置时 8 MiB+1 字节应被拒（400），实际 %d", rec.Code)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("未配置时 8 MiB+1 字节应被拒（413），实际 %d", rec.Code)
 	}
 	if got := decodeAPIError(t, rec).Error.Code; got != "request_too_large" {
 		t.Fatalf("未配置时应按默认 8 MiB 判超限（request_too_large），实际 %q", got)
@@ -116,8 +115,8 @@ func TestRequestBodyLimitExactBoundary(t *testing.T) {
 	s := testServer(cfg)
 
 	rec := postChat(s, strings.Repeat("a", (1<<20)+1))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("1 MiB + 1 字节应被拒（400），实际 %d", rec.Code)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("1 MiB + 1 字节应被拒（413），实际 %d", rec.Code)
 	}
 	if got := decodeAPIError(t, rec).Error.Code; got != "request_too_large" {
 		t.Fatalf("1 MiB + 1 字节应报 request_too_large，实际 %q", got)

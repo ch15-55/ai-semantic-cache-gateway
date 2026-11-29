@@ -72,6 +72,7 @@ func closureInvoke(t *testing.T, gateway *httptest.Server, question string, stre
 	t.Helper()
 	body, _ := json.Marshal(map[string]any{"model": "m1", "messages": []map[string]string{{"role": "user", "content": question}}, "temperature": 0, "max_tokens": 128, "stream": stream})
 	req, _ := http.NewRequest(http.MethodPost, gateway.URL+"/v1/chat/completions", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer sk-test")
 	resp, err := gateway.Client().Do(req)
 	if err != nil {
@@ -304,6 +305,7 @@ func TestAnswerClosureCancellation(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, gateway.URL+"/v1/chat/completions", strings.NewReader(string(body)))
+			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", "Bearer sk-test")
 			clientDone := make(chan struct{})
 			go func() {
@@ -381,6 +383,7 @@ func TestAnswerClosureCompleteReplayWaiter(t *testing.T) {
 					t.Fatal(err)
 				}
 				r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body)))
+				r.Header.Set("Content-Type", "application/json")
 				r.Header.Set("Authorization", "Bearer sk-test")
 				exact, err := s.buildLookup("m1", &s.cfg.Load().Models[0], body, parsed, r)
 				if err != nil || !exact.Cacheable {

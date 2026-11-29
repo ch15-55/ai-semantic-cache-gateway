@@ -27,6 +27,11 @@ func TestSemanticRerankQueryPreservesConstraints(t *testing.T) {
 		{"请问：第一行\n第二行", "请问：第一行\n第二行"},
 		{"日志内容请问：5 次", "日志内容请问：5 次"},
 		{"请依据已有知识回答：能退款吗？", "请依据已有知识回答：能退款吗？"},
+		{"请查一下索引 RC075服务的缓存保留时长是多少小时？", "索引 RC075服务的缓存保留时长是多少小时？"},
+		{"能否说明索引 RC075服务的缓存保留时长是多少小时？", "索引 RC075服务的缓存保留时长是多少小时？"},
+		{"想查询索引 RC075服务的缓存保留时长，单位为小时。", "想查询索引 RC075服务的缓存保留时长，单位为小时。"},
+		{"系统不会关闭，没记错吧？", "系统不会关闭，对吗？"},
+		{"如果索引未接通，缓存保留时长是多少小时，是否属实？", "如果索引未接通，缓存保留时长是多少小时，是否属实？"},
 	}
 	for _, tt := range tests {
 		if got := semanticRerankQuery(tt.raw); got != tt.want {
@@ -67,5 +72,35 @@ func TestSemanticRerankQueryMemoUsesActualModelInput(t *testing.T) {
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("exact normalized inputs were not reused: %d", calls.Load())
+	}
+}
+
+func TestSemanticRerankMemoCoalescesOnlyEquivalentCourtesyInputs(t *testing.T) {
+	var calls atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Documents []string
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body.Documents) != 1 {
+			t.Errorf("invalid rerank body: %+v %v", body, err)
+		}
+		calls.Add(1)
+		_, _ = w.Write([]byte(`{"results":[{"index":0,"relevance_score":3}]}`))
+	}))
+	defer server.Close()
+	s := &semanticCache{opts: rerankMemoTestOptions(server)}
+	const query = "索引 RC075 的缓存保留时长是多少小时？"
+	for _, tc := range []struct{ prefix, document string }{
+		{"请查一下", "索引 RC075 的缓存存 24 小时，没记错吧？"},
+		{"能否说明", "索引 RC075 的缓存存 24 小时，是否属实？"},
+		{"请核对", "索引 RC075 的缓存存 48 小时，对吗？"},
+	} {
+		candidates := []semanticCandidate{{entry: semanticEntry{Question: tc.document}}}
+		if err := s.timedRerank(context.Background(), tc.prefix+query, candidates); err != nil || candidates[0].logit != 3 {
+			t.Fatalf("missing score for %q: %v", tc.document, err)
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("expected one shared model computation and one different fact: %d", calls.Load())
 	}
 }

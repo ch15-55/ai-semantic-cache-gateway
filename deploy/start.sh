@@ -175,7 +175,7 @@ if [ "$OK" -eq 1 ]; then
   #   config/config.dev.yaml    → sk-dev-local-only
   #   config/config.review.yaml → sk-review-demo
   echo "  curl -N -X POST http://127.0.0.1:${GATEWAY_PORT}/v1/chat/completions \\"
-  echo "    -H 'Authorization: Bearer sk-dev-local-only' \\"
+  echo "    -H \"Authorization: Bearer \$ROUTECACHE_GATEWAY_KEY\" \\"
   echo "    -H 'Content-Type: application/json' \\"
   echo "    -d '{\"model\":\"qwen2.5-14b-instruct\",\"messages\":[{\"role\":\"user\",\"content\":\"你好\"}],\"stream\":true}'"
   echo "  （上面用的是 config.dev.yaml 的演示密钥；若用 config/config.review.yaml，请换成 sk-review-demo）"

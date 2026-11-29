@@ -67,6 +67,28 @@ func TestSemanticAmbiguousWritebackDefaultAndDiagnosticIndependent(t *testing.T)
 	}
 }
 
+func TestSemanticAmbiguousWritebackSuppressesUnverifiedLookup(t *testing.T) {
+	for _, decision := range []SemanticLookupResult{
+		{Reason: "timeout", Failed: true, TimedOut: true},
+		{Reason: "dependency_error", Failed: true},
+		{Reason: "reranker_breaker_open"},
+		{Reason: "stage2_admission_rejected"},
+	} {
+		t.Run(decision.Reason, func(t *testing.T) {
+			o, in := ambiguousWritebackTestCache(t, true)
+			result := o.semantic.bindAmbiguousWriteback(in, decision)
+			o.StoreSemantic(in, []byte("origin"), "text/plain", result)
+			if len(o.semantic.queue) != 0 {
+				t.Fatal("unverified lookup introduced an L3 profile")
+			}
+			o.StoreSemantic(in, []byte("origin"), "text/plain", decision)
+			if len(o.semantic.queue) != 1 {
+				t.Fatal("a result without the request-local proof changed writeback")
+			}
+		})
+	}
+}
+
 func TestSemanticAmbiguousWritebackPreservesDriftAndEvidence(t *testing.T) {
 	o, in := ambiguousWritebackTestCache(t, true)
 	in.Diagnostic = &SemanticTrace{}
@@ -166,6 +188,12 @@ func TestSemanticAmbiguousWritebackBindsEveryInputDimension(t *testing.T) {
 			changed := in
 			change(&changed)
 			o.StoreSemantic(changed, []byte("origin"), "text/plain", actual)
+			if name == "tools" {
+				if len(o.semantic.queue) != 0 {
+					t.Fatal("tool request entered L3 writeback")
+				}
+				return
+			}
 			if len(o.semantic.queue) != 1 {
 				t.Fatal("changed input incorrectly inherited suppression")
 			}

@@ -23,7 +23,7 @@ import (
 func finalAcceptanceScheduler(t testing.TB, ids ...string) (*Scheduler, *registry.Registry) {
 	t.Helper()
 	_, file, _, _ := runtime.Caller(0)
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "..", "..", "config", "config.final.acceptance.yaml"))
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "testdata", "final_acceptance_routing.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

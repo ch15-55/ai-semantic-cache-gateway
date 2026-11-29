@@ -40,6 +40,57 @@ type retryReleaseAffinity struct {
 	sawUnreleasedWork atomic.Bool
 }
 
+type warmFallbackAffinity struct{}
+
+func (warmFallbackAffinity) PrefixKey([]byte) string { return "shared-prefix" }
+
+func (warmFallbackAffinity) Affinity(_, id string, _ []byte) float64 {
+	if id == "a" {
+		return .95
+	}
+	return 0
+}
+
+func (p warmFallbackAffinity) PrepareAffinity(model string, body []byte) func(string, float64) float64 {
+	return func(id string, _ float64) float64 { return p.Affinity(model, id, body) }
+}
+
+func TestRetryReleasesFailedPrefixWarmupBeforePickingColdReplacement(t *testing.T) {
+	ad := &scriptedAdapter{behaviour: map[string][]scriptedResult{
+		"b": {{status: http.StatusServiceUnavailable}},
+		"c": {{status: http.StatusOK}},
+	}}
+	cfg := &config.Config{Retry: config.RetryConf{RetryUpstream5xx: true}}
+	cfg.Auth.APIKeys = []string{"sk-test"}
+	cfg.Models = []config.ModelConfig{{Name: "m1", BackendModel: "b1", MaxContext: 32768,
+		Endpoints: []config.EndpointConfig{{ID: "a", URL: "http://a", Weight: 1},
+			{ID: "b", URL: "http://b", Weight: 1}, {ID: "c", URL: "http://c", Weight: 1}}}}
+	reg := registry.New(cfg, registry.Options{EWMAAlpha: .5})
+	routingCfg := routing.DefaultConfig()
+	routingCfg.MaxConcurrencyPerInstance = 4
+	routingCfg.AffinityQueueSoftLimit = 2
+	routingCfg.PrefixMaxReplicas = 4
+	routingCfg.AffinityQueueSpill = routing.AffinityQueueSpill{StickySecondary: true, MinReusedTokens: 1, MaxInflight: 3, MaxWaiting: 1}
+	sched, err := routing.NewScheduler(routingCfg, reg, stagePromptEstimator{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sched.Close)
+	sched.SetAffinityProvider(warmFallbackAffinity{})
+	s := New(cfg, nil, ad, routing.NewWeightedRoundRobin())
+	s.EnableScheduler(reg, sched, registry.BreakerConfig{FailureThreshold: 3, SuccessThreshold: 2})
+	for range routingCfg.MaxConcurrencyPerInstance {
+		reg.Get("a").OnRequestStart()
+	}
+	// A has the only observed prefix and no admission slot. B is the
+	// least-loaded cold candidate, and C can take B's failed warmup.
+	reg.Get("c").OnRequestStart()
+	res := doChat(t, s, chatBody)
+	if res.Code != http.StatusOK || ad.calls["a"] != 0 || ad.calls["b"] != 1 || ad.calls["c"] != 1 || sched.TotalReserved() != 0 {
+		t.Fatalf("cold retry got status=%d calls=%v reserved=%d: %s", res.Code, ad.calls, sched.TotalReserved(), res.Body.String())
+	}
+}
+
 // Observe the real retry selection through M7's public provider contract.
 // Checking only inside the second Do misses work released after that Pick.
 func (p *retryReleaseAffinity) Affinity(_, _ string, _ []byte) float64 {
@@ -124,6 +175,7 @@ func TestRetryReleasesOldWorkBeforeNextSelection(t *testing.T) {
 				s.log = accesslog.New(&output, accesslog.LevelInfo)
 				request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
 					strings.NewReader(strings.TrimSuffix(chatBody, "}")+`,"stream":true}`)).WithContext(ctx)
+				request.Header.Set("Content-Type", "application/json")
 				request.Header.Set("Authorization", "Bearer sk-test")
 				writer, done := httptest.NewRecorder(), make(chan struct{})
 				go func() { defer close(done); s.handleChatCompletions(writer, request) }()
@@ -179,6 +231,7 @@ func TestRetryStopsAfterCloseWhenClientOrCandidatesLeave(t *testing.T) {
 			var output bytes.Buffer
 			s.log = accesslog.New(&output, accesslog.LevelInfo)
 			request := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(chatBody)).WithContext(ctx)
+			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Authorization", "Bearer sk-test")
 			writer, done := httptest.NewRecorder(), make(chan struct{})
 			go func() { defer close(done); s.handleChatCompletions(writer, request) }()

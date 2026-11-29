@@ -44,6 +44,26 @@ func putReplayEntry(t *testing.T, store Store, key Key, entry *Entry) {
 	}
 }
 
+func TestPPUCompleteTextGuards(t *testing.T) {
+	base := `{"model":"m1","object":"chat.completion","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":"plain text","reasoning_content":null,"reasoning":"","tool_calls":[ ],"function_call":null}}]}`
+	if !completeStopAnswer([]byte(base)) {
+		t.Fatal("standard empty placeholders must pass")
+	}
+	length := []byte(strings.Replace(base, `"stop"`, `"length"`, 1))
+	if completeStopAnswer(length) || !completeAnswer(length, true) {
+		t.Fatal("length finish escaped the stop-only guard or could not pass the exact guard")
+	}
+	for _, bad := range []string{
+		strings.Replace(base, `"reasoning_content":null`, `"reasoning_content":"let me think"`, 1),
+		strings.Replace(base, `"reasoning":""`, `"reasoning":"private scratchpad"`, 1),
+		strings.Replace(base, `"tool_calls":[ ]`, `"tool_calls":[{"id":"x"}]`, 1),
+	} {
+		if completeAnswer([]byte(bad), true) {
+			t.Fatal("non-text content passed the replay guard")
+		}
+	}
+}
+
 func TestCompleteReplayHistoricalEntries(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		for _, layer := range []string{"L1", "L2"} {
@@ -294,6 +314,85 @@ func TestCompleteReplayLiveBoundary(t *testing.T) {
 	late := o.followCall(ctx, key, &sem, c, &opts)
 	if late.Status != JoinNotApplicable || late.Entry != nil || late.Subscription != nil || late.DeliveryMode != "fanout_bypassed" || o.hits.Load() != hits {
 		t.Fatalf("terminal journal bypassed completed-answer policy: %+v", late)
+	}
+}
+
+func TestCompleteReplayFlightSharesCompletionAndHTTP500(t *testing.T) {
+	for _, outcome := range []string{"leader_canceled", "all_canceled", "upstream_500"} {
+		t.Run(outcome, func(t *testing.T) {
+			o, input, key, sample := replayFixture(t, true)
+			waitCtx, stopWaiters := context.WithTimeout(context.Background(), 3*time.Second)
+			defer stopWaiters()
+			clientCtx, stopLeader := context.WithCancel(waitCtx)
+			defer stopLeader()
+			leader, err := o.Join(clientCtx, key, true, input)
+			if err != nil || leader.Status != JoinLeader || leader.Handle == nil {
+				t.Fatalf("expected leader, got %+v %v", leader, err)
+			}
+			defer leader.Handle.Fail(context.Canceled)
+			const waiters = 8
+			results := make(chan JoinResult, waiters)
+			for range waiters {
+				go func() {
+					waiter, _ := o.Join(waitCtx, key, true, input)
+					results <- waiter
+				}()
+			}
+			flight := o.flightFor(key.String())
+			for flight.waiterCount(key.String()) != waiters && waitCtx.Err() == nil {
+				runtime.Gosched()
+			}
+			if waitCtx.Err() != nil {
+				t.Fatal("waiters did not attach")
+			}
+			if outcome != "upstream_500" {
+				stopLeader()
+				leader.Handle.DetachLeader()
+				if err := leader.Handle.Context().Err(); err != nil {
+					t.Fatalf("leader cancellation stopped active generation: %v", err)
+				}
+			}
+			switch outcome {
+			case "leader_canceled":
+				leader.Handle.Complete(reuseShadowAnswer(sample.GoldAnswer), "application/json", true)
+			case "upstream_500":
+				leader.Handle.FailUpstream500(UpstreamFailure{ContentType: "application/json", Body: []byte("fixture error")})
+			case "all_canceled":
+				stopWaiters()
+				select {
+				case <-leader.Handle.Context().Done():
+				case <-time.After(time.Second):
+					t.Fatal("last waiter did not stop the abandoned generation")
+				}
+				leader.Handle.Fail(context.Canceled)
+			}
+			for range waiters {
+				select {
+				case result := <-results:
+					switch outcome {
+					case "leader_canceled":
+						if result.Status != JoinWaiter || result.Entry == nil {
+							t.Fatalf("waiter did not receive the completed response: %+v", result)
+						}
+					case "upstream_500":
+						if result.Status != JoinUpstreamFailure || result.Failure == nil || string(result.Failure.Body) != "fixture error" || result.Entry != nil {
+							t.Fatalf("waiter did not receive the non-cacheable HTTP 500: %+v", result)
+						}
+					case "all_canceled":
+						if result.Status != JoinNotApplicable {
+							t.Fatalf("canceled waiter received a response: %+v", result)
+						}
+					}
+				case <-time.After(time.Second):
+					t.Fatal("waiter was not released")
+				}
+			}
+			next, err := o.Join(context.Background(), key, true, input)
+			if err != nil || next.Status != JoinLeader || next.Handle == nil {
+				t.Fatalf("new request could not lead immediately: %+v %v", next, err)
+			}
+			next.Handle.Fail(context.Canceled)
+		})
 	}
 }
 

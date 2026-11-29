@@ -2,9 +2,21 @@ package cache
 
 import (
 	"container/list"
+	"slices"
 	"sync"
 	"time"
 )
+
+type AnswerOrigin struct {
+	CascadeTier string `json:"cascade_tier,omitempty"`
+}
+
+func answerOrigin(origin []AnswerOrigin) AnswerOrigin {
+	if len(origin) > 0 {
+		return origin[0]
+	}
+	return AnswerOrigin{}
+}
 
 // Entry 是缓存中的一条记录。
 type Entry struct {
@@ -13,6 +25,7 @@ type Entry struct {
 	Value []byte
 	// ContentType 是原始响应的 Content-Type，回放时一并返回。
 	ContentType string
+	Origin      AnswerOrigin
 	// StoredAt 是写入时间。
 	StoredAt time.Time
 	// ExpiresAt 是过期时间。
@@ -25,6 +38,7 @@ type Entry struct {
 	modelScope       string
 	versionScope     string
 	semanticDelivery *semanticDelivery
+	tags             *tagBinding
 }
 
 // Expired 判断条目是否已过期。
@@ -93,6 +107,7 @@ type lruStore struct {
 	capacity int
 	ttl      time.Duration
 	items    map[string]*list.Element
+	tags     *tagIndex
 	// order 的头部是最新使用，尾部是最久未使用。
 	order *list.List
 
@@ -106,6 +121,22 @@ type lruStore struct {
 type listItem struct {
 	key   string
 	entry *Entry
+}
+
+type hotKey struct {
+	key  string
+	hits int64
+}
+
+func (s *lruStore) hotKeys() []hotKey {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	keys := make([]hotKey, 0, len(s.items))
+	for _, el := range s.items {
+		item := el.Value.(*listItem)
+		keys = append(keys, hotKey{item.key, item.entry.Hits})
+	}
+	return keys
 }
 
 // NewLRUStore 创建进程内 LRU 缓存。
@@ -141,8 +172,7 @@ func (s *lruStore) Get(key string) (*Entry, bool) {
 		// 惰性删除：不额外起清理协程，读取时顺手清掉。
 		// 代价是过期条目会占着容量直到被访问或淘汰，
 		// 但换来的是零后台开销，对本场景更划算。
-		s.order.Remove(el)
-		delete(s.items, key)
+		s.removeLocked(el)
 		s.expired++
 		s.misses++
 		return nil, false
@@ -163,9 +193,19 @@ func (s *lruStore) Set(key string, entry *Entry) error {
 	if s.ttl > 0 && entry.ExpiresAt.IsZero() {
 		entry.ExpiresAt = entry.StoredAt.Add(s.ttl)
 	}
+	if !s.tags.add(key, entry.tags.set()) {
+		return errTagCapacity
+	}
 
 	if el, ok := s.items[key]; ok {
-		el.Value.(*listItem).entry = entry
+		item := el.Value.(*listItem)
+		previous, next := item.entry.tags.set(), entry.tags.set()
+		for _, name := range previous.Names {
+			if previous.Scope != next.Scope || !slices.Contains(next.Names, name) {
+				s.tags.remove(key, tagSet{Scope: previous.Scope, Names: []string{name}})
+			}
+		}
+		item.entry = entry
 		s.order.MoveToFront(el)
 		return nil
 	}
@@ -178,8 +218,7 @@ func (s *lruStore) Set(key string, entry *Entry) error {
 		if oldest == nil {
 			break
 		}
-		s.order.Remove(oldest)
-		delete(s.items, oldest.Value.(*listItem).key)
+		s.removeLocked(oldest)
 		s.evictions++
 	}
 	return nil
@@ -205,8 +244,7 @@ func (s *lruStore) admissionVictim() (string, bool) {
 			}
 			return item.key, true
 		}
-		s.order.Remove(oldest)
-		delete(s.items, item.key)
+		s.removeLocked(oldest)
 		s.expired++
 	}
 }
@@ -216,10 +254,29 @@ func (s *lruStore) Delete(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if el, ok := s.items[key]; ok {
-		s.order.Remove(el)
-		delete(s.items, key)
+		s.removeLocked(el)
 	}
 	return nil
+}
+
+func (s *lruStore) removeLocked(el *list.Element) {
+	item := el.Value.(*listItem)
+	s.tags.remove(item.key, item.entry.tags.set())
+	s.order.Remove(el)
+	delete(s.items, item.key)
+}
+
+func (s *lruStore) deleteTags(tags tagSet) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	deleted := 0
+	for key := range s.tags.members(tags) {
+		if el := s.items[key]; el != nil {
+			s.removeLocked(el)
+			deleted++
+		}
+	}
+	return deleted
 }
 
 // invalidateModelScope 删除属于一个对外模型的本地热点。版本切换时不能
@@ -235,8 +292,7 @@ func (s *lruStore) invalidateModelScope(scope string) int {
 		prev := el.Prev()
 		item := el.Value.(*listItem)
 		if item.entry.modelScope == scope {
-			s.order.Remove(el)
-			delete(s.items, item.key)
+			s.removeLocked(el)
 			removed++
 		}
 		el = prev
@@ -271,8 +327,7 @@ func (s *lruStore) PurgeExpired() int {
 		prev := el.Prev()
 		item := el.Value.(*listItem)
 		if item.entry.Expired(now) {
-			s.order.Remove(el)
-			delete(s.items, item.key)
+			s.removeLocked(el)
 			s.expired++
 			removed++
 		}
@@ -286,6 +341,7 @@ func (s *lruStore) PurgeAll() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := len(s.items)
+	s.tags.clear()
 	s.items = make(map[string]*list.Element, s.capacity)
 	s.order.Init()
 	s.hits, s.misses, s.evictions, s.expired = 0, 0, 0, 0

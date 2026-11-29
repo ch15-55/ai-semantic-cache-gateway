@@ -1,40 +1,4 @@
-# RouteCache Gateway 编排文件
-#
-# 一键拉起**完整可演示**的环境：
-#
-#   gateway     智能网关（缓存 + 前缀亲和 + 指标全部默认开启），对外暴露 8080
-#   mock-a/b    两个**参数完全相同**的模拟 vLLM 后端（对照实验的公平前提）
-#   redis       L2 分布式缓存，让"多级缓存"名副其实（L1 进程内 + L2 跨进程共享）
-#   prometheus  抓取网关指标
-#   grafana     预装看板，开箱即可看到 QPS / P99 / 命中率
-#
-# 用法（从仓库根执行，仓库内路径均保持相对）：
-#   docker compose -f deploy/docker-compose.yml up --build
-#   docker compose -f deploy/docker-compose.yml --profile demo up
-#   docker compose -f deploy/docker-compose.yml --profile routing up
-#   docker compose --env-file deploy/l3-dev.env -f deploy/docker-compose.yml --profile l3 up -d qdrant l3-embedding l3-reranker l3-init
-#   docker compose -f deploy/docker-compose.yml down -v
-#
-# 跨设备规则：构建上下文与挂载源相对本 Compose 文件所在目录解析，
-# 不含盘符、用户名或某台设备的克隆位置。
-#
-# 起好之后：
-#   网关      http://127.0.0.1:8080/healthz
-#   模型列表  http://127.0.0.1:8080/v1/models          （需 Authorization: Bearer sk-docker-demo）
-#   实例状态  http://127.0.0.1:8080/debug/instances
-#   缓存统计  http://127.0.0.1:8080/debug/cache
-#   Grafana   http://127.0.0.1:3000                   （匿名只读，看板已预装）
-#   Prometheus http://127.0.0.1:9090
-#
-# 为什么内置 Mock 后端：
-#   评审环境不保证有 GPU。把 Mock 一起编排进来，评审一条命令就能看到
-#   缓存命中、慢节点降权、熔断摘除等行为，而不需要先部署 vLLM。
-#
-# 早先版本的三个问题（本次修正）：
-#   1. config.docker.yaml 里 cache.enabled=false 且没有 metrics 段，
-#      "一键启动"看到的其实是一个只会转发的网关，缓存那半边能力完全没演示出来；
-#   2. compose 里没有 Redis，L2 只能是进程内的假共享；
-#   3. 没有 Prometheus/Grafana，看板 JSON 有文件却没人用得上。
+# RouteCache v3.0 本机演示。网关与监控端口仅在宿主回环地址发布。
 
 name: routecache-gateway
 
@@ -42,6 +6,7 @@ name: routecache-gateway
 # 对照实验里任何一处参数差异都会让"缓存带来了多少收益"这个问题失去答案。
 x-mock-common: &mock-common
   image: routecache-gateway:latest
+  pull_policy: never
   entrypoint: ["/app/mock-backend"]
   healthcheck:
     test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9001/health"]
@@ -52,113 +17,51 @@ x-mock-common: &mock-common
   networks: [routecache]
 
 services:
-  # ---------------- 可选：本地 L3 语义缓存依赖 ----------------
-  # 仅在 l3 profile 中启动，供 config/config.dev.yaml 的本机 Enforce 验证使用。
-  # CPU 镜像适合功能验收，不用于决赛性能成绩；模型首次启动需要从 Hugging Face 下载。
-  qdrant:
-    image: qdrant/qdrant:v1.15.1
-    container_name: routecache-l3-qdrant
-    profiles: ["l3"]
-    ports:
-      - "6333:6333"
-    volumes:
-      - qdrant-l3-data:/qdrant/storage
+  redis:
+    image: redis/redis-stack-server:7.4.0-v8
+    environment:
+      REDIS_ARGS: "--maxmemory 512mb --maxmemory-policy noeviction"
+    healthcheck:
+      test: ["CMD", "redis-cli", "-e", "FT._LIST"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     networks: [routecache]
 
   l3-embedding:
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
-    container_name: routecache-l3-embedding
     profiles: ["l3"]
-    command: ["--model-id", "BAAI/bge-small-zh-v1.5"]
-    ports:
-      - "18081:80"
-    volumes:
-      - l3-embedding-models:/data
-    networks: [routecache]
-
-  l3-reranker:
-    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.9
-    container_name: routecache-l3-reranker
-    profiles: ["l3"]
-    command: ["--model-id", "BAAI/bge-reranker-base"]
-    ports:
-      - "18082:80"
-    volumes:
-      - l3-reranker-models:/data
-    networks: [routecache]
-
-  # 该一次性任务只初始化 RouteCache 专用 collection。512 是
-  # BAAI/bge-small-zh-v1.5 的向量维度；网关启动探针会再次强校验。
-  l3-init:
-    image: curlimages/curl:8.12.1
-    container_name: routecache-l3-init
-    profiles: ["l3"]
-    command:
-      - /bin/sh
-      - -ec
-      - |
-        until curl -fsS http://qdrant:6333/healthz >/dev/null; do sleep 2; done
-        if curl -fsS http://qdrant:6333/collections/routecache-l3-dev >/dev/null; then
-          # 集合已存在：**只校验契约，不删除也不重建**。
-          # 维度必须与 BAAI/bge-small-zh-v1.5 的 512 维一致，否则网关启动探针会失败；
-          # 那种情况下由人工确认处理，不在这里自动删数据。
-          if curl -fsS http://qdrant:6333/collections/routecache-l3-dev | tr ',' '\n' | grep -q '"size":512'; then
-            echo "collection routecache-l3-dev 已存在且向量维度为 512，沿用现有数据。"
-            exit 0
-          fi
-          echo "collection routecache-l3-dev 已存在，但未找到 512 维向量配置。" >&2
-          echo "它与 BAAI/bge-small-zh-v1.5 的 512 维不匹配；本任务不会自动删除或重建该集合，请人工确认后处理。" >&2
-          exit 1
-        fi
-        curl -fsS -X PUT http://qdrant:6333/collections/routecache-l3-dev \
-          -H 'Content-Type: application/json' \
-          -d '{"vectors":{"size":512,"distance":"Cosine"}}'
-    depends_on:
-      - qdrant
-    networks: [routecache]
-
-  # ---------------- 基础设施 ----------------
-  redis:
-    image: redis:7-alpine
-    container_name: routecache-redis
-    # 演示环境：容量上限 + LRU 淘汰，容量管理交给 Redis 自己，
-    # 网关侧不维护客户端计数（多副本各自计数必然不一致，只会给出错误结论）。
-    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", ""]
+    build:
+      context: ../services/embedding-onnx
+      target: e5
+      args:
+        HF_ENDPOINT: "${ROUTECACHE_HF_ENDPOINT:-https://huggingface.co}"
+    image: routecache-embedding-e5:3.0.0
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2)"]
       interval: 5s
       timeout: 3s
-      retries: 5
+      retries: 15
+      start_period: 15s
     networks: [routecache]
 
-  # ---------------- 网关 ----------------
   gateway:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
+      args:
+        GO_BUILDER_IMAGE: "${GO_BUILDER_IMAGE:-golang:1.27-alpine}"
     image: routecache-gateway:latest
-    container_name: routecache-gateway
-    command:
-      - "-config"
-      - "/app/config/config.docker.yaml"
-      - "-listen"
-      - "0.0.0.0:8080"
+    command: ["-config", "/app/config/config.docker.yaml"]
     environment:
-      # L3 是生产主链路，必须显式提供真实依赖；Compose 在启动前就拒绝缺项。
-      ROUTECACHE_L3_KNOWLEDGE_REVISION: "${ROUTECACHE_L3_KNOWLEDGE_REVISION:?set the L3 knowledge revision}"
-      ROUTECACHE_L3_EMBEDDING_ENDPOINT: "${ROUTECACHE_L3_EMBEDDING_ENDPOINT:?set the embedding endpoint}"
-      ROUTECACHE_L3_EMBEDDING_MODEL: "${ROUTECACHE_L3_EMBEDDING_MODEL:?set the embedding model}"
-      ROUTECACHE_L3_EMBEDDING_API_KEY: "${ROUTECACHE_L3_EMBEDDING_API_KEY:-}"
-      ROUTECACHE_L3_QDRANT_ADDRESS: "${ROUTECACHE_L3_QDRANT_ADDRESS:?set the Qdrant address}"
-      ROUTECACHE_L3_QDRANT_COLLECTION: "${ROUTECACHE_L3_QDRANT_COLLECTION:?set the Qdrant collection}"
-      ROUTECACHE_L3_QDRANT_API_KEY: "${ROUTECACHE_L3_QDRANT_API_KEY:-}"
-      ROUTECACHE_L3_RERANKER_ENDPOINT: "${ROUTECACHE_L3_RERANKER_ENDPOINT:?set the reranker endpoint}"
-      ROUTECACHE_L3_RERANKER_MODEL: "${ROUTECACHE_L3_RERANKER_MODEL:?set the reranker model}"
-      ROUTECACHE_L3_RERANKER_API_KEY: "${ROUTECACHE_L3_RERANKER_API_KEY:-}"
-      # 通过环境变量注入密钥，配置文件里只有占位符。
       ROUTECACHE_API_KEY: "${ROUTECACHE_API_KEY:-sk-docker-demo}"
+      ROUTECACHE_ADMIN_API_KEY: "${ROUTECACHE_ADMIN_API_KEY:-sk-admin-local-only}"
+      ROUTECACHE_L3_ENABLED: "${ROUTECACHE_L3_ENABLED:-false}"
+      ROUTECACHE_L3_RERANKER_ENDPOINT: "${ROUTECACHE_L3_RERANKER_ENDPOINT:-}"
+      ROUTECACHE_L3_RERANKER_API_KEY: "${ROUTECACHE_L3_RERANKER_API_KEY:-}"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:${ROUTECACHE_PORT:-8080}:8080"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       redis:
         condition: service_healthy
@@ -166,19 +69,12 @@ services:
         condition: service_healthy
       mock-b:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
-      interval: 15s
-      timeout: 3s
-      retries: 3
-      start_period: 5s
     restart: unless-stopped
     networks: [routecache]
 
   # ---------------- 两个参数完全一致的模拟后端 ----------------
   mock-a:
     <<: *mock-common
-    container_name: routecache-mock-a
     # 注意：每个参数必须各自占一行（块序列），不能写成
     #   - "-addr", "0.0.0.0:9001"
     # 那种"块序列里塞 flow 标量"的写法在 YAML 里是非法的，
@@ -218,7 +114,6 @@ services:
 
   mock-b:
     <<: *mock-common
-    container_name: routecache-mock-b
     # 与 mock-a **逐字相同**：对照实验必须让两个实例对等，
     # 否则动态调度会天然占优，测出的"提升"里混进了"选得更聪明"。
     command:
@@ -253,7 +148,6 @@ services:
   # "两个对等实例 + 缓存对照"才是主场景；异构集群是另一个独立实验。
   mock-slow:
     <<: *mock-common
-    container_name: routecache-mock-slow
     profiles: ["routing"]
     command:
       - "-addr"
@@ -275,20 +169,20 @@ services:
 
   # ---------------- 监控 ----------------
   prometheus:
-    image: prom/prometheus:latest
-    container_name: routecache-prometheus
+    image: prom/prometheus:v3.13.5
+    profiles: ["monitoring"]
     volumes:
       - "./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro"
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     depends_on:
       - gateway
     networks: [routecache]
 
   grafana:
-    image: grafana/grafana:latest
-    container_name: routecache-grafana
+    image: grafana/grafana:12.4.2
+    profiles: ["monitoring"]
     environment:
       # 演示环境：匿名只读，免登录即可看板；生产部署请改成账号密码。
       GF_AUTH_ANONYMOUS_ENABLED: "true"
@@ -301,7 +195,7 @@ services:
       - "./grafana/dashboards/routecache-dashboard.json:/var/lib/grafana/dashboards/routecache.json:ro"
       - grafana-data:/var/lib/grafana
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - prometheus
     networks: [routecache]
@@ -312,7 +206,7 @@ services:
   # 目的是让评审不必自己准备压测脚本就能看到效果。
   demo-loadgen:
     image: routecache-gateway:latest
-    container_name: routecache-demo-loadgen
+    pull_policy: never
     entrypoint: ["/bin/sh", "-c"]
     profiles: ["demo"]
     command:
@@ -324,22 +218,23 @@ services:
           sleep 2
         done
         echo "复位缓存与实例状态..."
-        wget -qO- --header="Authorization: Bearer $${ROUTECACHE_API_KEY:-sk-docker-demo}" \
-          --post-data="" "http://gateway:8080/debug/cache?action=reset" >/dev/null || true
-        wget -qO- --header="Authorization: Bearer $${ROUTECACHE_API_KEY:-sk-docker-demo}" \
-          --post-data="" "http://gateway:8080/debug/instances?action=reset" >/dev/null || true
+        wget -S -O /dev/null --header="Authorization: Bearer $${ROUTECACHE_ADMIN_API_KEY}" \
+          --post-data="" "http://gateway:8080/debug/cache?action=reset"
+        wget -S -O /dev/null --header="Authorization: Bearer $${ROUTECACHE_ADMIN_API_KEY}" \
+          --post-data="" "http://gateway:8080/debug/instances?action=reset"
         echo ""
         echo "===== 开环 30 req/s，40s（50% 重复请求）====="
-        /app/loadgen -url http://gateway:8080 -key $${ROUTECACHE_API_KEY:-sk-docker-demo} \
+        /app/loadgen -url http://gateway:8080 -key "$${ROUTECACHE_API_KEY}" \
           -label docker-demo -concurrency 64 -duration 40s -warmup 8s \
           -repeat-ratio 0.5 -dataset-size 100 -max-tokens 48 -system-prompt-repeats 30 \
-          -tenant benchmark -rps 30 -csv /tmp/demo.csv
+          -tenant benchmark -rps 30 -out-dir /tmp/routecache-demo -csv /tmp/demo.csv
         echo ""
         echo "===== 缓存统计 ====="
-        wget -qO- --header="Authorization: Bearer $${ROUTECACHE_API_KEY:-sk-docker-demo}" \
+        wget -qO- --header="Authorization: Bearer $${ROUTECACHE_API_KEY}" \
           "http://gateway:8080/debug/cache"
     environment:
       ROUTECACHE_API_KEY: "${ROUTECACHE_API_KEY:-sk-docker-demo}"
+      ROUTECACHE_ADMIN_API_KEY: "${ROUTECACHE_ADMIN_API_KEY:-sk-admin-local-only}"
     depends_on:
       gateway:
         condition: service_healthy
@@ -352,6 +247,3 @@ networks:
 volumes:
   prometheus-data:
   grafana-data:
-  qdrant-l3-data:
-  l3-embedding-models:
-  l3-reranker-models:

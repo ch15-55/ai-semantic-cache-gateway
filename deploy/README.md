@@ -18,9 +18,9 @@
 
 | 路径 | 用途 |
 | --- | --- |
-| `Dockerfile` | 多阶段构建，产出静态二进制（gateway / mock-backend / loadgen / baseline） |
+| `Dockerfile` | 多阶段构建，产出静态二进制（gateway / cockpit / mock-backend / loadgen / baseline） |
 | `docker-compose.review.yml` | **评审默认入口**：网关 + 两个对等 Mock + Redis，L3 关闭 |
-| `docker-compose.yml` | 严格 L3 部署：L3=enforce，强制注入 L3 依赖；另有 routing / demo / l3 profile |
+| `docker-compose.yml` | v3.0 Redis Stack + E5 ONNX + 网关，可启用外部 Qwen 判等 |
 | `start.ps1` / `start.sh` | Windows / Linux·macOS 本地启动（Mock ×2 + 网关，不经容器） |
 | `prometheus/prometheus.yml` | 抓取网关与 Mock 后端的指标 |
 | `grafana/provisioning/` | Grafana 数据源与看板自动装载配置 |
@@ -155,85 +155,41 @@ docker compose -f deploy/docker-compose.review.yml down -v
 
 ---
 
-## 二、显式 L3 入口（需要额外依赖，未默认开启）
+## 二、v3.0 容器编排
 
-> ⚠️ **本节流程本轮只做了静态核对，没有在本机实际启动验证**（语义模型需要联网下载，
-> 成本高且与默认评审入口无关）。凡标「未验证」处均为此。
+```bash
+docker compose -f deploy/docker-compose.yml config
+docker compose -f deploy/docker-compose.yml up -d --build --wait
+curl -fsS http://127.0.0.1:8080/healthz
+```
 
-### 1. 会发生什么
+默认无需环境文件，启动 Redis Stack、网关和两个 Mock。已有镜像时可用 `up -d --wait --no-build --pull never` 离线启动。
+使用 `--profile l3` 同时启动 Multilingual E5 Small ONNX。已有镜像时可用 `--no-build --pull never`。
+Redis Stack 提供 L2 与 L3 向量索引，E5 容器提供 384 维向量。网关只发布到宿主回环地址，
+默认用演示密钥访问，L3 默认关闭。构建会校验固定版本的 E5 ONNX 和 tokenizer 的 SHA-256。
 
-| 项目 | 值 |
+| 设置 | 默认值和用途 |
 | --- | --- |
-| 需要下载的模型 | `BAAI/bge-small-zh-v1.5`（Embedding，**512 维**）与 `BAAI/bge-reranker-base`（Reranker） |
-| 模型服务 | Hugging Face TEI **CPU** 镜像 `cpu-1.9`（不是 GPU） |
-| 向量库 | Qdrant `v1.15.1`，collection 名 `routecache-l3-dev`，**向量维度 512**，距离 Cosine |
-| 网络 | 首次启动需访问 Hugging Face 下载模型（国内网络可能需要镜像或预热） |
-| 磁盘 | 模型权重落在两个具名卷里（`l3-embedding-models` / `l3-reranker-models`），量级为百 MB～GB |
-| 内存 | 两个 CPU 推理服务常驻，内存占用显著高于默认入口 |
+| `ROUTECACHE_PORT` | `8080`，宿主回环端口 |
+| `GO_BUILDER_IMAGE` | `golang:1.27-alpine`，可指向已预载的离线构建镜像 |
+| `ROUTECACHE_HF_ENDPOINT` | `https://huggingface.co`，首次构建时的模型镜像源 |
+| `ROUTECACHE_API_KEY` / `ROUTECACHE_ADMIN_API_KEY` | 回环演示值，部署到共享环境时分别注入业务和管理密钥 |
+| `ROUTECACHE_L3_RERANKER_ENDPOINT` | 启用 L3 时设置为容器可达的 Qwen 判等服务 `/rerank` |
+| `ROUTECACHE_L3_RERANKER_API_KEY` | 按判等服务的认证要求注入 |
 
-**Embedding 模型、向量维度与 Reranker 的对应关系不能混**：
-`bge-small-zh-v1.5` 决定 512 维，collection 必须是 512 维；
-`bge-reranker-base` 只负责 Top-N 交叉重排，不产生向量。
-换 Embedding 模型就必须换维度并重建 collection，否则网关启动探针会直接失败。
-
-TEI 用的是 CPU 镜像，只用于**正确性与 L3 命中验证**，
-**不得用它的性能数据申报成绩**（见 `docs/interfaces/deploy.md`）。
-
-### 2. 宿主机地址 vs Compose 内部地址
-
-| 对象 | Compose 内部地址（容器间用） | 宿主机地址（本机 curl 用） |
-| --- | --- | --- |
-| Embedding | `http://l3-embedding:80/v1/embeddings` | <http://127.0.0.1:18081> |
-| Reranker | `http://l3-reranker:80/rerank` | <http://127.0.0.1:18082> |
-| Qdrant | `http://qdrant:6333` | <http://127.0.0.1:6333> |
-
-`deploy/l3-dev.env` 里写的是**内部地址**（网关容器按它访问）；
-宿主机自查用右列。**容器里不能用 127.0.0.1 指代别的容器**。
-
-### 3. 启动顺序：先依赖与 collection，再启动网关
+Qwen2.5-1.5B 判等侧车就绪后，可用以下命令启用 L3。示例端点指向宿主机的 8102 端口，
+侧车须监听容器可达的地址。Redis 向量索引由网关建立。
 
 ```bash
-# 第 1 步：只起 L3 依赖与一次性建集合任务（此时网关还没起）
-docker compose --env-file deploy/l3-dev.env -f deploy/docker-compose.yml --profile l3 \
-  up -d qdrant l3-embedding l3-reranker l3-init
-
-# 第 2 步：确认依赖与 collection 真的就绪（这一步不能跳）
-docker compose --env-file deploy/l3-dev.env -f deploy/docker-compose.yml --profile l3 ps
-curl -fsS http://127.0.0.1:6333/collections/routecache-l3-dev
-curl -fsS http://127.0.0.1:18081/health
-curl -fsS http://127.0.0.1:18082/health
-
-# 第 3 步：确认就绪后才启动网关
-docker compose --env-file deploy/l3-dev.env -f deploy/docker-compose.yml --profile l3 \
-  up -d --build --wait gateway
+docker compose --env-file deploy/l3-dev.env -f deploy/docker-compose.yml --profile l3 up -d --build --wait
 ```
 
-**为什么必须分两步**：网关在监听前会调用 M8 的 `ProbeSemantic`，
-用固定探针校验 Embedding、Qdrant collection 与 Reranker，
-任一未就绪就**退出码 1 拒绝监听**（`启动失败: L3 依赖就绪检查失败: ...`），
-不会"静默降级后假装 L3 已启用"。先起依赖再起网关，就是为了让这一步探针第一次就通过。
-
-**collection 契约**：`l3-init` 只在 collection 不存在时创建（512 维 / Cosine）；
-**已存在时只校验、不删除也不重建**——维度不符会明确报错退出，交由人工判断。
-不要用 `down -v` 去"修"一个维度不对的 collection，那会连同已有数据一起删掉。
-
-### 4. 功能冒烟与性能验收分开
-
-| 目的 | 做法 | 能得出什么 |
-| --- | --- | --- |
-| **功能冒烟** | 启动后发带 `X-Cache-Status` / `X-Cache-Layer` 的请求，检查 L3 语义命中确实出现 | L3 链路可用（Embedding → Qdrant → Reranker → 门控 → 回放） |
-| **性能验收** | 独立的压测流程与协议（见 `tests/` 下对应脚本） | 性能数字 |
-
-**功能冒烟的命中不等于性能达标**；反过来，CPU 镜像上的时延也不能代表真机。
-两者必须分别陈述，不得混用。
-
-### 5. 停止
+可选 `monitoring` profile 启动 Prometheus 和 Grafana，`routing` 加入异构慢节点，
+`demo` 运行 Mock 开环负载。实际 PPU 配置见 [PPU 32K 主模板](../config/config.ppu32k.example.yaml)。
 
 ```bash
-docker compose --env-file deploy/l3-dev.env -f deploy/docker-compose.yml --profile l3 down
+docker compose -f deploy/docker-compose.yml down
 ```
-
----
 
 ## 三、本地启动（不经容器，Windows / Linux·macOS）
 
@@ -284,5 +240,30 @@ docker compose -f deploy/docker-compose.review.yml up -d --build --wait
 `Dockerfile` 内的 `COPY` 源路径也是构建上下文相对路径。上述写法不包含设备专属绝对路径；
 若从仓库根以外的位置调用，只需把 `-f` 后的文件位置传对，无需改 Compose 文件。
 
-镜像里只有三份脱敏配置：`config.example.yaml`、`config.docker.yaml`、`config.review.yaml`。
+镜像包含示例、容器、评审、PPU 32K 模板及 `semantic-guard-default.yaml`。
 它们都只含占位符与演示密钥，**不含任何真实密钥或本机路径**。
+
+## vLLM 原生 KV 事件
+
+在引擎端开启 ZMQ KV 事件并为目标实例设置 `kv_events_url`。每个引擎或数据并行 rank 启动一个桥接进程。示例假设桥接和引擎运行在同一主机，并监听回环地址。
+
+```sh
+python -m pip install pyzmq msgpack
+python deploy/vllm_kv_events_bridge.py --endpoint tcp://127.0.0.1:5557 --topic kv --rank 0 --instance origin-0 --model qwen27b --port 8115
+```
+
+网关 `prefix.kv_events.enabled` 设置为 `true`，端点订阅 `http://127.0.0.1:8115/events` 或 `/events.ndjson`。桥接按原生 PUB 的 topic、8 字节大端序号和 MessagePack 载荷解码。可加 `--replay-endpoint` 读取 vLLM 的可选回放缓冲。有完整连续回放时修复缺口，否则清理已有确认库存并从之后观测到的事件重建。断连时结束 HTTP 流以触发网关回退，重连后用新库存同步。桥接只投递 GPU 或未标注介质的事件，适用于单发布流的原生哈希集合。
+
+桥接默认只绑定回环。跨主机部署在内网加密代理内，并由代理做鉴权。可用 `ROUTECACHE_KV_BRIDGE_TOKEN` 限制直接订阅，当前网关只为同源事件 URL 转发后端凭据。桥接结果用于[原生块驻留观测](../docs/interfaces/prefix.md)，亲和加权仍使用网关的文本前缀目录。
+
+运行 `python -m unittest deploy/test_vllm_kv_events_bridge.py` 从真实 ZMQ PUB 测到 Go 订阅端。可用 `ROUTECACHE_GO_BIN` 指定离线工具链和 `ROUTECACHE_KV_BRIDGE_RECEIPT` 保存机器回执。
+
+### vLLM 0.10.2 原生块请求对齐
+
+在 V1 引擎与桥接器设置相同的非空 `PYTHONHASHSEED`。两端使用相同的模型修订、聊天模板、块大小和哈希算法。桥接器启用 `--tokenizer <本机模型目录> --block-size 16 --hash-algo sha256_cbor --revision <cache_revision>`，使用包含 Transformers 和 CBOR2 的离线 Python 环境。 `sha256` 使用引擎相同的 Python pickle 协议。引擎若启用 64 位整数发布格式，桥接器同时使用 `--int-block-hashes`。 [vLLM 0.10.2 原生块算法](https://github.com/vllm-project/vllm/blob/v0.10.2/vllm/v1/core/kv_cache_utils.py)
+
+模型端点的 `kv_events_url` 指向各自的事件流。网关设置 `prefix.kv_events.native_hasher_url` 为同修订桥的环回 `http://127.0.0.1:8115/v1/native-blocks`。配置鉴权的桥接器可通过 `native_hasher_token` 提供同一 Bearer 凭据。普通文本聊天在请求时计算块链，仅连续驻留的原生块进入确认权重。未配置 tokenizer、模板不支持、服务超时、模型或修订不匹配均沿用软目录。
+
+工具请求仅对真机逐块验证过的 Qwen2.5 默认聊天模板启用原生哈希。引擎用 `--enable-auto-tool-choice --tool-call-parser hermes`，桥接器使用同一 tokenizer。支持 `function` 定义、函数调用历史和文本工具结果。含自定义模板、多模态、未核对的工具选择模式或超出限制的 schema 时按软目录选点。
+
+PPU 32K 模板默认使用多语言 E5。切换为 BGE 时，设置 `L3_EMBEDDING_MODEL_NAME=BAAI/bge-small-zh-v1.5` 与 `L3_EMBEDDING_LANGUAGE_MODE=monolingual`，并连接相应 Embedding 端点。

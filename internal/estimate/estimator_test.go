@@ -28,8 +28,8 @@ func TestEstimateChineseHigherThanEnglish(t *testing.T) {
 	zh := strings.Repeat("中", 100)
 	en := strings.Repeat("a", 100)
 
-	zhTokens := estimateText(zh)
-	enTokens := estimateText(en)
+	zhTokens := TextTokens(zh)
+	enTokens := TextTokens(en)
 
 	if zhTokens <= enTokens {
 		t.Errorf("100 个中文字符应比 100 个英文字符估算出更多 token：中文 %d，英文 %d",

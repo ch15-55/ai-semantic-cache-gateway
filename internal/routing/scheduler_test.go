@@ -2,10 +2,12 @@ package routing
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"maas-smart-gateway/internal/config"
+	"maas-smart-gateway/internal/estimate"
 	"maas-smart-gateway/internal/registry"
 )
 
@@ -27,6 +29,41 @@ func buildRegistry(t *testing.T, maxCtx int, ids ...string) *registry.Registry {
 		}},
 	}
 	return registry.New(cfg, registry.Options{EWMAAlpha: 0.5})
+}
+
+func TestPPUContextHardRatioWithChinesePrompt(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		ratio float64
+		size  int
+		allow bool
+	}{
+		{"default", DefaultConfig().ContextHardRatio, 30000, false},
+		{"ppu_32k", 1.25, 30000, true},
+		{"well_over_limit", 1.25, 43000, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := DefaultConfig()
+			cfg.ContextHardRatio = tc.ratio
+			s, err := NewScheduler(cfg, buildRegistry(t, 32768, "origin"), estimate.New())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(s.Close)
+			body := []byte(`{"messages":[{"role":"user","content":"` + strings.Repeat("档", tc.size) + `"}],"max_tokens":128}`)
+			view, decision, lease, err := s.Pick("m1", body)
+			if tc.allow {
+				if err != nil || view.ID != "origin" || len(decision.Rejected) != 0 {
+					t.Fatalf("eligible prompt rejected: %v %+v", err, decision)
+				}
+				lease.Cancel()
+				return
+			}
+			if err != ErrContextLengthExceeded || len(decision.Rejected) != 1 || decision.Rejected[0].Reason != ReasonContextFull {
+				t.Fatalf("expected a context rejection: %v %+v", err, decision)
+			}
+		})
+	}
 }
 
 func newTestScheduler(t *testing.T, reg *registry.Registry, tokens int) *Scheduler {

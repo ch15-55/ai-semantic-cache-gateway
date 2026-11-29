@@ -1,5 +1,33 @@
 # 接口文档 · M11 接入层
 
+## 受控配置热更新与流式脱敏
+
+### `POST /admin/config/reload`
+
+使用 `auth.admin_api_keys`。无凭据返回 401，普通业务密钥返回 403。空请求体或 `{"source":"file"}` 重读启动配置。请求体也可以直接提交完整 YAML、JSON，或使用 `{"patch":{...}}` 提交受控补丁。补丁递归合并对象，列表整体替换，`null` 删除可选值。请求体提交的配置在进程内有效。
+
+提交前校验完整配置，配置非法或包含需重启的改动时返回 400。启动配置文件无法读取时返回 500。失败不发布配置，`generation` 保持原值。成功返回 `{"status":"reloaded","generation":2,"changed_sections":["routing"],"inflight_preserved":true}`。启动代次为 1，每次成功提交递增一次。已经建立的 SSE 连接会继续完成交付，后续入口读取新策略。既有 `POST /admin/reload` 仍可从文件更新模型拓扑，响应结构沿用原契约。
+
+### 生成内容脱敏
+
+Chat、Responses 和 Messages 共享生成输出脱敏。流式处理在规范化的 Chat SSE 事件上识别跨增量的敏感内容，正文和思考轨分别处理。内建规则可识别夹有零宽格式字符的敏感串，自定义规则匹配原始字符。终止前输出尚待判定的尾部，协议转换器接收已脱敏的数据。脱敏后的生成结果进入缓存。缓存键和语义缓存范围包含规则版本，启用或切换规则会进入对应的缓存命名空间。
+
+## Responses、Messages 与工具结果
+
+`server.protocols.openai_responses` 和 `server.protocols.anthropic_messages` 分别注册 `POST /v1/responses` 和 `POST /v1/messages`。两者使用聊天入口的业务鉴权、租户配额、缓存和路由。Messages 同时接受 `x-api-key` 和 `Authorization: Bearer …`。两种响应都保留原有 `X-Cache-Status`、`X-Cache-Layer` 和 `X-Request-Id`。
+
+- Responses 接受字符串、单项对象或数组形态的 `input`，支持文本、图像 URL、历史函数调用及字符串工具结果。`instructions` 进入系统消息，`max_output_tokens` 映射到上游的 `max_tokens`，`reasoning.effort` 映射到 `reasoning_effort`。响应使用 `response` 对象。文本流发送 `response.created`、输出项及正文增量、正文完成和 `response.completed`。生成达到上限时发送 `response.incomplete`。依赖服务端状态的 `previous_response_id`、托管工具和需上游摘要 API 的 `reasoning.summary` 返回 400。[OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create) · [Responses SSE](https://developers.openai.com/api/reference/resources/responses/streaming-events)
+- Messages 接受字符串或文本块数组的 `system`，支持消息中的文本、Base64 或 URL 图像、函数型工具和字符串或文本块工具结果。`max_tokens` 必填。响应使用 `message` 对象。流依次发送 `message_start`、内容块的 start/delta/stop、`message_delta` 和 `message_stop`。[Anthropic Messages SSE](https://platform.claude.com/docs/en/build-with-claude/streaming)
+- 两个适配器透传上游显式提供的思考文本。Responses 使用 reasoning 输出项，Messages 使用 thinking 块。函数调用参数在终止事件前输出完整 JSON。适配器的单次上游响应解析上限为 16 MiB。
+- 已缓存的 Chat、Responses 和 Messages 回放支持 `X-RouteCache-Include-Reasoning: false`。启用双轨观测后，非流式使用 `X-RouteCache-Reasoning-TTFT-MS` 与 `X-RouteCache-Content-TTFT-MS` 响应头，流式在读完响应体后通过同名 HTTP trailer 读取。
+- `POST /v1/tools/cache/lookup` 和 `POST /v1/tools/cache/store` 仅在工具结果缓存启用后注册。请求包含 `tool_name`、`arguments` 及可选 `annotations`、`x-read-only`、`tags`。写入还需要 `result`，支持任意 JSON 值。成功写入返回 `{"outcome":"stored"}`，查找返回 `{"outcome":"miss"}` 或带 `result` 的 `{"outcome":"hit"}`。不符合只读策略时返回 HTTP 403 和 `denied_write`。标签作废回执增加 `tool_result_deleted`（删除量非零时）和 `layer_outcomes.tool_result`。
+
+### 工程化配置
+
+- 入口一次读取当前模式。 `baseline` 走加权轮询，`router_only` 走动态路由，`full` 打开已装配的缓存。模式切换立即作用于新请求。
+- `strict_completion` 校验原始 SSE 终止帧，实时订阅者仍能接收源流。截断响应不参与合并后的完整回放或缓存写入。
+- 已配置首包超时时，网关收到首个完整 SSE 数据事件后解除该期限，原字节继续交付。期限内失败可按预算换节点一次。 `cache_writeback` 记录排队或放弃。
+
 2026-11-13 语义交付热度确认：向 M8 SemanticInput.DeliveryContext 传入 HTTP r.Context，保持原查询预算 context 独立。在 recordCacheHit 的完整回放写入返回后调用 Entry.CompleteSemanticDelivery，写成功传 true、错误及兜底传 false。M8 私有回执负责幂等和未选择结果的 context 结束回收。HTTP 协议和既有成功/错误统计口径保持，确认仅表示服务端写入成功。
 
 2026-11-13：仅 `execution_core=staged` 且显式 `overlap_upstream=true` 时，本地规划通知改为非阻塞消费后启动唯一上游；已完成查询直接消费，未收到真实通知则记 `unknown`，不伪造候选或 MISS。新增无正文标量 `request_execution_staged_overlap=true` 标明该路径。上游响应头先到不取消仍在原预算内的完整 M8 查询；未决期间不输出正文或启动重试。完整合法 HIT 仍可胜出，沿原生成取消、同步 Response.Close、真实工作释放及 Join 回放顺序收口；完整 MISS/失败/原预算超时复用同一次 Do。Score/margin、完整证明与最终围栏、查询预算和真实故障归因均不变。未开启 overlap 的 staged、modular、legacy 语义不变；此修复不声称未复验的延迟收益。
@@ -36,6 +64,20 @@
 | 其他一切路径 | ❌ 越界 |
 
 ## 对外接口
+
+完整回放的 leader 断开后，已加入的等待者仍可接收同一次完整生成。上游最终 HTTP 500 共享给该批等待者，记录为缓存 MISS。流式上游提前 EOF 时，已提交的 SSE 响应追加 `upstream_stream_broken` 错误事件并结束。源流缺失终止标记时不会发送终止标记或写入缓存。
+
+L3 精确未命中后，入口按请求模型读取网关路由队列。若该模型有等待请求、重排器可用且配置了弹性预算，API 将该次查询预算传给 M8 并设置同步子上下文期限。启用预算时，访问日志记录 semantic_overload_query_budget_ms 和 semantic_overload_sync_budget_ms。
+
+流式启动截止覆盖上游派发至第一个完整 SSE data 事件。未取得响应头的超时计入上游实例故障，可按现有重试预算换节点。HTTP 200 响应头之后等待首事件超时释放连接和在途工作，返回 HTTP 503、`backend_overloaded` 与 `Retry-After`，访问日志记录 `upstream_failure_scope=upstream_prefill`。
+
+客户端取消、下游写入或 Flush 失败、网关排队拒绝和响应头后的首事件超时只释放在途资源和半开凭据。上游 HTTP 429 和 JSON `error.code=backend_overloaded` 的 HTTP 503 也按容量拒绝归账。其余上游 5xx、连接异常、响应头前超时和独立的流读取异常仍按实例故障归账。使用 `live_fanout` 时由共享流的 context 判断上游是否因最后一个订阅者离开而取消，仍有订阅者时会独立结算该次推理。
+
+Outlier 成功样本与半开探活都使用实际适配器调用至上游首个可见内容的 TTFT。非流式响应、未观测到首字和等待 L3 结果后才读取的上游流仅结算可确认的结果。低于队列第一输入边界的非重叠流式请求登记响应头等待，成功收到流式响应头或尝试结束即释放登记。
+
+全局 `gateway.max_concurrency` 满额时返回 HTTP 429，响应码为 `rate_limit_exceeded`，并设置 `Retry-After: 1`。访问日志记录 `rate_limit_dimension=gateway_concurrency`。实例并发过载与网关排队超时仍按 HTTP 503 处理。
+
+严格 SSE 入库允许 vLLM 的 `prompt_text`、`prompt_token_ids`、`stop_reason` 和 `token_ids` 以 JSON `null` 出现。带实际值的这些元数据随源流交付，跳过普通文本缓存重建。
 
 ### L3 完整判定（2026-11-16）
 
@@ -101,7 +143,9 @@ candidate_scores[].capacity_observation；未开启完整决策日志时不自�
 ### 安全与控制面一致性修复（2026-11-11）
 
 - `/debug/affinity`、`/debug/ratelimit` 按既有路由契约使用管理鉴权。`allow_admin_with_api_key` 仅允许回落到实际配置的业务密钥；匿名业务模式不能成为管理权限来源，未配置任何可用密钥时管理面仍关闭。
-- 未配置的请求模型不进入持久的 Prometheus `model` 标签；拒绝请求使用既有 `unknown` 维度计量，已配置模型继续正常计量。请求体超限的访问日志/指标状态与既有 HTTP 400 `request_too_large` 保持一致。
+- 未配置的请求模型不进入持久的 Prometheus `model` 标签；拒绝请求使用既有 `unknown` 维度计量，已配置模型继续正常计量。请求体超限返回 HTTP 413 和 `request_too_large`。
+- 三个推理入口要求 `Content-Type: application/json`（支持 UTF-8 参数）。缺失或错误返回 415。非法 UTF-8、重复 JSON 键、空消息数组及明确指定的非正生成 token 限额返回 400。上传超过 `server.read_body_timeout_ms` 返回 408，读取完成后清除上传截止时间。
+- 物理 PD 的 TTFT 快丢在首次发往后端前生效。已经派发 Prefill 的请求按原优先级、有界队列窗口和客户端取消规则继续 Decode 或统一池回退，SLO 使用实际交付时间计量。
 - `/admin/models` POST 沿用 `server.max_request_body_bytes`（未配置时8MiB），只接受一个完整 JSON 文档；尾随文档和超限请求在状态变更前拒绝。新增/更新后整组拓扑通过 M0 `NormalizeModels`，包含全局 endpoint ID、URL、适配器、上下文及数值校验和兼容默认值，成功后才更新版本围栏、注册中心与配置视图。POST/DELETE/reload 控制面操作串行，防止并发覆盖丢更新；业务请求仍读取原子配置快照。
 - 请求 panic 在 HTTP 尚未提交时返回既有 `internal_error` / HTTP 500；已提交的响应不拼接额外 JSON。日志只记录 panic 类型，不持久化可能含提示词或凭据的 panic 值。提交跟踪保留原有 Flusher 能力和 ResponseController 的连接/写截止访问。
 - M8 参数解析失败时继续既有 failure-open 回源契约，但不查/写缓存；错误类型的生成参数不得命中或覆盖同提示词的合法缓存结果。
@@ -152,7 +196,7 @@ HIT 选择会真实取消生成 context，等待同步 `Adapter.Do` 返回，并
 
 M8 `SemanticEnabled` 为 false 时不构造语义输入，保留精确层与策略门控；开启和 shadow 模式仍传完整原输入。
 
-M11 将本请求最终的完整 `SemanticLookupResult` 保存为局部值，并随 `streamCacheCtx` 传入流式收尾；流式与非流式的 `StoreSemantic` 均显式携带该结果。M8 在默认关闭的 `cache.l3.suppress_ambiguous_writeback` 开启后，校验同一实例、完整输入身份及最终 enforce `low_margin` MISS，再决定抑制新语义入队。M11 不从诊断日志推导准入，不共享跨请求状态；后端完整响应、L1/L2 写入和原流式终结条件保持原样。无参数旧调用继续兼容，但不具备本请求策略覆盖。
+M11 将本请求最终的完整 `SemanticLookupResult` 保存为局部值，并随 `streamCacheCtx` 传入流式收尾；流式与非流式的 `StoreSemantic` 均显式携带该结果。M8 在默认关闭的 `cache.l3.suppress_ambiguous_writeback` 开启后，校验同一实例、完整输入身份及最终 enforce 查找结论，再决定抑制新语义入队。M11 不从诊断日志推导准入，不共享跨请求状态；后端完整响应、L1/L2 写入和原流式终结条件保持原样。无参数旧调用继续兼容，但不具备本请求策略覆盖。
 
 缓存与前缀亲和共享的规范化消息临时表按请求体SHA256区分，同时复用该请求的M9前缀哈希（包括空结果）。业务handler在结束（含精确命中、错误、取消与panic展开）时删除消息及哈希。容量达到4096时只跳过新条目的保留，不清空在途条目；释放后可重新接纳。已返回的只读切片继续有效；相同请求并发时，某个handler删除共享项后，其他reader可重新构造相同规范化字节及前缀哈希。该表只复用计算，不保存答案，不改变M8规范化或M9前缀哈希规则。辅助/诊断调用同样受4096项容量上界约束。
 
@@ -266,6 +310,7 @@ func New(cfg *config.Config, log *accesslog.Logger, adapter backend.Adapter, sel
 | `GET /metrics` | **无**（标准实践是网络层隔离） | Prometheus 抓取。**仅 `EnableMetrics` 后注册** |
 | `GET/POST/DELETE /admin/models` | 管理密钥 | 运行时模型管理 |
 | `POST /admin/reload` | 管理密钥 | 从配置文件声明式热加载拓扑 |
+| `POST /admin/cache/invalidate-tags` | 管理密钥 | 按已确认的租户和标签定向清理缓存，返回分层删除回执 |
 | `/debug/pprof/*` | 管理密钥 | 始终通过管理鉴权包装后注册；不依赖 debug 构建标签保护 |
 
 `/v1/models`、`/debug/instances`、`/debug/cache`、`/debug/affinity`、`/debug/ratelimit`、`/admin/*` 在注册时按 `GET/POST/...` 校验方法：
@@ -279,6 +324,7 @@ func New(cfg *config.Config, log *accesslog.Logger, adapter backend.Adapter, sel
 | `/v1/chat/completions` | POST | 405 |
 | `/admin/models` | GET / POST / DELETE | 405 |
 | `/admin/reload` | POST | 405 |
+| `/admin/cache/invalidate-tags` | POST | 405 |
 | `/__test/cache/seed` | POST | 405；默认未启用时返回 404 |
 
 实例只读响应：注册中心开启时 `{ "enabled": true, "instances": [{ "id": "...", "model": "...", "healthy": true, "breaker": "closed", "signals": { ... } }] }`；关闭时 `enabled:false` 且无候选列表。不依赖 signals 缺失字段推断健康。GET 使用业务密钥（原实现 `authorize`）；管理写操作继续使用 admin 密钥。
@@ -351,7 +397,7 @@ Prometheus 的 `cache_status` 标签值与 HTTP 响应头、访问日志保持�
 
 M3 精确识别的本机 dial 端口/缓冲/句柄耗尽仍返回既有 HTTP 502 并进入请求与尝试失败统计；`upstream_failure_scope=gateway_local` 标明归属。只中立释放在途与租约，不给后端错误率、延迟或熔断投票，也不消耗重试预算跨节点重复 dial。超时、连接拒绝、DNS 和上游 5xx 仍沿用原失败路径。
 
-`routing.log_decisions: false` 不构造完整 `route_decision_evidence` 候选明细；未配置或 true 保留。选中节点的 identity、输出档位与完成校准所需预测标量始终保留，调度、指标及完成观测照常执行。
+`routing.log_decisions: false` 不构造完整 `route_decision_evidence` 候选明细；未配置或 true 保留。选中节点的 identity、输出档位与完成校准所需预测标量始终保留，调度、指标及完成观测照常执行。 Blueprint 默认使用此精简模式。AIPerf C64 的请求关联、缓存层、语义观测和回源派发核对使用独立字段。
 
 业务请求访问日志保留同一个 `request_id`，并可附带 `gateway_decision_started_elapsed_ms`、`gateway_decision_completed_elapsed_ms`、`gateway_dispatch_started_elapsed_ms` 与 `gateway_dispatch_attempts_elapsed_ms`。服务曲线候选诊断还可记录每个候选的 `predicted_queue_wait_ms`、`predicted_prefill_ms`、`ttft_budget_ms`、`tpot_budget_ms`、`ttft_slack_ms`、`tpot_slack_ms`、`max_slack_ratio`、`violation_reason`、`service_curve_base_tpot_ms`、`service_curve_amplification`；queue 曲线字段 `queue_prediction_source`、`queue_model_confidence`、`queue_model_samples`、`queue_model_knee_pressure`、`queue_model_slope_ms_per_pressure`、`queue_model_valid` 与可选 `shadow_predicted_queue_wait_ms` 只读复制自 M7。同一响应阶段样本只进入后续决策的窗口，不回写当前请求。`observed_shadow` 的 `predicted_queue_wait_ms` 仍是控制选路的 legacy 预测，`shadow_predicted_queue_wait_ms` 只供对照。其他候选预测值也只读复制自 M7，预测 TPOT = 基准 TPOT × amplification。候选也可包含 `decode_load_comparison`：同一观测快照中的 `backlog_source`、有效模式下的 `backlog_output_units` / `tokens_per_stream`，历史与修正口径各自的 backlog、tokens-per-stream、load、amplification 与 `*_tpot_ms`，以及当前 prompt、预计输出、安全余量、knee 与 slope。默认/`legacy` 的选点仍使用冻结历史占比；`shadow` 只读计算两套值；仅 `output_only` 选择修正口径。它们均为网关本地从请求接收起算的单调 elapsed 毫秒或无单位比率；既有 `first_visible_content_ttft_ms` 也属于网关本地计时。字段只用于访问日志诊断，不加入业务 HTTP 响应。后端阶段由 M13 使用同一 request ID 写入 Mock 日志，客户端阶段由 loadgen 自己计时；报告须分别呈现三套计时，不能跨进程直接相减。
 
@@ -397,7 +443,7 @@ TPOT 侧是**解码窗口**（首可见内容→末可见内容）的内部量�
 
 训练契约标识为 `completed_generation_v2`。只有完整结束的流式请求（读到上游 `[DONE]`）可以训练；缓存回放/合并、取消、不完整流和非流式响应均不可用，不写入服务曲线窗口。训练输出计量保留来源与单位：真实后端 llama.cpp 使用 `response.timings.predicted_n`（输出 Token 数）与 `predicted_per_token_ms`（实测毫秒/解码 step），按官方 N−1 decode step 定义；只有 `timings` 缺失时仍不可训练，除非该适配器另有明确计时契约。Mock 可选的 `response.mock_diagnostic` 是独立格式，必须满足 `contract=mock_decode_v1`、`generation_complete=true`、`output_work_unit=mock_output_work_unit`，且其实际工作单位数须与 `usage.completion_tokens` 一致；Mock 实测窗口含首个模拟工作步骤，按 N 个 Mock 工作单位折算。该样本单位为 `mock_output_work_unit`，不得称为模型 Token 或跨 Mock/真实后端合并比较。
 
-llama.cpp 官方源码把 `predicted_ms` 映射到 `t_gen_ms`：起点是 prompt 处理结束、终点是生成结束，单位毫秒；注释明确首个输出 Token 来自 prompt 最后一次 logits，不计作 decode step，因此 `predicted_n=N` 的 `predicted_per_token_ms` 使用 `N−1` 个解码 step。字段序列化来自同一 `server_slot_stats::to_json()`，流式会在终止结果事件出现、非流式会在完整 JSON 响应出现；物理计量定义相同。网关此版本只从完整 SSE 完成路径训练，非流式仍不可用。参考：[llama.cpp 官方 timing 定义](https://raw.githubusercontent.com/ggml-org/llama.cpp/master/tools/server/server-common.h)、[官方响应字段序列化](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-common.cpp) 与 [官方 `timings_per_token` 选项说明](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md)。网关只对这组字段做一致性校验，不从字段名推断未知后端。`usage` 缺失时，llama.cpp `predicted_n` 可作为输出计数；两者都缺失、计数不符或字段无效均不可用。格式识别按 SSE 完整事件聚合，支持多行 data、LF/CRLF 与任意传输分块。契约变更时旧窗口须随进程重启清空；服务曲线窗口不持久化。
+llama.cpp 官方源码把 `predicted_ms` 映射到 `t_gen_ms`：起点是 prompt 处理结束、终点是生成结束，单位毫秒；注释明确首个输出 Token 来自 prompt 最后一次 logits，不计作 decode step，因此 `predicted_n=N` 的 `predicted_per_token_ms` 使用 `N−1` 个解码 step。字段序列化来自同一 `server_slot_stats::to_json()`，流式会在终止结果事件出现、非流式会在完整 JSON 响应出现；物理计量定义相同。网关此版本只从完整 SSE 完成路径训练，非流式仍不可用。参考：llama.cpp 官方 timing 定义、官方响应字段序列化 与 官方 `timings_per_token` 选项说明。网关只对这组字段做一致性校验，不从字段名推断未知后端。`usage` 缺失时，llama.cpp `predicted_n` 可作为输出计数；两者都缺失、计数不符或字段无效均不可用。格式识别按 SSE 完整事件聚合，支持多行 data、LF/CRLF 与任意传输分块。契约变更时旧窗口须随进程重启清空；服务曲线窗口不持久化。
 
 ### 租户身份的取值优先级
 
@@ -515,7 +561,7 @@ Pick 返回 ErrAllAtCapacity   → awaitRedispatch（队列未启用时原样返
 ```
 
 **第 6 步修订（2026-09-27）：`awaitRedispatch` 只入队一次。** 它现在调用一次
-`Queue.Enqueue(ctx, class, dispatch)`，其中 `dispatch` 就是 M7 既有的
+`Scheduler.EnqueueInput(ctx, class, inputTokens, model, body)`，由调度器准备队列前缀提示并调用既有的
 `Scheduler.Pick`——**放行与"原子复检 + 选点 + 租约"是同一步**，
 因此不存在"被放行又失败 ⇒ 重新入队"的回路：
 
@@ -701,11 +747,9 @@ const maxRetries = 1  // 最多重试 1 次（即总共 2 次尝试）
 
 ### 流式转发的写出粒度（`pipeStream` 的转发循环）
 
-2026-11-13 隔离 ordinary-lifecycle 候选（NOT_RUN）：仅非 live 的源 SSE 由 `ordinarySSEPump` 独占同一 pooled buffered reader；handler 从无缓冲 rendezvous 接收独立行片段、已缓冲分隔与 ready 快照，不并发 Read/Peek。pump 最多另持有一个待交付片段，不能据此证明任意巨行堆峰值。既有直播完整帧路径不切换 pump；不增加训练、重派发或默认参数。
+普通 SSE 由请求处理器独占缓冲 reader。正常写出 DONE 后，处理器通过 M3 在同一 reader 上完成有界尾部清理。取消回调和写入失败通过 M3 的 Abort 中断上游正文，回调仅在上下文实际取消时启动。处理器在归还 reader 前等待取消回调和 Response.CleanupDone，随后结算 guard、实例在途和 WorkTicket。无终止事件的 EOF 和其他读错按原有终态结束。
 
-正常 DONE 仍按既有字节/分隔写出并 MarkStreamComplete，随后停止转发读取，M3 在同一 reader 上清理。取消/写错误关闭 stop 并经 M3.Abort 非 drain 解 Read。pump 停读后调用 M3.CloseInBackground，再等待真实 Response.CleanupDone，之后才退出；handler 等 cleanup、真实 pump done 及取消 watcher 退出后执行实际 ReleaseSSEReader，各适用终态 guard/OnRequestEnd/WorkTicket.Finish/容量通知在其后。API Close 返回、cleanup、pumpJoin 与 lookupJoin 各自有真实位置；M3 drain 从不等待 pump join，故无自等。原 EOF/读错误的既有线端终态保持，写错误不新增补 DONE，不将不完整材料入缓存。Do 前 lease Commit/CommitRegistered 是预留移交，不属于此终态屏障。
-
-同包 fixture 可通过 request context 键 `ordinaryLifecycleHooksKey{}` 注入 `*ordinaryLifecycleHooks`：`Event func(ordinaryLifecycleEvent)` 仅作非阻塞观察，不能改变状态或阻塞归还；`BeforePumpExit func(*ordinarySSEPump)` 是真实 pump 在 cleanup 完成后、最外层退出前的显式 HOLD；`BeforeRead func(*ordinarySSEPump, uint64)` 位于该 pump 每次主循环 ReadBytes 调用之前，序号从1递增（不是底层 Read 次数或 M4 attempt_seq），可让 fixture 等 writerEntered 后再由同 pump 真正调用下一 Read。已缓冲 separator 的非阻塞读取不另编号。nil hooks 不增加生产先后约束，Event 不能充当门。两个有意门由 fixture 提供取消/teardown 解除能力，不另起读取者。Event 带真实 Pump/Reader/Response/Instance/Work/Guard/Lease 指针 ID，事件名和资源对应见隔离交接材料；它们不是新路由反馈/训练输入或 final 证据的替代物。实际归还入口事件在归还调用之前发出，fixture 必须独立检查资源状态，不能靠 spy 阻止早归还。
+同包 fixture 可通过 `ordinaryLifecycleHooksKey{}` 观察资源交还次序。`BeforeRead` 在处理器读取主循环的每行前执行，`BeforePumpExit` 在正文清理完成后、归还 reader 前执行。`Event` 仅作非阻塞观察。
 
 转发循环**按 SSE 事件**写出，而不是按物理行写出——每个输出增量（`data: ...\n` 加它的结束空行）**一次 `Flush`**。
 
@@ -1006,7 +1050,7 @@ inst.OnRequestDecode(alpha, tpotMS, collector.completionTokens)
 | 约定 | 原因 |
 | --- | --- |
 | `model` 字段**逐字段改写**，不整体解码成 map 再编码 | 后者会丢失字段顺序、大整数精度和未知字段，破坏「业务无感」 |
-| 请求体大小有上限（`ErrBodyTooLarge`，错误码 `request_too_large`，HTTP 400） | 防止超大请求耗尽内存。上限取自 M0 `server.max_request_body_bytes`，**0 / 缺省 = 未配置** → M11 回落 8 MiB（`defaultMaxRequestBody = 8 << 20`）；每次请求读当前配置快照，`/admin/reload` 换入新值后对后续请求立即生效 |
+| 请求体大小有上限（`ErrBodyTooLarge`，错误码 `request_too_large`，HTTP 413） | 防止超大请求耗尽内存。上限取自 M0 `server.max_request_body_bytes`，**0 / 缺省 = 未配置** → M11 回落 8 MiB（`defaultMaxRequestBody = 8 << 20`）；每次请求读当前配置快照，`/admin/reload` 换入新值后对后续请求立即生效 |
 
 网关不认识的新参数（`tools`、`response_format`、`top_p` 等）**原样透传**，不会被丢掉。
 
@@ -1047,6 +1091,8 @@ type DecodeObservation struct {
 > ⚠️ **实测（`FIXES-M11.md`）**：正因如此，`tpot_ms` 与 `tpot_pure_ms` 在**分母 Token 数一致时数值相同**（实测一条 `decode_anchor=usage` 的请求：`tpot_ms = tpot_pure_ms = 14.566929133858268`）。两者真正的区别只剩 **Token 来源**（`tpot_ms` 只认 `usage`；`tpot_pure_ms` 认 `usage` 或 `timings.predicted_n`，见 `decode_anchor`）与**各自的取样门槛**。因此 `tpot_ms` 文档里"**含**网关排队"这个标签**名不副实**（排队发生在首 Token 之前，从来没进过这个分子）——该标签**本轮不动**（它是已发布口径的名字），但引用时不得据此推断"两个口径的差就是排队开销"。
 
 **`Valid=false` 的样本必须被禁用**：不进 EWMA、不进分位、不计 decode 吞吐。**命中/回放请求**（`cache_status ∈ {HIT, MERGED}`、L3 语义命中）不产生可用观测（`Reason=cache_replay`），但**会被计数**——这样"回放被挡在 TPOT 统计之外"这条禁令是可被验证的。
+
+每次选中 L1、L2、L3 或 MERGED 交付发布一条 `decode_observation_reason=cache_replay`，并递增 `routecache_decode_observation_total{reason="cache_replay",backend="cache"}`。live fanout 的合并等待者使用同一口径。
 
 **访问日志的新增字段**（全部为新增键，既有字段名与含义一字未改）：
 
@@ -1273,6 +1319,22 @@ tpot_crosscheck_consistent=true
 
 ## 变更记录
 
+2026-11-27：完整回放拆分 leader 交付与共享生成，传播最终 HTTP 500。校正提前 EOF 的 SSE 错误正文，统一发布回放 D12 计数。首事件 reader 在流清理后归还池。
+
+2026-11-25 按同模型路由排队启用有界 L3 查询预算。
+
+- 2026-11-24：`awaitRedispatch` 把模型与请求体传给调度器的单次入队入口，以支持前缀亲和提示。
+
+- 2026-11-22：统一客户端取消、下游写失败和容量拒绝的中立结算；共享流结束按生成 context 归因，实例故障传递固定原因码。
+
+- 2026-11-22：Blueprint 默认省略完整的路由候选日志。
+
+2026-11-22 全局并发满额改为 HTTP 429，Outlier 首字等待与实际推理尝试绑定。
+
+2026-11-22：在上游尝试生命周期中报告真实首字、完成及失败，并归还半开探测配额。
+
+2026-11-22：根据真实 vLLM SSE 样本兼容四个空元数据字段，并回归完整终止帧和非空字段的入库边界。
+
 2026-11-16 v2：明确有限workflow满额未完成、已接纳查询等待模型槽与字节界限的API语义。
 
 2026-11-16：新增缺省关闭的 L3 完整判定契约，细节见本页「L3 完整判定」；保留取消、依赖故障与有界资源保护。
@@ -1334,6 +1396,7 @@ tpot_crosscheck_consistent=true
 
 | 日期 | 变更 |
 |---|---|
+| 2026-11-22 | 区分响应头前的可达性故障与已接单后的首个 SSE 事件超时，统一处理重试、工作释放和熔断记账。 |
 | 2026-10-09 | DONE 后以同步 CloseWithReader 清理相同 SSE reader，复用 M3 收尾超时后才还池，避免无 EOF 永久占槽。逐块解码暴露观测改用一次锁阶段快照，保留未知有效位、新鲜度和同一观测时刻，不复制完整窗口。 |
 | 2026-10-09 | 修复 SSE 可见正文判定：校验完整 JSON，仅接受 `choices[].delta.content` 的非空字符串/数组，遍历所有 choice；支持多行 data，不修改原始帧。保留逐块立即 Flush，不以元数据或不完整 JSON 计入可见 TTFT。 |
 | 2026-10-09 | 常规 SSE 可见正文判定增加完整 JSON 校验后的零拷贝快速路径，复杂键回退原解码器；以原解码器对照随机结构、重复/转义/大小写键与错误类型，保证可见性和输出契约不变。 |
@@ -1395,3 +1458,5 @@ tpot_crosscheck_consistent=true
 2026-10-30：新增「Accept 返回前的入口观测层」（`metrics.accept_timing.enabled`，缺省关闭）。M11 新增 `NewAcceptTiming` / `Wrap` / `Start` 与 `(*Server).AcceptTiming()`；包装后的监听器记录 `gateway_accept_wait_ns`、`gateway_accept_gap_ns`、`gateway_accept_to_connctx_ns`、`gateway_accept_return_to_active_ns`、`gateway_accept_return_unix_ns`（只出现在连接的第一个请求上），新增只读端点 `GET /debug/accept-timing`（含内核 accept 队列深度，Linux 读 `/proc/net/tcp`，不支持的平台显式报 `supported=false`）。既有 `gateway_active_to_handler_ns` / `gateway_accept_to_active_ns` 语义不变；关闭时默认路径逐位不变。这是**观测层**，不改排队、调度、转发与超时。**同日校正**：初版把 `gateway_accept_wait_ns` 描述为「内核排队时长的上界代理量」，实测证明不成立（同一次运行里 `gateway_accept_wait_ns` 最大 871 ms，而配对出的队列驻留时间 P99 仅 18.4 ms、最大 193 ms），已改为「Accept 调用在等一个尚未到达的连接」；队列驻留时间必须用客户端建连完成时刻（`connection_established_unix_ns`）与服务端 Accept 返回时刻（`gateway_accept_return_unix_ns`）配对相减，跨进程墙钟只作辅助代理量。（**本条已被下一条「2026-10-30 复核（语义与传输行为）」更正**：配对量应称为「客户端 Dial 返回后取样时刻到服务端 Accept 返回取样时刻的跨进程墙钟差」，不是「内核队列驻留时间」；负差必须保留，不得截断。）
 
 2026-10-30 复核（语义与传输行为）：① `ConnContext` 的调用位置按 Go 1.27 `net/http` `(*Server).Serve` 接收循环源码核对为**同步调用**（`Accept` 返回 → `ConnContext` → `newConn`/`StateNew` → `go c.serve`）。删除「`ConnContext` 在新建的连接 goroutine 里被调用」「`gateway_accept_to_connctx_ns` 是连接 goroutine 的调度延迟代理量」「该指标接近零因此排除连接 goroutine 调度延迟」三条结论；「连接 goroutine 的调度等待」标为**未测**。② `gateway_accept_wait_ns` 收紧为「包装层测得的 Accept 调用历时」（可能含等待连接、系统调用返回与调度因素，不得仅凭它大就断言连接尚未到达）；`gateway_accept_gap_ns` 收紧为「相邻两次 Accept 返回取样之间的间隔」（不得单独区分应用繁忙与内核积压）。代码注释、`Snapshot` 的 `semantics` 与本节表格三处同步。③ 客户端 `connection_established_unix_ns` 的口径改述为「客户端 `Dial` 成功返回后的时间戳」；与服务端 Accept 返回时刻相减后的量改述为「客户端 Dial 返回后取样时刻到服务端 Accept 返回取样时刻的跨进程墙钟差」，仅作辅助代理量，保留负差、缺测与零值分开、配对为连接级（1857 ≠ 10000 请求）。原始轨迹重算结果：总配对 1857、正差 218、零差 1625、负差 14，有符号分位数（最近秩）P50 0.000 / P90 0.508 / P99 24.317 / 最小 −11.792 / 最大 192.980 / 均值 1.311 ms；旧脚本未截断负差，新旧数值差别只来自分位数方法。④ **修复观测开关引入的传输行为差异**：移除包装层显式设置的 3 分钟 TCP keepalive 周期（Go 1.27 的 `net/http` 已无 `tcpKeepAliveListener`，默认 keepalive idle 为 15 s，实测包装路径与未包装路径一致）；包装 `net.Conn` 新增转发 `CloseWrite`（`net/http` 关闭连接前的 `closeWriter` 断言）与 `ReadFrom`（`(*response).ReadFrom` 的 `io.ReaderFrom` 断言），TLS 相关可选接口不转发（当前为明文 TCP 部署）。新增针对性测试：keepalive 对照测试、连接能力保持测试、监听器关闭与错误传播测试、`ConnContext` 调用点测试，以及 M14 的配对统计回归。
+
+- 2026-11-29 业务和运维密钥以 SHA-256 摘要执行定长比较。限流响应的 `Retry-After` 按秒向上取整，最小值为 1。

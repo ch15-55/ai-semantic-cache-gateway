@@ -60,20 +60,47 @@ end
 return 0
 `)
 
-func newRedisLock(client *redis.Client, prefix string, ttl time.Duration) distLock {
+var renewFlightLock = redis.NewScript(`
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+  return redis.call('PEXPIRE', KEYS[1], ARGV[2])
+end
+return 0
+`)
+
+var finishFlightLock = redis.NewScript(`
+if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
+if ARGV[2] ~= '' then redis.call('PUBLISH', ARGV[2], ARGV[3]) end
+return 1
+`)
+
+func newRedisLock(client *redis.Client, prefix string, ttl time.Duration) *redisLock {
 	if ttl <= 0 {
 		ttl = 60 * time.Second
 	}
 	return &redisLock{client: client, prefix: prefix, ttl: ttl}
 }
 
+func (l *redisLock) renew(ctx context.Context, key, token string) (bool, error) {
+	n, err := renewFlightLock.Run(ctx, l.client, []string{l.prefix + "lock:" + key}, token, l.ttl.Milliseconds()).Int64()
+	return n == 1, err
+}
+
+func (l *redisLock) finish(ctx context.Context, key, token, channel, message string) (bool, error) {
+	n, err := finishFlightLock.Run(ctx, l.client, []string{l.prefix + "lock:" + key}, token, channel, message).Int64()
+	return n == 1, err
+}
+
 func (l *redisLock) Acquire(ctx context.Context, key, token string) (bool, error) {
-	ok, err := l.client.SetNX(ctx, l.prefix+"lock:"+key, token, l.ttl).Result()
+	err := l.client.Do(ctx, "SET", l.prefix+"lock:"+key, token, "NX", "PX", l.ttl.Milliseconds()).Err()
+	if errors.Is(err, redis.Nil) {
+		return false, nil
+	}
 	if err != nil {
 		// 失败开放：Redis 出问题时退化成本地合并，而不是让请求失败。
 		return true, err
 	}
-	return ok, nil
+	return true, nil
 }
 
 func (l *redisLock) Release(ctx context.Context, key, token string) error {

@@ -1,85 +1,28 @@
 package cache
 
-import (
-	"encoding/json"
-)
+import "maas-smart-gateway/internal/cache/legacyguard"
 
-// A projection is proved from this side's complete ORIGINAL task, never from
-// the other candidate or from text with constraints removed. Low-level parsers,
-// model inputs, IDs, all other slot kinds and applicability gates remain intact.
-type semanticClosedTaskView struct {
-	quantity, quantifier string
-	structured           *semanticTaskV5View
-}
-
-func semanticClosedTaskProjection(e semanticEntry) (semanticClosedTaskView, bool) {
+func semanticClosedTaskProjection(e semanticEntry) (legacyguard.Projection, bool) {
 	if !e.taskContextFree || e.Evidence != "" || e.Session != "" {
-		return semanticClosedTaskView{}, false
+		return legacyguard.Projection{}, false
 	}
-	if e.guardedIntegerProof {
-		if task := semanticGuardedIntegerTask(e.Question); task != nil {
-			return semanticClosedTaskView{structured: task}, true
+	if e.guardedIntegerProof && !e.disableTaskAST {
+		if task := legacyguard.GuardedInteger(e.Question); task != nil {
+			return legacyguard.Projection{Structured: task}, true
 		}
 	}
-	return semanticClosedTaskProof(e.Question)
+	return semanticClosedTaskProof(e.Question, e.disableTaskAST)
 }
 
-func semanticClosedTaskProof(question string) (semanticClosedTaskView, bool) {
-	if task, recognized := semanticTaskV5Proof(semanticSafetyQuestion(question)); recognized {
-		if task == nil {
-			return semanticClosedTaskView{}, false
-		}
-		return semanticClosedTaskView{structured: task}, true
+func semanticClosedTaskProof(question string, disableAST ...bool) (legacyguard.Projection, bool) {
+	return legacyguard.Project(semanticSafetyQuestion(question), disableAST...)
+}
+
+func setSemanticTaskRelationSlot(slots map[string]string, text string, disableAST ...bool) {
+	delete(slots, string(slotTaskRelation))
+	if value := legacyguard.Relation(text, disableAST...); value != "" {
+		slots[string(slotTaskRelation)] = value
 	}
-	var fields []string
-	if json.Unmarshal([]byte(semanticTaskRelationValue(semanticSafetyQuestion(question))), &fields) != nil || len(fields) == 0 {
-		return semanticClosedTaskView{}, false
-	}
-	var numbers []string
-	view := semanticClosedTaskView{}
-	switch fields[0] {
-	case "inventory":
-		if len(fields) != 4 {
-			return view, false
-		}
-		numbers = fields[2:4]
-	case "volume_ratio":
-		if len(fields) != 10 {
-			return view, false
-		}
-		numbers = []string{fields[2], fields[4], fields[6]}
-	case "account_and_quota":
-		if len(fields) != 7 || fields[1] != "necessary" {
-			return view, false
-		}
-		numbers, view.quantifier = fields[5:7], "necessary"
-	case "set_membership":
-		if len(fields) != 4 || fields[1] != "allow" {
-			return view, false
-		}
-		// The grammar defines the entire finite allowed set, not examples.
-		numbers = semanticRelationListSplitRE.Split(fields[2], -1)
-		numbers = append(numbers, fields[3])
-		view.quantifier = "closed_allow"
-	case "rectangle":
-		if len(fields) != 8 {
-			return view, false
-		}
-		numbers = []string{fields[2], fields[4]}
-	case "linear_tariff":
-		if len(fields) != 8 {
-			return view, false
-		}
-		numbers = []string{fields[2], fields[5]}
-	default:
-		return view, false
-	}
-	set := make(map[string]struct{}, len(numbers))
-	for _, n := range numbers {
-		set[n] = struct{}{}
-	}
-	view.quantity = joinSortedSet(set)
-	return view, true
 }
 
 func applySemanticClosedTaskSlots(e semanticEntry, slots map[string]string) {
@@ -87,15 +30,21 @@ func applySemanticClosedTaskSlots(e semanticEntry, slots map[string]string) {
 	if !ok {
 		return
 	}
-	if view.structured != nil {
-		applySemanticTaskV5Slots(view.structured, slots)
+	applySemanticClosedTaskViewSlots(view, slots)
+}
+
+func applySemanticClosedTaskViewSlots(view legacyguard.Projection, slots map[string]string) {
+	if view.Structured != nil {
+		applySemanticTaskV5Slots(view.Structured, slots)
 		return
 	}
-	slots[string(slotQuantity)] = view.quantity
-	if view.quantifier == "" {
+	// The complete relation already binds the unit when the task requests one.
+	delete(slots, string(slotRequestedUnit))
+	slots[string(slotQuantity)] = view.Quantity
+	if view.Quantifier == "" {
 		delete(slots, string(slotQuantifier))
 	} else {
-		slots[string(slotQuantifier)] = view.quantifier
+		slots[string(slotQuantifier)] = view.Quantifier
 	}
 	// A complete numeric task proves the generic configuration fact parser
 	// misclassified it. A concrete requested configuration fact is never hidden.
@@ -109,19 +58,19 @@ func applySemanticClosedTaskClaims(e semanticEntry, slots map[string]string) {
 	if !ok {
 		return
 	}
-	if view.structured != nil {
-		slots[string(slotQuantifier)] = view.structured.relation
-		slots[string(slotTarget)] = view.structured.kind
+	if view.Structured != nil {
+		slots[string(slotQuantifier)] = view.Structured.Relation
+		slots[string(slotTarget)] = view.Structured.Kind
 		return
 	}
-	if view.quantifier == "" {
+	if view.Quantifier == "" {
 		delete(slots, string(slotQuantifier))
 	} else {
-		slots[string(slotQuantifier)] = view.quantifier
+		slots[string(slotQuantifier)] = view.Quantifier
 	}
 }
 
-func applySemanticTaskV5Slots(task *semanticTaskV5View, slots map[string]string) {
+func applySemanticTaskV5Slots(task *legacyguard.Proof, slots map[string]string) {
 	// A complete numeric proof cannot hide a concrete requested configuration
 	// fact. Unknown lexical classification of the closed task is replaceable.
 	if fact := slots[string(slotFact)]; fact != "" && fact != "?" {
@@ -131,22 +80,12 @@ func applySemanticTaskV5Slots(task *semanticTaskV5View, slots map[string]string)
 	// proof. Numeric roles, directions, units, polarity, closed-set/iff scope,
 	// requested quantity and output style remain in the exact relation. All
 	// other kinds (identity/model/configuration/context) remain untouched.
-	for _, kind := range []semanticSlotKind{slotAmount, slotPercent, slotDuration, slotQuantity, slotUnit, slotMagnitude, slotRate, slotQuantifier, slotClock, slotNegation, slotTarget, slotFact} {
+	for _, kind := range []semanticSlotKind{slotAmount, slotPercent, slotDuration, slotQuantity, slotUnit, slotRequestedUnit, slotMagnitude, slotRate, slotQuantifier, slotClock, slotNegation, slotTarget, slotFact} {
 		delete(slots, string(kind))
 	}
-	quantities := map[string]struct{}{}
-	for key, value := range task.facts {
-		if key == "members" {
-			for _, member := range semanticRelationListSplitRE.Split(value, -1) {
-				quantities[member] = struct{}{}
-			}
-		} else if semanticRelationNumeric(value) != "" {
-			quantities[value] = struct{}{}
-		}
+	if quantities := task.Quantities(); quantities != "" {
+		slots[string(slotQuantity)] = quantities
 	}
-	if len(quantities) != 0 {
-		slots[string(slotQuantity)] = joinSortedSet(quantities)
-	}
-	slots[string(slotTaskRelation)] = task.relation
-	slots[string(slotNegation)] = "false" // Typed polarity is part of task.relation.
+	slots[string(slotTaskRelation)] = task.Relation
+	slots[string(slotNegation)] = "false" // Typed polarity is part of task.Relation.
 }

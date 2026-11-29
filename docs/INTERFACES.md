@@ -2,7 +2,7 @@
 
 本文件是 RouteCache Gateway 的**模块边界契约总纲**。它规定了「一个功能模块允许读写哪些文件、需要别的模块的能力时到哪里去调」，是所有人和所有 AI agent 进入本仓库的第一读物。
 
-- 权威入口：`../AGENTS.md`
+- 发布包导航见 [代码地图](code-map.md)。本总纲记录模块边界与接口文档。
 - 模块接口文档目录：`./interfaces/`
 - 结构校验：`../tools/structurecheck`
 
@@ -56,7 +56,9 @@
 | M15 | 部署与运行 | `deploy/` | [deploy.md](./interfaces/deploy.md) | 镜像、编排、监控模板、一键启动 |
 | M16 | 测试与验证 | `tests/` | [tests.md](./interfaces/tests.md) | 冒烟、专项、压测、契约测试脚本 |
 | M17 | 独立验收管理 | `services/acceptance-manager/` | [acceptance-manager.md](./interfaces/acceptance-manager.md) | 鉴权、持久化、专属资源租约、调用已有 Go loadgen |
-| M18 | 原生桌面验收客户端 | `desktop/RouteCache.Desktop/` | [desktop-client.md](./interfaces/desktop-client.md) | WPF/MVVM，只调用 M17，不直接发送负载 |
+| M18 | 现场压测指挥台 | `tools/cockpit/` | [cockpit.md](./interfaces/cockpit.md) | 预检、发压、监控、归档 |
+| M19 | ONNX 嵌入侧车 | `services/embedding-onnx/` | [embedding-onnx.md](./interfaces/embedding-onnx.md) | 有界 CPU 微批，提供 OpenAI 兼容嵌入 |
+| M22 | 符号任务解析 | `internal/cache/taskast/` | [taskast.md](./interfaces/taskast.md) | 可选的结构化任务事实解析与硬冲突判定 |
 
 ### 非模块资源目录
 
@@ -196,7 +198,7 @@ M0 冻结后，M1–M10、M13–M16 可以并行实现，但协作边界固定�
 | 改镜像、编排、Grafana 看板 | [M15 deploy](./interfaces/deploy.md) | `deploy/` |
 | 新增或修改验证脚本 | [M16 tests](./interfaces/tests.md) | `tests/` |
 | 改 CI 校验项 | [M16 tests](./interfaces/tests.md) | `.github/workflows/` |
-| 桌面配置、原生图表、任务恢复与输入校验 | [M18 desktop-client](./interfaces/desktop-client.md) | `desktop/RouteCache.Desktop/` |
+| 现场预检、压测预设、状态与导出 | [M18 cockpit](./interfaces/cockpit.md) | `tools/cockpit/` |
 | 独立任务管理、聚合、模型接入、专属 Mock 生命周期 | [M17 acceptance-manager](./interfaces/acceptance-manager.md) | `services/acceptance-manager/` |
 
 ### 需要跨模块改动时
@@ -253,7 +255,7 @@ M0 冻结后，M1–M10、M13–M16 可以并行实现，但协作边界固定�
 [M9 prefix] Observe(prefixHash, instanceID)           ← 记录亲和观察
 [M4 registry] OnRequestEnd(alpha, ttftMS, failed)      ← 更新 EWMA 与熔断
 [M7 routing] Lease.Commit() / Cancel()                 ← 释放准入预留
-[M11 api] 释放计费资源：limiter.Release(tenant)
+[M11 api] 释放准入配额：limiter.Release(tenant)
 ```
 
 后台循环（与请求路径并行，属于各自模块）：
@@ -332,7 +334,9 @@ M0 冻结后，M1–M10、M13–M16 可以并行实现，但协作边界固定�
 | M15 | 部署与运行 | [./interfaces/deploy.md](./interfaces/deploy.md) |
 | M16 | 测试与验证 | [./interfaces/tests.md](./interfaces/tests.md) |
 | M17 | 独立验收管理 | [./interfaces/acceptance-manager.md](./interfaces/acceptance-manager.md) |
-| M18 | 原生桌面验收客户端 | [./interfaces/desktop-client.md](./interfaces/desktop-client.md) |
+| M18 | 现场压测指挥台 | [./interfaces/cockpit.md](./interfaces/cockpit.md) |
+| M19 | ONNX 嵌入侧车 | [./interfaces/embedding-onnx.md](./interfaces/embedding-onnx.md) |
+| M22 | 符号任务解析 | [./interfaces/taskast.md](./interfaces/taskast.md) |
 
 ---
 
@@ -382,7 +386,7 @@ M0 冻结后，M1–M10、M13–M16 可以并行实现，但协作边界固定�
 
 ## 维护本文件
 
-- 新增模块 → 本文件「模块地图」「接口文档索引」+ `AGENTS.md` 的「模块速查表」+ 新建 `docs/interfaces/<模块>.md` + 在 `tools/structurecheck/main.go` 的 `modules` 登记表里登记（**不登记就不会被校验覆盖**）。
+- 新增模块 → 本文件「模块地图」「接口文档索引」+ [代码地图](code-map.md)+ 新建 `docs/interfaces/<模块>.md` + 在 `tools/structurecheck/main.go` 的 `modules` 登记表里登记（**不登记就不会被校验覆盖**）。
 - 模块改名或换目录 → 同步更新上述四处，外加该模块的代表性文件顶部的**模块边界声明头**（源码是 `--- 模块边界声明 ---` 注释块；只有 README 的模块用 H1 下的 HTML 注释块，标记词相同）。
 - 发现新偏差 → 追加到「已知契约偏差」，**不要顺手修**（铁律 5）。
 - **改完跑一次结构校验**：`go run ./tools/structurecheck`（或 `pwsh tests/structure-gate.ps1`）。退出码 0 = 通过，1 = 有结构问题，2 = 根目录参数有问题。

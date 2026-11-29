@@ -653,8 +653,8 @@ func TestAdmissionFallbackOffKeepsBusySemantics(t *testing.T) {
 	if dec.FallbackBypassedGates {
 		t.Error("off 回退不得派发任何请求")
 	}
-	if !allAtCapacity(dec.Rejected) {
-		t.Error("两道准入门的剔除必须计入 allAtCapacity 的『忙』族（→503 而不是 502）")
+	if !blockedByCapacity(dec.Rejected) {
+		t.Error("两道准入门的剔除必须计入 blockedByCapacity 的『忙』族（→503 而不是 502）")
 	}
 }
 

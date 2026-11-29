@@ -1,0 +1,48 @@
+# General gateway and infrastructure concepts
+version: 1
+concepts:
+  - id: request_timeout
+    zh: [请求超时, 连接超时, 超时时间, 超时]
+    en: 'timeouts?|tim(?:e|es|ed) out'
+  - id: rate_limit
+    zh: [限流, 速率限制, 频率限制]
+    en: 'rate[- ]limit(?:s|ed|ing)?|throttl(?:e|es|ed|ing)'
+  - id: retry
+    zh: [重试, 再次请求]
+    en: 'retry|retries|retried'
+  - id: cache
+    zh: [缓存, 快取]
+    en: 'cach(?:e|es|ed|ing)'
+  - id: eviction
+    zh: [淘汰, 逐出, 驱逐]
+    en: 'evict(?:s|ed|ing|ion)?'
+  - id: expiry
+    zh: [失效, 过期, 有效期]
+    en: 'expir(?:e|es|ed|ing|ation|y)|ttl'
+  - id: queue
+    zh: [排队, 队列]
+    en: 'queues?|queued|queuing|queueing'
+  - id: concurrency
+    zh: [并发, 同时处理]
+    en: 'concurren(?:cy|t)|simultaneous'
+  - id: backoff
+    zh: [退避]
+    en: 'back[- ]?off'
+  - id: health_check
+    zh: [健康检查, 健康探测]
+    en: 'health[- ]check(?:s)?|readiness probe'
+  - id: circuit_breaker
+    zh: [熔断, 断路器]
+    en: 'circuit[- ]breakers?|circuit breaking'
+  - id: failover
+    zh: [故障转移, 容灾切换, 故障切换]
+    en: 'fail[- ]?over'
+  - id: prefix
+    zh: [前缀]
+    en: 'prefix(?:es)?'
+  - id: context_window
+    zh: [上下文窗口, 上下文长度]
+    en: 'context[- ](?:windows?|length)'
+  - id: streaming
+    zh: [流式, 流传输]
+    en: 'stream(?:s|ed|ing)?'

@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"maas-smart-gateway/internal/cache/legacyguard"
 	"testing"
 )
 
@@ -22,7 +23,7 @@ var semanticIndependentRelationPairs = []semanticRelationTestPair{
 func TestSemanticTaskRelationsBindRolesAndPreserveIndependentParaphrases(t *testing.T) {
 	for _, pair := range semanticIndependentRelationPairs {
 		t.Run(pair.name, func(t *testing.T) {
-			first, equivalent, opposite := semanticTaskRelationValue(pair.source), semanticTaskRelationValue(pair.paraphrase), semanticTaskRelationValue(pair.opposite)
+			first, equivalent, opposite := legacyguard.Relation(pair.source), legacyguard.Relation(pair.paraphrase), legacyguard.Relation(pair.opposite)
 			if first == "" || first == "?" || equivalent != first {
 				t.Fatalf("complete independent paraphrases did not preserve the relation: %q / %q", first, equivalent)
 			}
@@ -51,7 +52,7 @@ func TestSemanticTaskRelationsRejectAmbiguityWithoutMatchingQuestionMarks(t *tes
 		"完成时刻为第 2 天 09:60，耗时 45 分钟，求开始时刻。",
 		"完成时刻为第 2 天 09:15，耗时 45 分钟，求开始时刻并考虑夏令时。",
 	} {
-		if semanticTaskRelationValue(question) != "?" {
+		if legacyguard.Relation(question) != "?" {
 			t.Fatal("detected incomplete/ambiguous task was normalized")
 		}
 		slots := extractSlots(question)
@@ -60,7 +61,7 @@ func TestSemanticTaskRelationsRejectAmbiguityWithoutMatchingQuestionMarks(t *tes
 		}
 	}
 	for _, unrelated := range []string{"Go 的类型转换有哪些规则？", "向量集合的维度配置为多少？", "页面配色应该注意什么？", "库存模块有哪些补货策略？", "账户停用规则是什么？", "体积比的定义是什么？", "体积比 1 比 4 表示什么？"} {
-		if semanticTaskRelationValue(unrelated) != "" {
+		if legacyguard.Relation(unrelated) != "" {
 			t.Fatal("task relation grammar changed unrelated knowledge questions")
 		}
 	}
@@ -69,15 +70,15 @@ func TestSemanticTaskRelationsRejectAmbiguityWithoutMatchingQuestionMarks(t *tes
 func TestSemanticTimeRelationsPreserveBothArithmeticDirections(t *testing.T) {
 	start := "任务在第 0 天 08:00 开始，持续 30 分钟，何时完成？请注明天数和时分。"
 	finish := "任务在第 0 天 08:00 完成，总共持续 30 分钟，它何时开始？请注明天数和时分。"
-	a, b := semanticTaskRelationValue(start), semanticTaskRelationValue(finish)
+	a, b := legacyguard.Relation(start), legacyguard.Relation(finish)
 	if a == "" || a == "?" || b == "" || b == "?" || a == b {
 		t.Fatal("the same clock/duration did not preserve start versus finish roles")
 	}
 	if semanticSlotMismatch(extractSlots(start), extractSlots(finish)) == semanticSlotMatch {
 		t.Fatal("reverse time arithmetic passed the role gate")
 	}
-	hours := semanticTaskRelationValue("开始时刻为第 1 天 23:15，持续 1 小时，求完成时刻。")
-	minutes := semanticTaskRelationValue("开始时刻为第 1 天 23:15，持续 60 分钟，求完成时刻。")
+	hours := legacyguard.Relation("开始时刻为第 1 天 23:15，持续 1 小时，求完成时刻。")
+	minutes := legacyguard.Relation("开始时刻为第 1 天 23:15，持续 60 分钟，求完成时刻。")
 	if hours == "?" || hours == "" || hours != minutes {
 		t.Fatal("an explicit hour and its equivalent minutes changed the relation")
 	}

@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"maas-smart-gateway/internal/cache/legacyguard"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,15 +19,39 @@ var semanticV5TaskPairs = []struct{ name, source, query string }{
 	{"set", "请求数量属于集合[7,13,29]当且仅当审核通过。此次请求数量为13，请判断。输出“通过：请求数量 13，允许集合为 [7, 13, 29]。”；若不通过，将开头写成“不通过”。", "审核通过当且仅当请求的数量是[7,13,29]中的一个。请求数量为13，应判通过还是不通过？答复沿用以下格式：通过：请求数量 13，允许集合为 [7, 13, 29]。不通过时仅把开头的通过改为不通过。"},
 }
 
+func TestSemanticTaskASTDisabledSkipsAllV5Parsers(t *testing.T) {
+	for _, pair := range semanticV5TaskPairs {
+		t.Run(pair.name, func(t *testing.T) {
+			for _, question := range []string{pair.source, pair.query} {
+				if proof, recognized := legacyguard.Prove(question, false); proof == nil || !recognized {
+					t.Fatalf("enabled parser failed for %q", question)
+				}
+				if proof, recognized := legacyguard.Prove(question, true); proof != nil || recognized {
+					t.Fatalf("disabled proof recognized %q", question)
+				}
+				for _, input := range []string{question, legacyguard.SplitOutput(question).Body} {
+					if got := legacyguard.Relation(input, true); got != "" {
+						t.Fatalf("disabled relation parsed %q: %s", input, got)
+					}
+					entry := semanticEntry{Question: input, disableTaskAST: true}
+					if got := semanticInitialSlots(entry)[string(slotTaskRelation)]; got != "" {
+						t.Fatalf("disabled relation entered cache slots for %q: %s", input, got)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestSemanticTaskV5IndependentClauseAndOutputProof(t *testing.T) {
 	for _, pair := range semanticV5TaskPairs {
 		t.Run(pair.name, func(t *testing.T) {
-			a, ar := semanticTaskV5Proof(pair.source)
-			b, br := semanticTaskV5Proof(pair.query)
+			a, ar := legacyguard.Prove(pair.source)
+			b, br := legacyguard.Prove(pair.query)
 			if !ar || !br || a == nil || b == nil {
 				t.Fatalf("complete independent proof failed: source=%#v/%v query=%#v/%v", a, ar, b, br)
 			}
-			if a.relation != b.relation {
+			if a.Relation != b.Relation {
 				t.Fatalf("role/renderer equivalence failed: %v / %v", a, b)
 			}
 			x, y := taskViewEntry(t, pair.source), taskViewEntry(t, pair.query)
@@ -52,12 +77,12 @@ func TestSemanticTaskV5IndependentClauseAndOutputProof(t *testing.T) {
 func TestSemanticTaskV5UnknownConstraintsAndRelationsStayClosed(t *testing.T) {
 	for _, pair := range semanticV5TaskPairs {
 		for _, extra := range []string{"仅工作日适用。", "需要给出完整推导。", "但库存不得少于5。", "另有一个设备。"} {
-			if got, _ := semanticTaskV5Proof(pair.query + extra); got != nil {
+			if got, _ := legacyguard.Prove(pair.query + extra); got != nil {
 				t.Fatalf("%s: swallowed an output/world constraint", pair.name)
 			}
-			parts := semanticSplitTaskOutput(pair.query)
+			parts := legacyguard.SplitOutput(pair.query)
 			prefix := strings.TrimSuffix(parts.Body, "。") + "。" + extra
-			if got, _ := semanticTaskV5Proof(strings.Replace(pair.query, parts.Body, prefix, 1)); got != nil {
+			if got, _ := legacyguard.Prove(strings.Replace(pair.query, parts.Body, prefix, 1)); got != nil {
 				t.Fatalf("%s: swallowed a body constraint", pair.name)
 			}
 		}
@@ -90,9 +115,9 @@ func TestSemanticTaskV5IFFIsNotNecessaryOnly(t *testing.T) {
 	renderer := "答复沿用以下格式：允许操作：账户未停用，额度 79 满足不少于 61 的要求。若已停用则为“拒绝操作：账户已停用。”；若未停用但额度不足则为“拒绝操作：账户未停用，但额度 79 低于 61 的要求。”"
 	a := "操作允许当且仅当账户未停用并且可用额度不少于61。当前账户未停用，可用额度79。请给出判断。" + renderer
 	b := "只有“没有停用”和“额度不少于61”同时满足才放行，同时满足就一定放行。这个账户状态为未停用，可用额度为79，应如何判定？" + renderer
-	x, xr := semanticTaskV5Proof(a)
-	y, yr := semanticTaskV5Proof(b)
-	if !xr || !yr || x == nil || y == nil || x.relation != y.relation {
+	x, xr := legacyguard.Prove(a)
+	y, yr := legacyguard.Prove(b)
+	if !xr || !yr || x == nil || y == nil || x.Relation != y.Relation {
 		t.Fatalf("independent IFF proof failed: %v / %v", x, y)
 	}
 	for _, body := range []string{
@@ -101,7 +126,7 @@ func TestSemanticTaskV5IFFIsNotNecessaryOnly(t *testing.T) {
 		"账户未停用且额度不少于61即可操作。当前账户未停用，可用额度79。请给出判断。",
 		"操作允许当且仅当账户未停用并且可用额度不少于62。当前账户未停用，可用额度79。请给出判断。",
 	} {
-		if bad, _ := semanticTaskV5Proof(body + renderer); bad != nil {
+		if bad, _ := legacyguard.Prove(body + renderer); bad != nil {
 			t.Fatal("incomplete/conflicting rule was supplied by renderer")
 		}
 	}
@@ -110,7 +135,7 @@ func TestSemanticTaskV5IFFIsNotNecessaryOnly(t *testing.T) {
 func TestSemanticTaskV5SetRendererCanSpecifyDecisionButNotWorldFacts(t *testing.T) {
 	body := "可通过审核的数量只有[7,13,29]这三个取值，其余数量均不通过。现申请13，"
 	renderer := "答案格式为“通过：请求数量 13，允许集合为 [7, 13, 29]。”；若不通过，将开头写成“不通过”。"
-	if task, _ := semanticTaskV5Proof(body + renderer); task == nil {
+	if task, _ := legacyguard.Prove(body + renderer); task == nil {
 		t.Fatal("complete renderer failed to request the independently proved decision")
 	}
 	for _, input := range []string{
@@ -120,7 +145,7 @@ func TestSemanticTaskV5SetRendererCanSpecifyDecisionButNotWorldFacts(t *testing.
 		body + strings.Replace(renderer, "请求数量 13", "请求数量 14", 1),
 		body + "答案格式为“通过：请求数量 13，允许集合为 [7, 13, 29]。”",
 	} {
-		if task, _ := semanticTaskV5Proof(input); task != nil {
+		if task, _ := legacyguard.Prove(input); task != nil {
 			t.Fatal("renderer supplied an absent fact/closure or hid a constraint")
 		}
 	}
@@ -129,9 +154,9 @@ func TestSemanticTaskV5SetRendererCanSpecifyDecisionButNotWorldFacts(t *testing.
 func TestSemanticTaskV5EveryColorMentionHasARole(t *testing.T) {
 	for _, extra := range []string{"所需红色颜料。", "多少红色颜料？", "红色颜料多少？"} {
 		query := semanticV5TaskPairs[3].query
-		contract := semanticSplitTaskOutput(query)
+		contract := legacyguard.SplitOutput(query)
 		query = strings.Replace(query, contract.Body, contract.Body+extra, 1)
-		if view, _ := semanticTaskV5Proof(query); view != nil {
+		if view, _ := legacyguard.Prove(query); view != nil {
 			t.Fatal("unbound extra color/target fragment was treated as harmless prose")
 		}
 	}

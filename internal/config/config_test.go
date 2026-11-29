@@ -1,10 +1,12 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // writeTemp 在临时目录写入配置文件并返回路径。
@@ -29,6 +31,237 @@ models:
       - id: "a"
         url: "http://127.0.0.1:9001"
 `
+
+func TestPrefixAffinityDefaultsAndExplicitOverrides(t *testing.T) {
+	for _, tc := range []struct {
+		name, config string
+		enabled      bool
+		block, max   int
+		ttl          time.Duration
+	}{
+		{"omitted", "", true, 512, 2, 300 * time.Second},
+		{"empty block", "prefix: {}\n", true, 512, 2, 300 * time.Second},
+		{"explicit false", "prefix: {enabled: false}\n", false, 512, 2, 300 * time.Second},
+		{"explicit whole-prefix mode", "prefix: {block_runes: 0}\n", true, 0, 2, 300 * time.Second},
+		{"custom", "prefix: {enabled: true, block_runes: 256, max_instances_per_prefix: 4, ttl_seconds: 90}\n",
+			true, 256, 4, 90 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(writeTemp(t, validConfig+tc.config))
+			if err != nil {
+				t.Fatal(err)
+			}
+			enabled, ttl, maxInstances := cfg.PrefixOptions()
+			if enabled != tc.enabled || cfg.PrefixEnabled() != tc.enabled || cfg.Prefix.BlockRunes != tc.block ||
+				maxInstances != tc.max || ttl != tc.ttl {
+				t.Fatalf("enabled=%t block=%d maxInstances=%d TTL=%v", enabled, cfg.Prefix.BlockRunes, maxInstances, ttl)
+			}
+		})
+	}
+}
+
+func TestPrefixLargeDirectoryAndTTL(t *testing.T) {
+	cfg, err := Load(writeTemp(t, validConfig+"prefix: {max_entries: 262144, ttl_seconds: 3600}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, ttl, _ := cfg.PrefixOptions()
+	if cfg.Prefix.MaxEntries != 262144 || ttl != time.Hour {
+		t.Fatalf("prefix entries=%d TTL=%v", cfg.Prefix.MaxEntries, ttl)
+	}
+}
+
+func TestPPU32KTemplates(t *testing.T) {
+	t.Setenv("ROUTECACHE_GATEWAY_KEY", "template-test")
+	t.Setenv("ROUTECACHE_PPU_ORIGIN_3", "http://127.0.0.1:18003")
+	t.Setenv("ROUTECACHE_DIRECT_KEY", "example-origin-key")
+	for _, tc := range []struct {
+		name                                          string
+		slots, query, sync, probe, longTokens, longMS int
+		minRPC, queueWait, rerank, rerankTimeout      int
+		l3Enabled                                     bool
+	}{
+		{"example", 4, 820, 880, 200, 0, 0, 80, 60, 2, 400, true},
+		{"compat.example", 4, 820, 880, 200, 0, 0, 80, 60, 2, 400, true},
+		{"cpu-fallback", 1, 620, 650, 450, 0, 0, 450, 2, 1, 500, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path, err := filepath.Abs("../../config/config.ppu32k." + tc.name + ".yaml")
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cfg.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			enabled, ttl, maxInstances := cfg.PrefixOptions()
+			routing := cfg.Routing
+			if !enabled || cfg.Prefix.Enabled == nil || cfg.Prefix.BlockRunes != 512 ||
+				maxInstances != 4 || routing.MaxConcurrencyPerInstance != 32 || cfg.Prefix.AdaptiveTTL || cfg.Prefix.MaxEntries != 131072 ||
+				ttl != 600*time.Second || routing.KVCapacityTokens != 1048576 || !routing.AffinityOverride.Enabled {
+				t.Fatal("invalid PPU prefix capacity settings")
+			}
+			weights, spill := routing.Weights, routing.AffinityQueueSpill
+			if weights.GPU != 0.10 || weights.Concurrency != 0.55 || weights.Queue != 0.30 ||
+				weights.EWMATTFT != 0.05 || weights.ContextMismatch != 0 || weights.PrefixAffinity != 4.25 ||
+				routing.AffinityQueueSoftRatio != 0.85 || spill.StickySecondary || spill.MinReusedTokens != 192 ||
+				spill.MaxInflightRatio != 0.97 || spill.MaxWaitingRatio != 0.10 || routing.Queue.ReleaseAffinityScan != 32 {
+				t.Fatal("invalid PPU prefix routing settings")
+			}
+			model := cfg.Models[0]
+			strictPreflight := tc.name != "compat.example"
+			if model.MaxContext != 32768 || len(model.Endpoints) != 4 || model.Endpoints[3].URL != "http://127.0.0.1:18003" ||
+				cfg.Collector.RequireBackendPreflight != strictPreflight || cfg.Collector.RequirePrefixCacheMetrics != strictPreflight ||
+				cfg.Cache.Policy.RequireExplicitTemperature || !cfg.Cache.Policy.AllowNonZeroTemperature ||
+				!cfg.Cache.AllowLengthFinishReason || cfg.Breaker.Outlier.MinSlowTTFTMS != 2500 ||
+				cfg.Breaker.Outlier.SlowConfirmTicks != 2 || cfg.Routing.ContextHardRatio != 1.25 {
+				t.Fatal("invalid site template")
+			}
+			for _, endpoint := range model.Endpoints {
+				if endpoint.APIKey != "example-origin-key" {
+					t.Fatalf("%s did not load its optional origin key", endpoint.ID)
+				}
+			}
+			l3 := cfg.Cache.L3
+			if l3.Enabled != tc.l3Enabled || l3.MaxPromptTokens != 32768 || l3.MaxQuestionBytes != 2800 || l3.TaskASTActive() || l3.GuardMode != "generic_only" ||
+				l3.SingleTurnOnly || cfg.Cache.SingleflightSettings().DeliveryMode != "live_fanout" || l3.OverlapUpstream || l3.ExecutionCore != "staged" ||
+				!l3.SuppressAmbiguousWriteback || !l3.Reranker.Equivalence ||
+				l3.FastAcceptCosine != 0 || l3.Reranker.TimeoutMS != tc.rerankTimeout || l3.MinCosine != 0.66 ||
+				l3.RerankCandidates != tc.rerank || l3.Score.Threshold != 0.657 || l3.Score.Margin != 0.30 ||
+				l3.QueryBudgetMS != tc.query || l3.OverloadQueryBudgetMS != tc.query ||
+				l3.SyncBudgetMS != tc.sync || l3.OverloadSyncBudgetMS != tc.sync ||
+				l3.LongPromptTokens != tc.longTokens || l3.LongPromptQueryBudgetMS != tc.longMS ||
+				l3.Reranker.MaxConcurrentDocuments != tc.slots || l3.Reranker.MinRPCBudgetMS != tc.minRPC ||
+				l3.Reranker.MaxQueueWaitMS != tc.queueWait || l3.Reranker.MaxProbeLatencyMS != tc.probe {
+				t.Fatalf("invalid L3 calibration: %+v", l3)
+			}
+		})
+	}
+}
+
+func TestSemanticProductionGateConfig(t *testing.T) {
+	for _, tc := range []struct{ name, yaml, wantError string }{
+		{"zero defaults", "", ""},
+		{"prompt length unlimited", "    max_prompt_tokens: 0\n", ""},
+		{"prompt length negative", "    max_prompt_tokens: -1\n", "max_prompt_tokens"},
+		{"question bytes beyond the sidecar", "    max_question_bytes: 3001\n", "max_question_bytes"},
+		{"equivalence needs final model check", "    fast_accept_cosine: 0.95\n    reranker: {equivalence: true}\n", "fast_accept_cosine"},
+		{"queue without explicit query", "    reranker: {max_queue_wait_ms: 35}\n", ""},
+		{"queue boundary", "    query_budget_ms: 340\n    reranker: {timeout_ms: 260, min_rpc_budget_ms: 260, max_queue_wait_ms: 80}\n", ""},
+		{"queue negative", "    reranker: {max_queue_wait_ms: -1}\n", "max_queue_wait_ms"},
+		{"queue equals query", "    query_budget_ms: 35\n    reranker: {max_queue_wait_ms: 35}\n", "max_queue_wait_ms"},
+		{"queue consumes rpc reserve", "    query_budget_ms: 340\n    reranker: {timeout_ms: 260, min_rpc_budget_ms: 260, max_queue_wait_ms: 81}\n", "max_queue_wait_ms"},
+		{"long boundary", "    query_budget_ms: 80\n    long_prompt_tokens: 2048\n    long_prompt_query_budget_ms: 80\n", ""},
+		{"long no budget", "    long_prompt_tokens: 2048\n", "long_prompt_tokens"},
+		{"long no threshold", "    long_prompt_query_budget_ms: 80\n", "long_prompt_tokens"},
+		{"long negative", "    long_prompt_tokens: -1\n    long_prompt_query_budget_ms: -1\n", "long_prompt_tokens"},
+		{"long exceeds base", "    query_budget_ms: 80\n    long_prompt_tokens: 2048\n    long_prompt_query_budget_ms: 81\n", "long_prompt_query_budget_ms"},
+		{"long below RPC reserve", "    query_budget_ms: 360\n    long_prompt_tokens: 2048\n    long_prompt_query_budget_ms: 79\n    reranker: {timeout_ms: 300, min_rpc_budget_ms: 80}\n", "long_prompt_query_budget_ms"},
+		{"long equals RPC reserve", "    query_budget_ms: 360\n    long_prompt_tokens: 2048\n    long_prompt_query_budget_ms: 80\n    reranker: {timeout_ms: 300, min_rpc_budget_ms: 80}\n", "long_prompt_query_budget_ms"},
+		{"long leaves no work before queue", "    query_budget_ms: 360\n    long_prompt_tokens: 2048\n    long_prompt_query_budget_ms: 140\n    reranker: {timeout_ms: 300, min_rpc_budget_ms: 80, max_queue_wait_ms: 60}\n", "long_prompt_query_budget_ms"},
+		{"long fits queue and RPC", "    query_budget_ms: 360\n    long_prompt_tokens: 2048\n    long_prompt_query_budget_ms: 200\n    reranker: {timeout_ms: 300, min_rpc_budget_ms: 80, max_queue_wait_ms: 60}\n", ""},
+		{"probe boundary", "    startup_probe_ms: 80\n    embedding: {max_probe_latency_ms: 80}\n    reranker: {max_probe_latency_ms: 80}\n", ""},
+		{"probe defaults startup", "    reranker: {max_probe_latency_ms: 80}\n", ""},
+		{"probe negative", "    embedding: {max_probe_latency_ms: -1}\n", "embedding.max_probe_latency_ms"},
+		{"probe exceeds startup", "    startup_probe_ms: 80\n    reranker: {max_probe_latency_ms: 81}\n", "reranker.max_probe_latency_ms"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := Load(writeTemp(t, validConfig+"\ncache:\n  l3:\n    enabled: false\n"+tc.yaml))
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("expected %s error, got %v", tc.wantError, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.yaml == "" {
+				l3 := cfg.Cache.L3
+				if l3.LongPromptTokens != 0 || l3.LongPromptQueryBudgetMS != 0 || l3.Reranker.MaxQueueWaitMS != 0 ||
+					l3.Reranker.MaxProbeLatencyMS != 0 || l3.Embedding.MaxProbeLatencyMS != 0 ||
+					cfg.Collector.RequireBackendPreflight || cfg.Collector.RequirePrefixCacheMetrics || cfg.Cache.AllowLengthFinishReason {
+					t.Fatal("gates must be disabled by default")
+				}
+			}
+		})
+	}
+}
+
+func TestContextHardRatioConfig(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{{"0", true}, {"0.00001", true}, {"1.25", true}, {"1.5", true}, {"1.50001", false}, {"-0.1", false}, {".nan", false}, {".inf", false}} {
+		t.Run(tc.value, func(t *testing.T) {
+			_, err := Load(writeTemp(t, validConfig+"\nrouting:\n  context_hard_ratio: "+tc.value+"\n"))
+			if tc.valid && err != nil || !tc.valid && (err == nil || !strings.Contains(err.Error(), "context_hard_ratio")) {
+				t.Fatalf("valid=%t, error=%v", tc.valid, err)
+			}
+		})
+	}
+}
+
+func TestEndpointAPIKeyFromEnvironmentAndPrivateJSON(t *testing.T) {
+	t.Setenv("TEST_ENDPOINT_AUTH", "fixture-backend-credential")
+	cfg, err := Load(writeTemp(t, validConfig+"        api_key: ${TEST_ENDPOINT_AUTH}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := cfg.Models[0].Endpoints[0]
+	if endpoint.APIKey != "fixture-backend-credential" {
+		t.Fatal("endpoint did not load its environment key")
+	}
+	data, err := json.Marshal(endpoint)
+	if err != nil || strings.Contains(string(data), endpoint.APIKey) {
+		t.Fatal("endpoint credential appeared in JSON")
+	}
+}
+
+func TestAffinityQueueSoftLimitValidation(t *testing.T) {
+	base := validConfig + "\nrouting:\n  max_concurrency_per_instance: 132\n"
+	cfg, err := Load(writeTemp(t, base+"  affinity_queue_soft_limit: 125\n"))
+	if err != nil || cfg.Routing.AffinityQueueSoftLimit != 125 {
+		t.Fatalf("expected explicit upstream queue knee: %v", err)
+	}
+	for _, invalid := range []string{
+		"  affinity_queue_soft_limit: -1\n",
+		"  affinity_queue_soft_limit: 133\n",
+		"  affinity_queue_soft_limit: 125\n  strategy: first_token\n",
+	} {
+		if _, err := Load(writeTemp(t, base+invalid)); err == nil || !strings.Contains(err.Error(), "affinity_queue_soft_limit") {
+			t.Fatalf("accepted invalid affinity queue soft limit: %q (%v)", invalid, err)
+		}
+	}
+}
+
+func TestAffinityQueueSpillValidation(t *testing.T) {
+	base := validConfig + "\nrouting:\n  max_concurrency_per_instance: 140\n  affinity_queue_soft_limit: 125\n"
+	prefix := "\nprefix: {enabled: true, block_runes: 512}\n"
+	valid := "  affinity_queue_spill: {min_reused_tokens: 192, max_inflight: 134, max_waiting: 7}\n"
+	for _, configured := range []string{base + valid, base + valid + prefix} {
+		cfg, err := Load(writeTemp(t, configured))
+		if err != nil || cfg.Routing.AffinityQueueSpill.MaxInflight != 134 {
+			t.Fatalf("expected a bounded spill policy: %v", err)
+		}
+	}
+	for _, invalid := range []string{
+		base + valid + "\nprefix: {enabled: false}\n",
+		base + valid + "\nprefix: {block_runes: 0}\n",
+		strings.Replace(base, "125", "0", 1) + valid + prefix,
+		base + strings.Replace(valid, "134", "125", 1) + prefix,
+		base + strings.Replace(valid, "134", "141", 1) + prefix,
+		base + strings.Replace(valid, "192", "0", 1) + prefix,
+		base + strings.Replace(valid, "max_waiting: 7", "max_waiting: -1", 1) + prefix,
+	} {
+		if _, err := Load(writeTemp(t, invalid)); err == nil || !strings.Contains(err.Error(), "affinity_queue_spill") {
+			t.Fatalf("accepted invalid affinity queue spill (%v)", err)
+		}
+	}
+}
 
 func TestLoadValid(t *testing.T) {
 	cfg, err := Load(writeTemp(t, validConfig))
@@ -478,6 +711,39 @@ models:
 	}
 }
 
+func TestRequiredEnvExpansion(t *testing.T) {
+	const name, message = "ROUTECACHE_TEST_REQUIRED", "必须设置凭据: use a non-empty key"
+	path := writeTemp(t, strings.Replace(validConfig, `["sk-test"]`, "\n  - ${"+name+":?"+message+"}", 1))
+	for _, tc := range []struct {
+		name  string
+		value string
+		unset bool
+	}{
+		{name: "unset", unset: true},
+		{name: "empty"},
+		{name: "set", value: "sk-test-$value"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(name, tc.value)
+			if tc.unset {
+				if err := os.Unsetenv(name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := Load(path)
+			if tc.value == "" {
+				if err == nil || !strings.Contains(err.Error(), message) || cfg != nil {
+					t.Fatalf("required env: config=%v err=%v", cfg, err)
+				}
+				return
+			}
+			if err != nil || len(cfg.Auth.APIKeys) != 1 || cfg.Auth.APIKeys[0] != tc.value {
+				t.Fatalf("required env did not expand: %v", err)
+			}
+		})
+	}
+}
+
 func TestEnvExpansionEmptyDefault(t *testing.T) {
 	os.Unsetenv("ROUTECACHE_ABSENT_OPTIONAL")
 	cfg, err := Load(writeTemp(t, `
@@ -595,5 +861,149 @@ func TestPredictionGuardEnforceSupportsWeightedCostAndServiceCurve(t *testing.T)
 	invalid := strings.Replace(valid, "  strategy: service_curve", "  strategy: capacity_aware", 1)
 	if _, err := Load(writeTemp(t, invalid)); err == nil {
 		t.Fatal("enforce must require a supported TTFT predictor")
+	}
+}
+
+func TestOutlierSlowSettingsDefaultsAndValidation(t *testing.T) {
+	base := validConfig + "breaker:\n  outlier:\n    window_seconds: 30\n    min_requests: 20\n" +
+		"    error_rate: 0.15\n    slow_ratio: 2.5\n    max_cooldown_ms: 60000\n"
+	for _, tc := range []struct {
+		yaml         string
+		floor, ticks int
+	}{
+		{floor: 800, ticks: 2},
+		{yaml: "    min_slow_ttft_ms: 900\n    slow_confirm_ticks: 3\n", floor: 900, ticks: 3},
+		{yaml: "    min_slow_ttft_ms: 2500\n    slow_confirm_ticks: 5\n", floor: 2500, ticks: 5},
+		{yaml: "    min_slow_ttft_ms: -1\n"},
+		{yaml: "    slow_confirm_ticks: 1\n"},
+		{yaml: "    slow_confirm_ticks: 6\n"},
+	} {
+		cfg, err := Load(writeTemp(t, base+tc.yaml))
+		if tc.floor == 0 {
+			if err == nil || !strings.Contains(err.Error(), "breaker.outlier") {
+				t.Fatalf("invalid outlier configuration accepted: %q (%v)", tc.yaml, err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if floor, ticks := cfg.OutlierSlowSettings(); floor != tc.floor || ticks != tc.ticks {
+			t.Fatalf("slow settings = %d/%d, want %d/%d", floor, ticks, tc.floor, tc.ticks)
+		}
+	}
+}
+
+func TestBlueprintKVLimitsRequireTokenCapacity(t *testing.T) {
+	for _, capacity := range []string{"", "    kv_capacity_tokens: 0\n", "    kv_capacity_tokens: -1\n"} {
+		p := writeTemp(t, validConfig+"routing:\n    kv_soft_limit: 0.75\n    kv_hard_limit: 0.92\n"+capacity)
+		if _, err := Load(p); err == nil || !strings.Contains(err.Error(), "routing.kv_capacity_tokens") {
+			t.Fatalf("capacity %q was not rejected: %v", capacity, err)
+		}
+	}
+	path, err := filepath.Abs(filepath.Join("testdata", "blueprint.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Routing.KVCapacityTokens != 131072 || cfg.Routing.KVSoftLimit != 0.75 || cfg.Routing.KVHardLimit != 0.92 {
+		t.Fatalf("unexpected blueprint KV configuration: %+v", cfg.Routing)
+	}
+}
+
+func TestBlueprintSemanticCPUControls(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("testdata", "blueprint.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(writeTemp(t, string(source)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l3 := cfg.Cache.L3
+	if l3.Reranker.MaxConcurrentDocuments != 8 || !l3.Reranker.DeduplicateEquivalentAnswers ||
+		l3.ProfileEmbeddingBatchSize != 4 || l3.FastAcceptCosine != .95 ||
+		cfg.Routing.LogDecisions == nil || *cfg.Routing.LogDecisions {
+		t.Fatal("unexpected blueprint semantic CPU controls")
+	}
+	wide := strings.NewReplacer("min_length_ratio: 0.80", "min_length_ratio: 0.55",
+		"max_length_ratio: 1.25", "max_length_ratio: 1.65").Replace(string(source))
+	if cfg, err := Load(writeTemp(t, wide)); err != nil || cfg.Cache.L3.FastAcceptCosine != .95 ||
+		cfg.Cache.L3.MinLengthRatio != .55 || cfg.Cache.L3.MaxLengthRatio != 1.65 {
+		t.Fatalf("wider rerank lengths should coexist with fast acceptance: %v", err)
+	}
+	if _, err := Load(writeTemp(t, strings.Replace(wide, "single_turn_only: true", "single_turn_only: false", 1))); err == nil {
+		t.Fatal("wide rerank lengths must not bypass request eligibility")
+	}
+	for _, tt := range []struct{ from, to, field string }{
+		{"max_concurrent_documents: 8", "max_concurrent_documents: 2", "max_concurrent_documents"},
+		{"profile_embedding_batch_size: 4", "profile_embedding_batch_size: 5", "profile_embedding_batch_size"},
+		{"fence_only: true", "fence_only: false", "profile_embedding_batch_size"},
+	} {
+		path := writeTemp(t, strings.Replace(string(source), tt.from, tt.to, 1))
+		if _, err := Load(path); err == nil || !strings.Contains(err.Error(), tt.field) {
+			t.Fatalf("setting %q should fail validation: %v", tt.to, err)
+		}
+	}
+}
+
+func TestPrefillBurstCostConfig(t *testing.T) {
+	for _, tc := range []struct {
+		yaml string
+		want float64
+	}{
+		{"", 0},
+		{"routing:\n  prefill_burst_cost: 0.16\n", .16},
+		{"routing:\n  prefill_burst_cost: -0.16\n", -1},
+		{"routing:\n  prefill_burst_cost: .inf\n", -1},
+		{"routing:\n  prefill_burst_cost: .nan\n", -1},
+		{"routing:\n  strategy: first_token\n  prefill_burst_cost: 0.16\n", -1},
+	} {
+		cfg, err := Load(writeTemp(t, validConfig+tc.yaml))
+		if tc.want < 0 {
+			if err == nil || !strings.Contains(err.Error(), "routing.prefill_burst_cost") {
+				t.Fatalf("invalid setting accepted: %q (%v)", tc.yaml, err)
+			}
+		} else if err != nil || cfg.Routing.PrefillBurstCost != tc.want {
+			t.Fatalf("setting %q: got %+v, error %v", tc.yaml, cfg, err)
+		}
+	}
+}
+
+func TestAffinityQueueRatioValidation(t *testing.T) {
+	base := validConfig + "\nrouting:\n  max_concurrency_per_instance: 256\n"
+	prefix := "\nprefix: {enabled: true, block_runes: 512}\n"
+	soft := "  affinity_queue_soft_ratio: 0.88\n"
+	spill := "  affinity_queue_spill: {min_reused_tokens: 192, max_inflight_ratio: 0.96, max_waiting_ratio: 0.07}\n"
+	cfg, err := Load(writeTemp(t, base+soft+spill+prefix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Routing.AffinityQueueSoftRatio != .88 || cfg.Routing.AffinityQueueSpill.MaxInflightRatio != .96 ||
+		cfg.Routing.AffinityQueueSpill.MaxWaitingRatio != .07 {
+		t.Fatalf("ratios did not reach config: %+v", cfg.Routing.AffinityQueueSpill)
+	}
+	for _, tc := range []struct {
+		name, suffix, errorField string
+	}{
+		{"two soft lines", soft + "  affinity_queue_soft_limit: 200\n", "affinity_queue_soft_ratio"},
+		{"soft out of range", "  affinity_queue_soft_ratio: 1.01\n", "affinity_queue_soft_ratio"},
+		{"not finite", "  affinity_queue_soft_ratio: .nan\n", "affinity_queue_soft_ratio"},
+		{"weighted only", soft + "  strategy: first_token\n", "affinity_queue_soft_ratio"},
+		{"two inflight lines", soft + strings.Replace(spill, "max_inflight_ratio: 0.96", "max_inflight: 250, max_inflight_ratio: 0.96", 1), "max_inflight_ratio"},
+		{"two waiting lines", soft + strings.Replace(spill, "max_waiting_ratio: 0.07", "max_waiting: 8, max_waiting_ratio: 0.07", 1), "max_waiting_ratio"},
+		{"missing spill margin", soft + strings.Replace(spill, "0.96", "0.88", 1), "affinity_queue_spill"},
+		{"invalid waiting ratio", soft + strings.Replace(spill, "0.07", "-0.2", 1), "max_waiting_ratio"},
+		{"waiting above inflight", soft + strings.Replace(spill, "0.07", "1.0", 1), "affinity_queue_spill"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeTemp(t, base+tc.suffix+prefix))
+			if err == nil || !strings.Contains(err.Error(), tc.errorField) {
+				t.Fatalf("want %s, got %v", tc.errorField, err)
+			}
+		})
 	}
 }

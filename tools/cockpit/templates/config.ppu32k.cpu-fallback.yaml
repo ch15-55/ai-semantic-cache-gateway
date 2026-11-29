@@ -1,0 +1,228 @@
+# CPU 兜底默认走 L1/L2 和前缀亲和。满足预算和正确性条件后可单独启用 L3。
+gateway:
+  mode: full
+  mode_reload_ms: 1000
+  max_concurrency: 2048
+server:
+  listen: 127.0.0.1:18090
+auth:
+  allow_anonymous: false
+  api_keys:
+  - ${ROUTECACHE_GATEWAY_KEY:?set ROUTECACHE_GATEWAY_KEY}
+models:
+- name: ${ROUTECACHE_PPU_MODEL:-qwen27b}
+  backend_model: ${ROUTECACHE_PPU_MODEL:-qwen27b}
+  cache_revision: ppu-qwen27b-32k
+  max_context: 32768
+  endpoints:
+  - id: origin-0
+    url: ${ROUTECACHE_PPU_ORIGIN:-http://127.0.0.1:8000}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm
+  - id: origin-1
+    url: ${ROUTECACHE_PPU_ORIGIN_1:-http://127.0.0.1:8001}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm
+  - id: origin-2
+    url: ${ROUTECACHE_PPU_ORIGIN_2:-http://127.0.0.1:8002}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm
+  - id: origin-3
+    url: ${ROUTECACHE_PPU_ORIGIN_3:-http://127.0.0.1:8003}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm
+upstream:
+  response_header_timeout_ms: 60000
+  unencrypted_http2: false
+logging:
+  level: info
+  access_log: true
+cache:
+  enabled: true
+  strict_completion: true
+  allow_length_finish_reason: true
+  epoch: 1
+  writeback:
+    capacity: 2048
+    max_bytes: 67108864
+    workers: 4
+  singleflight:
+    delivery_mode: live_fanout
+    shards: 256
+    max_subscribers: 128
+  l1:
+    shards: 256
+    compression: zstd
+    max_bytes: 536870912
+    max_entry_bytes: 262144
+    max_entries: 65536
+    ttl_seconds: 600
+  l2:
+    driver: redis
+    # 现场 Redis Stack 使用 --maxmemory 8gb --maxmemory-policy noeviction。
+    redis_addr: ${ROUTECACHE_PPU_REDIS_ADDR:-127.0.0.1:6379}
+    ttl_seconds: 1800
+    sliding_ttl: true
+    compression: zstd
+  policy:
+    allow_non_zero_temperature: true
+    require_explicit_temperature: false
+    temperature_threshold: 0.2
+    deny_tools: true
+  l3:
+    enabled: false
+    mode: enforce
+    overlap_upstream: false
+    execution_core: staged
+    suppress_ambiguous_writeback: true
+    knowledge_revision: ppu32k-01
+    single_turn_only: false
+    task_ast_enabled: false
+    guard_mode: generic_only # full 启用额外的 15 组通用合规规则
+    skip_temporal: true
+    max_temperature: 0.3
+    min_cosine: 0.66
+    fast_accept_cosine: 0
+    min_length_ratio: 0.55
+    max_length_ratio: 1.65
+    startup_probe_ms: 5000
+    profile_embedding_timeout_ms: 250
+    profile_embedding_batch_size: 4
+    max_prompt_tokens: 32768
+    max_question_bytes: 2800
+    context_window_tokens: 32768
+    chunk_tokens: 2048
+    chunk_overlap_tokens: 256
+    dense_candidates: 8
+    sparse_candidates: 8
+    fused_candidates: 8
+    rerank_candidates: 1
+    query_budget_ms: 620
+    sync_budget_ms: 650
+    overload_query_budget_ms: 620
+    overload_sync_budget_ms: 650
+    long_prompt_tokens: 0
+    long_prompt_query_budget_ms: 0
+    max_concurrent_queries: 1
+    acquire_timeout_ms: 2
+    min_stage2_budget_ms: 5
+    stage1:
+      enabled: true
+      fence_only: true
+      local_budget_us: 6000
+    profile_queue_capacity: 1024
+    max_entries: 12000
+    ttl_seconds: 86400
+    shadow_sample_ratio: 1
+    score:
+      question: 0.35
+      evidence: 0.35
+      session: 0.15
+      slots: 0.15
+      threshold: 0.657
+      margin: 0.30
+    embedding:
+      endpoint: ${ROUTECACHE_PPU_EMBEDDING:-http://127.0.0.1:8101/v1/embeddings}
+      model: ${L3_EMBEDDING_MODEL_NAME:-BAAI/bge-small-zh-v1.5}
+      language_mode: monolingual
+      timeout_ms: 35
+      max_probe_latency_ms: 30
+    reranker:
+      equivalence: true
+      endpoint: ${ROUTECACHE_PPU_RERANKER:-http://127.0.0.1:8102/rerank}
+      model: ${L3_RERANKER_MODEL_NAME:-Qwen/Qwen2.5-1.5B-Instruct}
+      timeout_ms: 500
+      max_concurrent_documents: 1
+      min_rpc_budget_ms: 450
+      max_queue_wait_ms: 2
+      max_probe_latency_ms: 450
+      deduplicate_equivalent_answers: true
+    vector_store:
+      driver: redis_stack
+      address: ${ROUTECACHE_PPU_REDIS_ADDR:-127.0.0.1:6379}
+      collection: routecache-ppu32k
+      hnsw_ef: 40
+      timeout_ms: 75
+routing:
+  context_hard_ratio: 1.25
+  strategy: weighted_cost
+  soft_pd:
+    enabled: true
+  log_decisions: false
+  # 16×96 GB PPU、四副本的容量估算值。现场以各副本 vLLM 启动日志的 KV token capacity 校准。
+  kv_capacity_tokens: 1048576
+  kv_soft_limit: 0.75
+  kv_hard_limit: 0.92
+  kv_cluster_limit: 0.9
+  # 用单副本逐级加压，按 TTFT/TPOT 开始持续恶化的并发拐点校准。
+  # 保守起步值，按 Cockpit v3.0 的逐副本校准结果覆盖。
+  max_concurrency_per_instance: 32
+  affinity_queue_soft_ratio: 0.85
+  affinity_queue_spill:
+    sticky_secondary: false
+    min_reused_tokens: 192
+    max_inflight_ratio: 0.97
+    max_waiting_ratio: 0.10
+  affinity_override:
+    enabled: true
+  prefill_burst_cost: 0.16
+  weights:
+    gpu: 0.10
+    concurrency: 0.55
+    queue: 0.30
+    ewma_ttft: 0.05
+    context_mismatch: 0
+    prefix_affinity: 4.25
+  queue:
+    enabled: true
+    release_affinity_scan: 32
+    max_wait_ms: 10000
+    input_buckets:
+    - 2048
+    - 8192
+    input_weights:
+    - 5
+    - 3
+    - 2
+    aging_ms: 500
+    slo:
+      enabled: true
+      work_conserving: false
+prefix:
+  enabled: true
+  max_instances_per_prefix: 4
+  block_runes: 512
+  max_entries: 131072
+  adaptive_ttl: false
+  ttl_seconds: 600
+breaker:
+  failure_threshold: 3
+  success_threshold: 3
+  cooldown_ms: 10000
+  outlier:
+    window_seconds: 30
+    min_requests: 20
+    error_rate: 0.15
+    slow_ratio: 2.5
+    min_slow_ttft_ms: 2500
+    slow_confirm_ticks: 2
+    max_cooldown_ms: 60000
+    keep_one: true
+collector:
+  health_interval_ms: 1000
+  metrics_interval_ms: 100
+  require_backend_preflight: true
+  require_prefix_cache_metrics: true
+retry:
+  enabled: true
+  first_chunk_timeout_ms: 30000
+  retry_upstream_5xx: true
+  budget_ratio: 0.05
+  budget_burst: 5
+metrics:
+  enabled: true
+  stats_interval_ms: 1000

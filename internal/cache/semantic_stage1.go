@@ -12,12 +12,9 @@ package cache
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
-	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode"
 )
@@ -30,6 +27,7 @@ import (
 // 于是「注定被拒」的候选也要先花掉 embedding 与重排的钱（上级实测约 27ms）。
 // 把顺序反过来：本地先做「有没有兼容候选」的判断，只有真的可能有候选时才联网。
 type Stage1Options struct {
+	disableTaskAST bool
 	// Enabled=false 是**单阶段消融基线**：第一阶段不否决任何请求，行为与改造前
 	// 的单阶段实现完全一致。A/B 验收必须靠它来证明「两阶段没有偷走召回」。
 	//
@@ -38,6 +36,8 @@ type Stage1Options struct {
 	// 显式 &false = 关闭。用普通 bool 的话，「没配」与「显式关闭」无法区分，
 	// 而这两者的正确行为恰好相反。
 	Enabled *bool
+	// FenceOnly uses an authoritative Redis Stack fence check in the lookup.
+	FenceOnly bool
 	// IndexRefresh 是本地索引的新鲜度窗口。超过它未刷新即不再允许「确定无候选」
 	// 的判定，改为升级到第二阶段（保守方向）。它同时是**多副本写入可见性**的上界。
 	IndexRefresh time.Duration
@@ -120,6 +120,7 @@ type indexedEntry struct {
 	evidence        string
 	taskContextFree bool
 	sourceDigest    [32]byte
+	tagRefs         tagSet
 }
 
 type stage1FirstSlotGroup struct {
@@ -146,6 +147,7 @@ type semanticIndex struct {
 	order               []string
 	generation          uint64
 	guardedIntegerProof bool
+	tags                *tagIndex
 }
 
 func newSemanticIndex(opts Stage1Options, guardedInteger ...bool) *semanticIndex {
@@ -157,6 +159,7 @@ func newSemanticIndex(opts Stage1Options, guardedInteger ...bool) *semanticIndex
 		byKey:               make(map[string]map[string]struct{}),
 		bySlot:              make(map[string]map[string]struct{}),
 		firstSlots:          make(map[stage1FirstSlotGroup]stage1FirstSlotCounts),
+		tags:                &tagIndex{},
 	}
 }
 
@@ -277,6 +280,7 @@ func (x *semanticIndex) add(e semanticEntry) {
 		return
 	}
 	e.guardedIntegerProof = x.guardedIntegerProof
+	e.disableTaskAST = x.opts.disableTaskAST
 	entry := semanticIndexedEntry(e)
 	x.mu.Lock()
 	defer x.mu.Unlock()
@@ -312,6 +316,7 @@ func semanticIndexedEntry(e semanticEntry) indexedEntry {
 		evidence:        e.Evidence,
 		taskContextFree: e.taskContextFree && e.Session == "" && e.Evidence == "",
 		sourceDigest:    semanticIndexSourceDigest(e),
+		tagRefs:         e.tagRefs,
 	}
 }
 
@@ -327,6 +332,7 @@ func (x *semanticIndex) addIndexedLocked(entry indexedEntry) {
 		x.ready = false
 	}
 	x.entries[entry.id] = entry
+	x.tags.add(entry.id, entry.tagRefs)
 	x.updateFirstSlotCounts(entry, 1)
 	x.order = append(x.order, entry.id)
 	stage1AddTo(x.byFence, entry.fence, entry.id)
@@ -345,34 +351,61 @@ func (x *semanticIndex) addIndexedLocked(entry indexedEntry) {
 func (x *semanticIndex) forget(ids []string) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	removed := make(map[string]bool, len(ids))
+	removed := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
-		x.removeLocked(id)
-		removed[id] = true
+		removed[id] = struct{}{}
+	}
+	x.forgetLocked(removed)
+}
+
+func (x *semanticIndex) forgetTags(tags tagSet) {
+	if x == nil {
+		return
+	}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.forgetLocked(x.tags.members(tags))
+}
+
+func (x *semanticIndex) forgetLocked(removed map[string]struct{}) {
+	x.generation++
+	if len(removed) == 0 {
+		return
+	}
+	for id := range removed {
+		x.removePostingsLocked(id)
 	}
 	order := x.order[:0]
 	for _, id := range x.order {
-		if !removed[id] {
+		if _, gone := removed[id]; !gone {
 			order = append(order, id)
 		}
 	}
+	clear(x.order[len(order):])
 	x.order = order
-	x.generation++
 }
 
 func (x *semanticIndex) removeLocked(id string) {
-	entry, ok := x.entries[id]
-	if !ok {
+	if _, ok := x.entries[id]; !ok {
 		return
 	}
-	delete(x.entries, id)
-	x.updateFirstSlotCounts(entry, -1)
+	x.removePostingsLocked(id)
 	for i, v := range x.order {
 		if v == id {
 			x.order = append(x.order[:i], x.order[i+1:]...)
 			break
 		}
 	}
+}
+
+func (x *semanticIndex) removePostingsLocked(id string) {
+	entry, ok := x.entries[id]
+	if !ok {
+		return
+	}
+	delete(x.entries, id)
+	x.tags.remove(id, entry.tagRefs)
+	x.updateFirstSlotCounts(entry, -1)
 	stage1RemoveFrom(x.byFence, entry.fence, id)
 	for k := range entry.keys {
 		stage1RemoveFrom(x.byKey, k, id)
@@ -460,6 +493,7 @@ func (x *semanticIndex) loadContextGeneration(ctx context.Context, entries []sem
 	next := newSemanticIndex(x.opts, x.guardedIntegerProof)
 	for _, e := range entries {
 		e.guardedIntegerProof = x.guardedIntegerProof
+		e.disableTaskAST = x.opts.disableTaskAST
 		if semanticIndexBuildStopped(ctx, stop) {
 			return false
 		}
@@ -482,6 +516,7 @@ func (x *semanticIndex) loadContextGeneration(ctx context.Context, entries []sem
 	}
 	x.entries, x.byFence, x.byKey, x.bySlot = next.entries, next.byFence, next.byKey, next.bySlot
 	x.firstSlots = next.firstSlots
+	x.tags = next.tags
 	x.order, x.ready, x.refreshedAt = next.order, next.ready, next.refreshedAt
 	return true
 }
@@ -497,6 +532,7 @@ func (x *semanticIndex) reset() {
 	x.byKey = make(map[string]map[string]struct{})
 	x.bySlot = make(map[string]map[string]struct{})
 	x.firstSlots = make(map[stage1FirstSlotGroup]stage1FirstSlotCounts)
+	x.tags.clear()
 	x.order = nil
 	x.ready = false
 	x.refreshedAt = time.Time{}
@@ -521,500 +557,4 @@ func (x *semanticIndex) stats() semanticIndexStats {
 		out.AgeMS = time.Since(x.refreshedAt).Milliseconds()
 	}
 	return out
-}
-
-// plan 是第一阶段的决策本体。**本条路径上不允许出现任何网络调用。**
-//
-// 判定顺序（每一步的理由都在 L3-DESIGN.md §2.3）：
-//  1. 索引就绪且新鲜？否则升级（index_cold）。
-//  2. 围栏桶为空？⇒ 确定无候选（no_fence_entries）。
-//  3. 关键词并集 ∩ 围栏桶为空？⇒ 确定无候选（no_key_overlap）。
-//  4. 并集过宽？⇒ 升级（too_broad）。
-//  5. 用**既有**的 semanticSlotMismatch 对候选集做硬门；全被丢掉 ⇒ 确定无候选。
-func (x *semanticIndex) plan(q semanticEntry) stage1Plan {
-	start := time.Now()
-	if x == nil || !x.opts.stage1Enabled() {
-		return stage1Plan{Verdict: stage1Escalate, Reason: "stage1_disabled"}
-	}
-	if q.guardedIntegerProof != x.guardedIntegerProof {
-		q.guardedIntegerProof = x.guardedIntegerProof
-		q.Slots = semanticEntryQuestionFactSlots(q)
-	}
-	x.mu.RLock()
-	defer x.mu.RUnlock()
-	if !x.ready || time.Since(x.refreshedAt) > x.opts.IndexRefresh {
-		return stage1Plan{Verdict: stage1Escalate, Reason: "index_cold", Elapsed: time.Since(start)}
-	}
-
-	bucket := x.byFence[semanticFenceKey(q)]
-	if len(bucket) == 0 {
-		return stage1Plan{Verdict: stage1DefiniteMiss, Reason: "no_fence_entries", ReasonCode: semanticReasonNoFenceEntries, Elapsed: time.Since(start)}
-	}
-
-	// 槽位交集（需求 4 的零网络硬拒绝）。
-	//
-	// 查询侧一旦出现某个 oneSided / oneSidedQuery 槽位的取值 V，存活条目就**必须**
-	// 也断言 V（证明见 semanticSlotMismatch 的三种口径）。因此「没有任何条目断言 V」
-	// 就等于「所有条目都会被硬门拒掉」——这是一个可以在本地、在毫秒内、
-	// 不碰网络地得到证明的结论。数字、日期、金额、单位、版本、实体、否定与
-	// 缓存层级这几类硬拒绝全部走这条路径。
-	restricted, exhausted := x.quantityRestriction(q, bucket, start)
-	if exhausted {
-		return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}
-	}
-	if len(restricted) == 0 {
-		restricted = bucket
-	}
-	for _, kind := range stage1RestrictKindOrder {
-		value, ok := q.Slots[kind]
-		if !ok {
-			continue
-		}
-		ids := x.bySlot[stage1SlotFingerprint(kind, value)]
-		if len(ids) == 0 {
-			code := x.emptySlotReason(restricted, q, kind, start)
-			return stage1Plan{Verdict: stage1DefiniteMiss, Reason: semanticReasonNames[code], ReasonCode: code, Elapsed: time.Since(start)}
-		}
-		// The maintained polarity count proves the entire fence already matches.
-		// Keep the read-only fence bucket instead of copying it on every lookup.
-		if kind == string(slotNegation) && (value == "false" || value == "true") &&
-			x.firstSlots[stage1FirstSlotGroup{semanticFenceKey(q), value}].total == len(bucket) {
-			if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
-				return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}
-			}
-			continue
-		}
-		small, large := ids, restricted
-		if len(small) > len(large) {
-			small, large = large, small
-		}
-		next := make(map[string]struct{}, len(small))
-		for id := range small {
-			if _, ok := large[id]; ok {
-				next[id] = struct{}{}
-			}
-		}
-		if len(next) == 0 {
-			code := x.emptySlotReason(restricted, q, kind, start)
-			return stage1Plan{Verdict: stage1DefiniteMiss, Reason: semanticReasonNames[code], ReasonCode: code, Elapsed: time.Since(start)}
-		}
-		restricted = next
-		if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
-			return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}
-		}
-	}
-
-	hits := make(map[string]struct{})
-	for key := range stage1IndexKeys(q.Question + "\n" + q.Evidence) {
-		ids := x.byKey[key]
-		if len(ids) == 0 {
-			continue
-		}
-		small, large := ids, restricted
-		if len(small) > len(large) {
-			small, large = large, small
-		}
-		for id := range small {
-			if _, ok := large[id]; ok {
-				hits[id] = struct{}{}
-			}
-		}
-		if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
-			return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}
-		}
-	}
-	if len(hits) == 0 {
-		return stage1Plan{Verdict: stage1DefiniteMiss, Reason: "no_key_overlap", ReasonCode: semanticReasonNoKeyOverlap, Elapsed: time.Since(start)}
-	}
-	if x.opts.PostingFanout > 0 && len(hits) > x.opts.PostingFanout {
-		return stage1Plan{Verdict: stage1Escalate, Reason: "too_broad", Elapsed: time.Since(start)}
-	}
-
-	keep := make([]string, 0, len(hits))
-	var tally [semanticReasonCount]int
-	for id := range hits {
-		entry, ok := x.entries[id]
-		if !ok {
-			continue
-		}
-		switch semanticSlotMismatch(q.Slots, entry.slots) {
-		case semanticSlotValueConflict:
-			tally[semanticReasonSlotConflict]++
-		case semanticSlotMissing:
-			tally[semanticReasonMissingSlot]++
-		case semanticSlotNegationConflict:
-			tally[semanticReasonNegationConflict]++
-		default:
-			keep = append(keep, id)
-		}
-	}
-	if len(keep) == 0 {
-		code := dominantRejectReason(tally)
-		return stage1Plan{Verdict: stage1DefiniteMiss, Reason: semanticReasonNames[code], ReasonCode: code, Elapsed: time.Since(start)}
-	}
-	// 候选顺序必须确定：map 迭代顺序随机，会污染可复现的对比实验。
-	sort.Strings(keep)
-	plan := stage1Plan{Verdict: stage1Candidates, CandidateIDs: keep}
-	if len(keep) == 1 {
-		entry := x.entries[keep[0]]
-		plan.RerankDocument = &semanticEntry{ID: entry.id, Question: entry.question, Evidence: entry.evidence, taskContextFree: entry.taskContextFree, guardedIntegerProof: x.guardedIntegerProof, TenantScope: q.TenantScope, ModelScope: q.ModelScope, RevisionScope: q.RevisionScope, KnowledgeScope: q.KnowledgeScope, ConstraintScope: q.ConstraintScope, ExtraScope: q.ExtraScope, PromptScope: q.PromptScope}
-	}
-	if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
-		return stage1Plan{Verdict: stage1Escalate, Reason: "local_budget", Elapsed: time.Since(start)}
-	}
-	plan.Elapsed = time.Since(start)
-	return plan
-}
-
-// A selective quantity posting avoids copying a broad polarity/slot prefix.
-// Use it only after proving the complete hard intersection is nonempty: then
-// every original prefix is nonempty and the fixed-order rejection attribution
-// is unchanged. Empty/absent/nonselective seeds retain the original path.
-// The caller holds RLock and still applies every original gate afterwards.
-func (x *semanticIndex) quantityRestriction(q semanticEntry, bucket map[string]struct{}, start time.Time) (map[string]struct{}, bool) {
-	value, ok := q.Slots[string(slotQuantity)]
-	if !ok {
-		return nil, false
-	}
-	quantity := x.bySlot[stage1SlotFingerprint(string(slotQuantity), value)]
-	if len(quantity) == 0 || len(quantity) >= len(bucket) {
-		return nil, false
-	}
-	postings := make([]map[string]struct{}, 0, len(stage1RestrictKindOrder))
-	for _, kind := range stage1RestrictKindOrder {
-		if value, ok := q.Slots[kind]; ok {
-			ids := x.bySlot[stage1SlotFingerprint(kind, value)]
-			if len(ids) == 0 {
-				return nil, false
-			}
-			postings = append(postings, ids)
-		}
-	}
-	var restricted map[string]struct{}
-	for id := range quantity {
-		_, matches := bucket[id]
-		for _, ids := range postings {
-			if !matches {
-				break
-			}
-			_, matches = ids[id]
-		}
-		if matches {
-			if restricted == nil {
-				restricted = make(map[string]struct{}, len(quantity))
-			}
-			restricted[id] = struct{}{}
-		}
-		if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
-			return nil, true
-		}
-	}
-	return restricted, false
-}
-
-func (x *semanticIndex) emptySlotReason(set map[string]struct{}, q semanticEntry, kind string, start time.Time) int {
-	negation := q.Slots[string(slotNegation)]
-	if len(semanticSlotRules) > 0 && kind == string(semanticSlotRules[0].kind) && semanticSlotRules[0].oneSided && negation != "" {
-		// This intersection is already proven empty. Negation is the sole
-		// preceding restriction, so every surviving entry either lacks this
-		// first slot or asserts a different value. Count both causes exactly.
-		counts := x.firstSlots[stage1FirstSlotGroup{semanticFenceKey(q), negation}]
-		if counts.total == len(set) && counts.total > 0 {
-			var tally [semanticReasonCount]int
-			tally[semanticReasonSlotConflict] = counts.present
-			tally[semanticReasonMissingSlot] = counts.total - counts.present
-			return dominantRejectReason(tally)
-		}
-	}
-	return x.dominantSlotReason(set, q, start)
-}
-
-// dominantSlotReason 在「交集已被某个槽位打成空」时，对上一轮存活集合给出
-// **占多数**的终结原因，使计数与既有 rejections 的口径（取值不同 / 一侧缺失 /
-// 极性相反三类分开）保持一致。
-//
-// 扫描是有界的：集合最多是围栏桶的大小，且每一步都在本地预算内完成。
-func (x *semanticIndex) dominantSlotReason(set map[string]struct{}, q semanticEntry, start time.Time) int {
-	var tally [semanticReasonCount]int
-	for id := range set {
-		entry, ok := x.entries[id]
-		if !ok {
-			continue
-		}
-		switch semanticSlotMismatch(q.Slots, entry.slots) {
-		case semanticSlotValueConflict:
-			tally[semanticReasonSlotConflict]++
-		case semanticSlotMissing:
-			tally[semanticReasonMissingSlot]++
-		case semanticSlotNegationConflict:
-			tally[semanticReasonNegationConflict]++
-		}
-		if x.opts.LocalBudget > 0 && time.Since(start) > x.opts.LocalBudget {
-			break
-		}
-	}
-	return dominantRejectReason(tally)
-}
-
-// ---------------------------------------------------------------------------
-// 第二阶段的准入与故障开放（有界并发、预算门、熔断）
-// ---------------------------------------------------------------------------
-
-// SemanticTuningOptions 是 L3 请求路径的准入参数（不由 M0 提供时必须显式设置）。
-type SemanticTuningOptions struct {
-	// MaxConcurrentQueries 是 L3 查询的并发上限。没有它，一次压测会把 embedding
-	// 与重排服务打爆，反过来把每一条未命中请求（包括不做 L3 的那些）都拖慢。
-	MaxConcurrentQueries int
-	// AcquireTimeout 是「等一个并发槽位」的上限。拿不到就回源：未命中路径本身是
-	// 两百毫秒量级，为一次缓存查询排队等待是纯粹的净损失。
-	AcquireTimeout time.Duration
-	// MinStage2Budget 是进入第二阶段前要求客户端剩余的时间。小于它意味着这次
-	// 查询几乎必然超时，此时回源比「等一个注定超时的查询」更好。
-	MinStage2Budget time.Duration
-	// Breaker 是依赖故障时的快速降级参数。
-	Breaker SemanticBreakerOptions
-	// AnswerDriftCapacity 是「回放答案摘要 vs 回源答案摘要」的比对记忆容量。
-	AnswerDriftCapacity int
-	// FPSampleCapacity 是 false positive 脱敏样本环的容量。
-	FPSampleCapacity int
-}
-
-// DefaultSemanticTuning 给出准入参数的缺省值。
-func DefaultSemanticTuning() SemanticTuningOptions {
-	return SemanticTuningOptions{
-		MaxConcurrentQueries: 16,
-		AcquireTimeout:       2 * time.Millisecond,
-		MinStage2Budget:      20 * time.Millisecond,
-		Breaker:              DefaultSemanticBreakerOptions(),
-		AnswerDriftCapacity:  2048,
-		FPSampleCapacity:     64,
-	}
-}
-
-// SemanticBreakerOptions 是 L3 依赖熔断的参数。
-//
-// 为什么 L3 需要自己的熔断：L3 是 failure-open 的，依赖挂掉不会影响正确性，
-// 但**每一条**未命中请求都会去付满一次 timeout（开发档实测配置是 3 秒）。
-// 「不影响正确性」不等于「不影响性能」——故障期的命中损失必须被快速止损，
-// 并且必须留下计数，否则「缓存没效果」会被误读成「缓存没用」。
-type SemanticBreakerOptions struct {
-	FailureThreshold int
-	Open             time.Duration
-}
-
-// DefaultSemanticBreakerOptions 给出默认熔断参数。
-func DefaultSemanticBreakerOptions() SemanticBreakerOptions {
-	return SemanticBreakerOptions{FailureThreshold: 5, Open: 3 * time.Second}
-}
-
-// semanticBreaker 是一个最小三态门（闭 / 开 / 半开）。
-//
-// 注意边界：它守的是 **M8 自己的三个外部依赖**（embedding、向量库、重排），
-// 不是 M4 的实例熔断。若上级认为这类依赖也应纳入 M4 的能力，须按铁律 4 在
-// registry.md 登记需求，而不是把 M4 的逻辑复制到这里。
-type semanticBreaker struct {
-	mu          sync.Mutex
-	consecutive int
-	openedUntil time.Time
-}
-
-func (b *semanticBreaker) allow(now time.Time, opts SemanticBreakerOptions) bool {
-	if b == nil || opts.FailureThreshold <= 0 || opts.Open <= 0 {
-		return true
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return !now.Before(b.openedUntil)
-}
-
-func (b *semanticBreaker) fail(now time.Time, opts SemanticBreakerOptions) {
-	if b == nil || opts.FailureThreshold <= 0 || opts.Open <= 0 {
-		return
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.consecutive++
-	if b.consecutive >= opts.FailureThreshold {
-		b.openedUntil = now.Add(opts.Open)
-		b.consecutive = 0
-	}
-}
-
-func (b *semanticBreaker) succeed() {
-	if b == nil {
-		return
-	}
-	b.mu.Lock()
-	b.consecutive = 0
-	b.mu.Unlock()
-}
-
-// state 返回 0（闭）或 1（开）。半开在实现上是「打开到点后的第一次放行」。
-func (b *semanticBreaker) state(now time.Time) int {
-	if b == nil {
-		return 0
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if now.Before(b.openedUntil) {
-		return 1
-	}
-	return 0
-}
-
-func (b *semanticBreaker) reset() {
-	if b == nil {
-		return
-	}
-	b.mu.Lock()
-	b.consecutive = 0
-	b.openedUntil = time.Time{}
-	b.mu.Unlock()
-}
-
-// ---------------------------------------------------------------------------
-// 分阶段延迟与「跳过 L3」的计数
-//
-// 这一节是「没测到被当成通过」的工程化对策：任何一条**没有执行** L3 的路径
-// 都必须留下自己的计数器。否则「跳过」会与「判定为非命中」在统计上无法区分，
-// 而后者是结论、前者只是没测。
-// ---------------------------------------------------------------------------
-
-type semanticSkips struct {
-	// budget 是剩余 deadline 不足而跳过；**100% 是潜在漏召回**。
-	budget atomic.Int64
-	// busy 是并发槽位拿不到而跳过；负载相关的系统性漏召回。
-	busy atomic.Int64
-	// breakerOpen 是依赖熔断打开而跳过；故障期的系统性漏召回。
-	breakerOpen atomic.Int64
-	// shadowUnsampled 是 shadow 抽样之外；「没测」的规模必须可见。
-	shadowUnsampled atomic.Int64
-	// repeatMiss 是负缓存命中而跳过。
-	repeatMiss atomic.Int64
-}
-
-type semanticStageStats struct {
-	// 第一阶段
-	definiteMiss atomic.Int64
-	indexCold    atomic.Int64
-	tooBroad     atomic.Int64
-	localBudget  atomic.Int64
-	// 第二阶段
-	stage2Runs           atomic.Int64
-	narrowed             atomic.Int64
-	unnarrowed           atomic.Int64
-	speculationStarted   atomic.Int64
-	speculationReused    atomic.Int64
-	speculationDiscarded atomic.Int64
-	// 分阶段延迟（有界样本，单位：微秒 / 毫秒）
-	stage1US                                      []int64
-	embedMS                                       []int64
-	vectorMS                                      []int64
-	rerankMS                                      []int64
-	stage1Next, embedNext, vectorNext, rerankNext int
-	mu                                            sync.Mutex
-}
-
-const semanticLatencySamples = 2048
-
-func observeRing(ring *[]int64, next *int, v int64) {
-	if len(*ring) == semanticLatencySamples {
-		(*ring)[*next] = v
-		*next = (*next + 1) % semanticLatencySamples
-		return
-	}
-	*ring = append(*ring, v)
-}
-
-func p95Of(ring []int64) int64 {
-	if len(ring) == 0 {
-		return 0
-	}
-	values := append([]int64(nil), ring...)
-	sort.Slice(values, func(i, j int) bool { return values[i] < values[j] })
-	return values[(len(values)*95+99)/100-1]
-}
-
-// ---------------------------------------------------------------------------
-// 回放答案与回源答案的一致性（M8 侧唯一可自证的「答案正确性」信号）
-// ---------------------------------------------------------------------------
-
-// answerDrift 记住「同一围栏、同一问题」最近一次答案的摘要，并区分它来自
-// 回放还是回源。若先回放过 D1、随后同一问题回源得到 D2≠D1，那么这两份答案
-// 至少有一份是错的——这是一次**可自证的 false positive**，不需要任何外部标注。
-//
-// 局限必须写明：它只能发现「同一问题两次得到不同答案」，发现不了
-// 「一直稳定地返回同一个错误答案」；后者只能由离线验收集（内容层复核）承担。
-type answerDrift struct {
-	mu    sync.Mutex
-	cap   int
-	order []string
-	seen  map[string]driftRecord
-}
-
-type driftRecord struct {
-	digest     string
-	fromReplay bool
-}
-
-func newAnswerDrift(capacity int) *answerDrift {
-	if capacity <= 0 {
-		capacity = DefaultSemanticTuning().AnswerDriftCapacity
-	}
-	return &answerDrift{cap: capacity, seen: make(map[string]driftRecord)}
-}
-
-func answerDigest(value []byte) string {
-	sum := sha256.Sum256(value)
-	return hex.EncodeToString(sum[:])[:16]
-}
-
-// observe 返回 (是否发现漂移, 先前那次的摘要)。第二个返回值让调用方能把
-// 「回放的摘要」与「回源的摘要」一起留档——只留一个就说不清是谁不一致。
-func (d *answerDrift) observe(key, digest string, fromReplay bool) (bool, string) {
-	if d == nil || key == "" || digest == "" {
-		return false, ""
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	prev, ok := d.seen[key]
-	if ok && prev.fromReplay && !fromReplay && prev.digest != digest {
-		d.seen[key] = driftRecord{digest: digest, fromReplay: false}
-		return true, prev.digest
-	}
-	if !ok {
-		if len(d.order) >= d.cap && len(d.order) > 0 {
-			oldest := d.order[0]
-			d.order = d.order[1:]
-			delete(d.seen, oldest)
-		}
-		d.order = append(d.order, key)
-	}
-	d.seen[key] = driftRecord{digest: digest, fromReplay: fromReplay}
-	return false, ""
-}
-
-func (d *answerDrift) reset() {
-	if d == nil {
-		return
-	}
-	d.mu.Lock()
-	d.seen = make(map[string]driftRecord)
-	d.order = nil
-	d.mu.Unlock()
-}
-
-// SemanticSample 是 false positive 的**脱敏**留档。
-//
-// 铁律 8：只含围栏作用域哈希、问题作用域哈希与答案摘要，**绝不含**提示词原文、
-// 答案原文、租户标识或服务地址。它能回答「哪一类围栏、哪一个问题、什么分数」，
-// 不能反推出用户问了什么。
-type SemanticSample struct {
-	FenceScope    string  `json:"fence_scope"`
-	QuestionScope string  `json:"question_scope"`
-	ReplayDigest  string  `json:"replay_digest"`
-	OriginDigest  string  `json:"origin_digest"`
-	Score         float64 `json:"score"`
-	Margin        float64 `json:"margin"`
-	AtUnixMS      int64   `json:"at_unix_ms"`
 }

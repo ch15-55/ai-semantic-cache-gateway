@@ -203,11 +203,13 @@ func (s *Scheduler) expectedInputTTFT(v registry.InstanceView, stats registry.Cl
 	return observedInputTTFT(v, stats, cfg, inputTokens)
 }
 
-func (s *Scheduler) finishPick(view registry.InstanceView, decision *Decision, tokens int64, class OutputClass) (registry.InstanceView, *Decision, *Lease, error) {
+func (s *Scheduler) finishPick(view registry.InstanceView, decision *Decision, tokens int64, class OutputClass, out reserveOutcome) (registry.InstanceView, *Decision, *Lease, error) {
 	if s != nil {
 		s.pressureAccepted.Add(1)
 	}
 	lease := s.newLeaseForClass(view.ID, tokens, class)
+	lease.probe = out.Probe
+	lease.distributed = out.distributed
 	if decision != nil && decision.InputClass == InputClassLong {
 		lease.longInput = true
 		s.holdLongInput(view.ID)

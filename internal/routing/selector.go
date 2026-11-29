@@ -23,6 +23,9 @@ import (
 // ErrNoEndpoint 表示候选实例集为空。
 var ErrNoEndpoint = errors.New("没有可用的后端实例")
 
+// ErrContextLengthExceeded means every routing candidate exceeded its context limit.
+var ErrContextLengthExceeded = errors.New("请求超过候选实例的上下文硬上限")
+
 // ErrAllAtCapacity 表示所有实例都因**并发已达上限**被剔除。
 //
 // 与 ErrNoEndpoint 分成两个错误，是因为两者的语义与处置完全不同：
@@ -43,6 +46,7 @@ type Candidate struct {
 	ID     string
 	URL    string
 	Weight int
+	APIKey string `json:"-"`
 }
 
 // Selector 为某个模型挑选一个后端实例。
@@ -112,7 +116,7 @@ func CandidatesFrom(m *config.ModelConfig) []Candidate {
 		if w <= 0 {
 			w = 1
 		}
-		out = append(out, Candidate{ID: e.ID, URL: e.URL, Weight: w})
+		out = append(out, Candidate{ID: e.ID, URL: e.URL, Weight: w, APIKey: e.APIKey})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out

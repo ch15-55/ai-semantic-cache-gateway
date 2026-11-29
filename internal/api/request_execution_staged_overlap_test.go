@@ -313,6 +313,7 @@ func TestRequestExecutionLiveFanoutLeaderCancelBeforeHeaders(t *testing.T) {
 				})
 				body := strings.ReplaceAll(streamChatBody, `"hi"`, `"fanout-cancel-before-headers"`)
 				req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)).WithContext(leaderCtx)
+				req.Header.Set("Content-Type", "application/json")
 				req.Header.Set("Authorization", "Bearer sk-test")
 				var chat chatRequest
 				if err := json.Unmarshal([]byte(body), &chat); err != nil {

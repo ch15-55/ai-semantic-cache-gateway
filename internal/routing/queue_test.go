@@ -416,8 +416,8 @@ func TestTokenRateLimitsDispatch(t *testing.T) {
 		t.Fatalf("剔除原因必须是 %q，实际 %+v", ReasonTokenRate, dec.Rejected)
 	}
 	// 速率限制属于"忙"族：全部候选都被它剔除时必须是 503 而不是 502。
-	if !allAtCapacity(dec.Rejected) {
-		t.Fatalf("ReasonTokenRate 必须计入 allAtCapacity（否则会误报成 502 故障）")
+	if !blockedByCapacity(dec.Rejected) {
+		t.Fatalf("ReasonTokenRate 必须计入 blockedByCapacity（否则会误报成 502 故障）")
 	}
 }
 
@@ -455,21 +455,21 @@ func TestTokenRateNotAppliedWhenQueueDisabled(t *testing.T) {
 func TestTokenBucketRefills(t *testing.T) {
 	s, _ := decodePressureCase(t, 1.0, nil)
 	now := time.Now()
-	if !s.allowTokenRate("e1", 100, 1000, 100, now) {
+	if !s.reservationShard("e1").allowTokenRate("e1", 100, 1000, 100, now) {
 		t.Fatal("空桶起步应为满桶，第一次必须通过")
 	}
-	if s.allowTokenRate("e1", 100, 1000, 100, now) {
+	if s.reservationShard("e1").allowTokenRate("e1", 100, 1000, 100, now) {
 		t.Fatal("桶被取空后立即再取必须失败")
 	}
 	// 100ms × 1000 Token/s = 100 Token，正好够一次。
-	if !s.allowTokenRate("e1", 100, 1000, 100, now.Add(100*time.Millisecond)) {
+	if !s.reservationShard("e1").allowTokenRate("e1", 100, 1000, 100, now.Add(100*time.Millisecond)) {
 		t.Fatal("经过 100ms 后必须补充出 100 Token")
 	}
 	// 超过桶容量的一次请求按桶容量消耗，而不是被永久拒绝。
-	if !s.allowTokenRate("e1", 100000, 1000, 100, now.Add(10*time.Second)) {
+	if !s.reservationShard("e1").allowTokenRate("e1", 100000, 1000, 100, now.Add(10*time.Second)) {
 		t.Fatal("单次需求超过桶容量时不得永久拒绝")
 	}
-	if s.allowTokenRate("e1", 1, 1000, 100, now.Add(10*time.Second)) {
+	if s.reservationShard("e1").allowTokenRate("e1", 1, 1000, 100, now.Add(10*time.Second)) {
 		t.Fatal("大请求应把桶一次取空")
 	}
 }
@@ -584,4 +584,18 @@ func TestSchedulerQueueEnabledStartsLoopAndCloses(t *testing.T) {
 		t.Fatal("调度器持有的队列必须真的在工作")
 	}
 	s.Close()
+}
+
+func TestQueueModelBacklogIncludesBothLanes(t *testing.T) {
+	q := newBareQueue(queueCfg(nil))
+	q.short = append(q.short, &queueWaiter{model: "short"})
+	q.long = append(q.long, &queueWaiter{model: "long"})
+	for _, model := range []string{"short", "long"} {
+		if !q.HasWaitingModel(model) {
+			t.Fatalf("missing backlog for %q", model)
+		}
+	}
+	if q.HasWaitingModel("unrelated") || q.HasWaitingModel("") {
+		t.Fatal("unrelated model inherited another lane's backlog")
+	}
 }

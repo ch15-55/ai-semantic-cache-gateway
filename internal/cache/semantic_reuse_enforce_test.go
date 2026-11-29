@@ -1,6 +1,9 @@
 package cache
 
 import (
+	"maas-smart-gateway/internal/cache/legacyguard"
+	"maas-smart-gateway/internal/cache/taskast"
+
 	"context"
 	"fmt"
 	"net/http"
@@ -234,7 +237,7 @@ func TestSemanticReuseEnforceUnsupportedBodyCannotBeWashed(t *testing.T) {
 				question = "第九级缓存到底如何处理这项记录？"
 			}
 			in = semanticTestInput(in.TenantID, question)
-			ast := semanticASTRun(semanticSplitTaskOutput(question).Body, semanticASTAllGrammars())
+			ast := taskast.Parse(legacyguard.SplitOutput(question).Body)
 			if name == "hard reject" && !ast.HardReject {
 				t.Fatalf("fixture did not prove AST HardReject: %+v", ast)
 			}

@@ -216,7 +216,7 @@ python tests/l3-acceptance/run_eval_matrix.py
 
 ## 相关既有入口
 
-- `deploy/l3-dev.env` + `deploy/docker-compose.yml`（`l3` profile）：严格 L3 的 Docker 全环境入口。
+- `deploy/l3-dev.env` + `deploy/docker-compose.yml`：v3.0 Redis Stack / E5 ONNX 编排，启用 L3 需容器可达的 Qwen 判等端点。
 - `config/config.example.yaml` 的 `cache.l3` 段：全部可调键与默认值（`threshold` / `margin` 等）。
 - `config/config.dev.yaml` 的 `cache.l3` 段：本地开发档（`mode: shadow`）。
 - `tools/semantic-eval`：既有的黑盒 HTTP 验收工具（吃 `phase=seed|query` ＋

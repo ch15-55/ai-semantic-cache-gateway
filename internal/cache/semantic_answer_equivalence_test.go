@@ -12,6 +12,29 @@ import (
 	"time"
 )
 
+func TestSemanticAnswerEquivalenceTrimsOuterWhitespace(t *testing.T) {
+	positive := semanticCandidate{entry: semanticEntry{Value: reuseShadowAnswer("REF-4B55F3785E47")}, logit: 2, denseScore: .93}
+	negative := semanticCandidate{entry: semanticEntry{Value: reuseShadowAnswer("REF-4B55F3785E47 \t\n")}, logit: -2, denseScore: .91}
+	q := semanticEntry{}
+	if same, reason := newSemanticAnswerMatcher(positive.entry).equivalent(negative.entry); !same || reason != "decoded_text" {
+		t.Fatalf("whitespace variants must be the same decoded answer: %t %s", same, reason)
+	}
+	rows := []semanticCandidate{positive, negative}
+	representatives, omitted := deduplicateSemanticRerank(q, rows, nil)
+	if len(representatives) != 1 || len(omitted) != 1 || representatives[0].logit != 2 || omitted[0].logit != -2 {
+		t.Fatalf("answer group not deduplicated: %d results, %d omitted", len(representatives), len(omitted))
+	}
+	compatible := func(semanticEntry) bool { return false }
+	for _, got := range []float64{
+		semanticEquivalenceMargin(rows, q, SemanticScoreOptions{}, compatible),
+		semanticEquivalenceMargin(representatives, q, SemanticScoreOptions{}, compatible, omitted...),
+	} {
+		if got != -1 {
+			t.Fatalf("same-answer NO missed: margin=%v", got)
+		}
+	}
+}
+
 // These checks exercise the actual lookup, including ranking and replay gates.
 // The numerical oracle is independent of the model's synthetic relevance score.
 func TestSemanticAnswerEquivalenceLookup(t *testing.T) {

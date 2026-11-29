@@ -1,0 +1,31 @@
+profile: ppu32k
+auth:
+  allow_anonymous: false
+  api_keys:
+  - ${ROUTECACHE_GATEWAY_KEY:?set ROUTECACHE_GATEWAY_KEY}
+models:
+- name: ${ROUTECACHE_PPU_MODEL:-qwen27b}
+  backend_model: ${ROUTECACHE_PPU_MODEL:-qwen27b}
+  cache_revision: ppu-qwen27b-32k
+  max_context: 32768
+  endpoints:
+  - id: origin-0
+    url: ${ROUTECACHE_PPU_ORIGIN:-http://127.0.0.1:8000}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm
+  - id: origin-1
+    url: ${ROUTECACHE_PPU_ORIGIN_1:-http://127.0.0.1:8001}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm
+  - id: origin-2
+    url: ${ROUTECACHE_PPU_ORIGIN_2:-http://127.0.0.1:8002}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm
+  - id: origin-3
+    url: ${ROUTECACHE_PPU_ORIGIN_3:-http://127.0.0.1:8003}
+    api_key: "${ROUTECACHE_DIRECT_KEY:-}"
+    weight: 1
+    metrics_adapter: vllm

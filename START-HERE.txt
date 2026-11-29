@@ -1,0 +1,28 @@
+RouteCache Gateway v3.0.0
+
+本机容器演示
+
+从源码根目录运行。默认栈使用 Redis Stack、两个 Mock 后端和网关。准备镜像后可离线启动。
+  docker compose -f deploy/docker-compose.yml config
+  docker compose -f deploy/docker-compose.yml up -d --wait --no-build --pull never
+  curl http://127.0.0.1:8080/healthz
+
+网关默认监听宿主回环地址。首次构建和业务鉴权见 deploy/README.md。可使用 demo profile 运行压测，复位使用独立的管理密钥。
+
+L3 语义复用
+
+先准备 Multilingual E5 Small ONNX 镜像与网关可访问的 Qwen 判等端点。设置 ROUTECACHE_L3_ENABLED=true 和 ROUTECACHE_L3_RERANKER_ENDPOINT 后启动。
+  docker compose -f deploy/docker-compose.yml --profile l3 config
+  docker compose -f deploy/docker-compose.yml --profile l3 up -d --wait --no-build --pull never
+
+离线编译
+
+使用 Go 1.27.4 和源码内的 vendor。设置 GOTOOLCHAIN=local、GOPROXY=off、GOSUMDB=off、CGO_ENABLED=0。
+  go build -mod=vendor -buildvcs=false -trimpath -tags=timetzdata -ldflags="-s -w -X main.version=3.0.0" ./cmd/gateway
+
+现场复验
+
+PPU32K-现场复验目录提供站点模板、冻结轨迹和复验工具。按目录内的 README.md 填写实际设备、模型、地址和鉴权。
+check、canary、direct、gateway 默认校验单节点与 32768 上下文。现场需要自定义拓扑时加 --allow-custom-topology，工具按站点声明继续核对引擎和网关。
+
+README.md 提供编译与功能入口。COCKPIT-START.md 提供控制台操作。

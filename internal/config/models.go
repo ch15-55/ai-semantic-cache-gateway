@@ -40,6 +40,9 @@ func NormalizeModels(models []ModelConfig) ([]ModelConfig, error) {
 		}
 		for j, endpoint := range model.Endpoints {
 			location := fmt.Sprintf("%s.endpoints[%d]", where, j)
+			if !endpoint.Role.valid() {
+				errs = append(errs, fmt.Errorf("%s.role must be empty, prefill, decode or both", location))
+			}
 			if strings.TrimSpace(endpoint.ID) == "" {
 				errs = append(errs, fmt.Errorf("%s.id 不能为空", location))
 			}
@@ -50,6 +53,14 @@ func NormalizeModels(models []ModelConfig) ([]ModelConfig, error) {
 			if err := validateEndpointURL(endpoint.URL); err != nil {
 				// Do not echo credentials or query strings from a rejected URL.
 				errs = append(errs, fmt.Errorf("%s.url: %w", location, err))
+			}
+			if endpoint.KVEventsURL != "" {
+				if err := validateEndpointURL(endpoint.KVEventsURL); err != nil {
+					errs = append(errs, fmt.Errorf("%s.kv_events_url: %w", location, err))
+				}
+			}
+			if strings.ContainsAny(endpoint.APIKey, "\r\n") {
+				errs = append(errs, fmt.Errorf("%s.api_key contains an invalid line break", location))
 			}
 			if endpoint.MaxContext < 0 {
 				errs = append(errs, fmt.Errorf("%s.max_context 不能为负数", location))

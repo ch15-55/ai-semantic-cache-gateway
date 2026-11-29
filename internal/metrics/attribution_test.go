@@ -297,18 +297,18 @@ func TestCapacitySourceIsExclusive(t *testing.T) {
 // 这条与既有 RecordAdmissionGate / RecordOutputClassDecision 同一约定。
 func TestEmptyLabelsAreNotWritten(t *testing.T) {
 	m := New()
-	m.ObservePrefill("", "e1", "short", 1)      // 缺 model
-	m.ObservePrefill("m", "e1", "", 1)          // 缺 class
-	m.ObservePrefill("m", "e1", "short", 0)     // 非正时长
-	m.RecordClientCancelled("m", "")            // 缺 stage
-	m.RecordPredictedBackend("m", "")           // 缺 predicted
-	m.RecordDecisionRedirect("m", "")           // 缺 reason
+	m.ObservePrefill("", "e1", "short", 1)  // 缺 model
+	m.ObservePrefill("m", "e1", "", 1)      // 缺 class
+	m.ObservePrefill("m", "e1", "short", 0) // 非正时长
+	m.RecordClientCancelled("m", "")        // 缺 stage
+	m.RecordPredictedBackend("m", "")       // 缺 predicted
+	m.RecordDecisionRedirect("m", "")       // 缺 reason
 	m.RecordGuardTransition("", "m", "tail_guard", "enter")
 	m.RecordGuardTransition("e1", "m", "", "enter")
-	m.ObserveInstanceInflight("", "m", 1)       // 缺 instance
-	m.ObserveInstanceInflight("e1", "m", -1)    // 负值
-	m.SetInstanceThroughput("e1", "m", 0)       // 非正吞吐
-	m.RecordKVCapacityRejected("")              // 缺 instance
+	m.ObserveInstanceInflight("", "m", 1)    // 缺 instance
+	m.ObserveInstanceInflight("e1", "m", -1) // 负值
+	m.SetInstanceThroughput("e1", "m", 0)    // 非正吞吐
+	m.RecordKVCapacityRejected("")           // 缺 instance
 
 	fams := gather(t, m)
 	for _, name := range []string{

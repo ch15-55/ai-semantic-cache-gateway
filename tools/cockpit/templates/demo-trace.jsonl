@@ -1,0 +1,72 @@
+{"i":1,"at_ms":0,"kind":"new","prompt":"现场演练记录 Q1：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":true}
+{"i":2,"at_ms":125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":true}
+{"i":3,"at_ms":250,"kind":"new","prompt":"现场演练记录 Q3：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":true}
+{"i":4,"at_ms":375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":true}
+{"i":5,"at_ms":500,"kind":"new","prompt":"现场演练记录 Q5：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":true}
+{"i":6,"at_ms":625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":true}
+{"i":7,"at_ms":750,"kind":"new","prompt":"现场演练记录 Q7：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":true}
+{"i":8,"at_ms":875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":true}
+{"i":9,"at_ms":1000,"kind":"new","prompt":"现场演练记录 Q9：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":10,"at_ms":1125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":11,"at_ms":1250,"kind":"new","prompt":"现场演练记录 Q11：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":12,"at_ms":1375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":13,"at_ms":1500,"kind":"new","prompt":"现场演练记录 Q13：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":14,"at_ms":1625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":15,"at_ms":1750,"kind":"new","prompt":"现场演练记录 Q15：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":16,"at_ms":1875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":17,"at_ms":2000,"kind":"new","prompt":"现场演练记录 Q17：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":18,"at_ms":2125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":19,"at_ms":2250,"kind":"new","prompt":"现场演练记录 Q19：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":20,"at_ms":2375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":21,"at_ms":2500,"kind":"new","prompt":"现场演练记录 Q21：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":22,"at_ms":2625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":23,"at_ms":2750,"kind":"new","prompt":"现场演练记录 Q23：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":24,"at_ms":2875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":25,"at_ms":3000,"kind":"new","prompt":"现场演练记录 Q25：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":26,"at_ms":3125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":27,"at_ms":3250,"kind":"new","prompt":"现场演练记录 Q27：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":28,"at_ms":3375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":29,"at_ms":3500,"kind":"new","prompt":"现场演练记录 Q29：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":30,"at_ms":3625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":31,"at_ms":3750,"kind":"new","prompt":"现场演练记录 Q31：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":32,"at_ms":3875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":33,"at_ms":4000,"kind":"new","prompt":"现场演练记录 Q33：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":34,"at_ms":4125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":35,"at_ms":4250,"kind":"new","prompt":"现场演练记录 Q35：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":36,"at_ms":4375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":37,"at_ms":4500,"kind":"new","prompt":"现场演练记录 Q37：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":38,"at_ms":4625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":39,"at_ms":4750,"kind":"new","prompt":"现场演练记录 Q39：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":40,"at_ms":4875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":41,"at_ms":5000,"kind":"new","prompt":"现场演练记录 Q41：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":42,"at_ms":5125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":43,"at_ms":5250,"kind":"new","prompt":"现场演练记录 Q43：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":44,"at_ms":5375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":45,"at_ms":5500,"kind":"new","prompt":"现场演练记录 Q45：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":46,"at_ms":5625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":47,"at_ms":5750,"kind":"new","prompt":"现场演练记录 Q47：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":48,"at_ms":5875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":49,"at_ms":6000,"kind":"new","prompt":"现场演练记录 Q49：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":50,"at_ms":6125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":51,"at_ms":6250,"kind":"new","prompt":"现场演练记录 Q51：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":52,"at_ms":6375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":53,"at_ms":6500,"kind":"new","prompt":"现场演练记录 Q53：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":54,"at_ms":6625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":55,"at_ms":6750,"kind":"new","prompt":"现场演练记录 Q55：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":56,"at_ms":6875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":57,"at_ms":7000,"kind":"new","prompt":"现场演练记录 Q57：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":58,"at_ms":7125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":59,"at_ms":7250,"kind":"new","prompt":"现场演练记录 Q59：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":60,"at_ms":7375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":61,"at_ms":7500,"kind":"new","prompt":"现场演练记录 Q61：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":62,"at_ms":7625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":63,"at_ms":7750,"kind":"new","prompt":"现场演练记录 Q63：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":64,"at_ms":7875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":65,"at_ms":8000,"kind":"new","prompt":"现场演练记录 Q65：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":66,"at_ms":8125,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":67,"at_ms":8250,"kind":"new","prompt":"现场演练记录 Q67：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":68,"at_ms":8375,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":69,"at_ms":8500,"kind":"new","prompt":"现场演练记录 Q69：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":70,"at_ms":8625,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}
+{"i":71,"at_ms":8750,"kind":"new","prompt":"现场演练记录 Q71：简述本条回执编号和状态。","max_tokens":40,"stream":true,"warmup":false}
+{"i":72,"at_ms":8875,"kind":"repeat","prompt":"现场常见问题：请用两句话介绍 RouteCache 如何做请求缓存。","max_tokens":40,"stream":true,"warmup":false}

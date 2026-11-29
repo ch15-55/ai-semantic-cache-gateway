@@ -75,8 +75,13 @@ func TestSemanticCanonicalRerankRetainsDuplicatesAndFullDocuments(t *testing.T) 
 	other.Value = []byte("answer two")
 	candidates := []semanticCandidate{{entry: semanticEntry{Question: "z"}, semantic: .1}, {entry: duplicate, semantic: .99}, {entry: other, semantic: .99}}
 	var memo semanticRerankMemo
-	if err := memo.run(context.Background(), opts, "full query: 100 ms, not 200", candidates); err != nil {
+	var observation SemanticDependencyObservation
+	ctx := (&semanticCache{}).rpcContext(context.Background(), false)
+	if err := memo.runObserved(ctx, opts, "full query: 100 ms, not 200", candidates, &observation); err != nil {
 		t.Fatal(err)
+	}
+	if observation.RerankDocuments != 3 || observation.RerankUniqueDocuments != 2 || observation.RerankConcurrentRPCs != 1 {
+		t.Fatalf("unexpected rerank RPC observation: %+v", observation)
 	}
 	if len(candidates) != 3 || string(candidates[1].entry.Value) != "answer one" || string(candidates[2].entry.Value) != "answer two" {
 		t.Fatal("different answer competitors were merged")

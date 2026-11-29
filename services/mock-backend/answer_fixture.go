@@ -18,15 +18,18 @@ const defaultAnswerFixtureMaxBytes int64 = 64 << 20
 // Immutable, explicit test data. Fixture answers never participate in routing,
 // cache keys or scoring and are not inferred from evaluation labels.
 type answerFixture struct {
-	answers map[string]string
-	sha256  string
+	answers       map[string]string
+	finishReasons map[string]string
+	sha256        string
 }
 
 type answerFixtureDocument struct {
 	Schema  string `json:"schema"`
 	Entries []struct {
-		Request json.RawMessage `json:"request"`
-		Answer  string          `json:"answer"`
+		Request       json.RawMessage `json:"request"`
+		RequestSHA256 string          `json:"request_sha256"`
+		Answer        string          `json:"answer"`
+		FinishReason  string          `json:"finish_reason"`
 	} `json:"entries"`
 }
 
@@ -56,25 +59,48 @@ func loadAnswerFixture(name string, limit int64) (*answerFixture, error) {
 	var doc answerFixtureDocument
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&doc) != nil || doc.Schema != "routecache-mock-answers-v1" || len(doc.Entries) == 0 {
+	if decoder.Decode(&doc) != nil || len(doc.Entries) == 0 {
+		return nil, fmt.Errorf("invalid answer fixture schema")
+	}
+	prehashed := doc.Schema == "routecache-mock-answers-v2"
+	if doc.Schema != "routecache-mock-answers-v1" && !prehashed {
 		return nil, fmt.Errorf("invalid answer fixture schema")
 	}
 	digest := sha256.Sum256(raw)
-	fixture := &answerFixture{answers: make(map[string]string, len(doc.Entries)), sha256: hex.EncodeToString(digest[:])}
+	fixture := &answerFixture{
+		answers: make(map[string]string, len(doc.Entries)), finishReasons: make(map[string]string),
+		sha256: hex.EncodeToString(digest[:]),
+	}
 	for i, row := range doc.Entries {
 		if strings.TrimSpace(row.Answer) == "" {
 			return nil, fmt.Errorf("empty answer in fixture entry %d", i)
 		}
-		var request chatRequest
-		if json.Unmarshal(row.Request, &request) != nil || request.Model == "" || len(request.Messages) == 0 {
-			return nil, fmt.Errorf("invalid request in fixture entry %d", i)
-		}
-		key, err := fixtureRequestKey(row.Request)
-		if err != nil {
-			return nil, fmt.Errorf("invalid identity in fixture entry %d", i)
+		key := row.RequestSHA256
+		if prehashed {
+			sum, err := hex.DecodeString(key)
+			if len(row.Request) != 0 || err != nil || len(sum) != sha256.Size || key != strings.ToLower(key) {
+				return nil, fmt.Errorf("invalid prehashed identity in fixture entry %d", i)
+			}
+		} else {
+			var request chatRequest
+			if key != "" || json.Unmarshal(row.Request, &request) != nil || request.Model == "" || len(request.Messages) == 0 {
+				return nil, fmt.Errorf("invalid request in fixture entry %d", i)
+			}
+			var err error
+			key, err = fixtureRequestKey(row.Request)
+			if err != nil {
+				return nil, fmt.Errorf("invalid identity in fixture entry %d", i)
+			}
 		}
 		if _, exists := fixture.answers[key]; exists {
 			return nil, fmt.Errorf("duplicate request identity in fixture entry %d", i)
+		}
+		switch row.FinishReason {
+		case "", "stop":
+		case "length":
+			fixture.finishReasons[key] = row.FinishReason
+		default:
+			return nil, fmt.Errorf("invalid finish_reason in fixture entry %d", i)
 		}
 		fixture.answers[key] = row.Answer
 	}

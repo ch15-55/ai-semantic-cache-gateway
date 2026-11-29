@@ -94,7 +94,17 @@ func semanticPolarQuestion(text string) bool {
 // 都没有任何主题词。形态只描述「期望什么形状的答案」，不描述谈的是什么。
 func semanticQuestionForm(text string) semanticAnswerForm {
 	lower := strings.ToLower(strings.TrimSpace(text))
-	if semanticPolarQuestion(lower) {
+	core := semanticStripConfirmationTail(lower)
+	confirmed := core != lower
+	lower = core
+	polar := semanticPolarQuestion(lower)
+	// A leading question about the ability to respond can embed a value
+	// question. Its polite matrix clause does not set the answer type.
+	start := strings.TrimLeft(strings.TrimPrefix(lower, "请问"), " ，,：:")
+	leadingAux := strings.HasPrefix(start, "能否") || strings.HasPrefix(start, "能不能") ||
+		strings.HasPrefix(start, "可否") || strings.HasPrefix(start, "可不可以") ||
+		strings.HasPrefix(start, "是否可以") || strings.HasPrefix(start, "是否能")
+	if polar && !leadingAux {
 		return semanticFormPolar
 	}
 	for _, marker := range semanticFormValueMarkers {
@@ -102,8 +112,13 @@ func semanticQuestionForm(text string) semanticAnswerForm {
 			return semanticFormValue
 		}
 	}
-	if semanticFormFewRE.MatchString(lower) {
+	// An inline rendering unit can be stated in a context clause without
+	// asking a value question. Keep the grammatical form detector independent.
+	if semanticFormFewRE.MatchString(lower) || semanticRequestedUnits(lower, false) != "" {
 		return semanticFormValue
+	}
+	if polar || confirmed {
+		return semanticFormPolar
 	}
 	return semanticFormStatement
 }
@@ -223,7 +238,7 @@ func semanticConditionKey(clause string) string {
 // 不在这里——它们是语境，不是会改变取值的前提。
 func semanticFailureConditionKeys(text string) []string {
 	var out []string
-	for _, clause := range semanticClauseSplit(text) {
+	for _, clause := range semanticClauseSplit(semanticStripConfirmationTail(text)) {
 		condition := semanticClauseCondition(clause)
 		if condition == "" || !semanticFailureState(condition) {
 			continue

@@ -28,7 +28,7 @@ func (f *semanticEmbeddingFlights) completed(ctx context.Context, opts SemanticO
 	if ctx.Err() != nil || opts.TTL <= 0 || opts.ProfileQueueCapacity <= 0 {
 		return nil, false
 	}
-	key := semanticEmbeddingFlightKey(opts.Embedding, query)
+	key := opts.embeddingKey(query)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if ctx.Err() != nil {
@@ -76,7 +76,7 @@ func (f *semanticEmbeddingFlights) cached(opts SemanticOptions, query semanticEn
 	if opts.TTL <= 0 || opts.ProfileQueueCapacity <= 0 {
 		return false
 	}
-	key := semanticEmbeddingFlightKey(opts.Embedding, query)
+	key := opts.embeddingKey(query)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	element := f.entries[key]
@@ -87,7 +87,7 @@ func (f *semanticEmbeddingFlights) remember(ctx context.Context, opts SemanticOp
 	if ctx.Err() != nil || opts.TTL <= 0 || opts.ProfileQueueCapacity <= 0 || !validSemanticEmbeddingVector(vector) {
 		return
 	}
-	key := semanticEmbeddingFlightKey(opts.Embedding, query)
+	key := opts.embeddingKey(query)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if ctx.Err() == nil && generation == f.generation {
@@ -107,15 +107,15 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	query.Question = semanticEmbeddingModelQuestion(query)
-	budget := opts.lookupQueryBudget()
+	input := opts.embeddingQuestion(query)
+	budget := opts.lookupQueryBudgetFor(ctx)
 	if opts.Embedding.Timeout > 0 && (budget <= 0 || opts.Embedding.Timeout < budget) {
 		budget = opts.Embedding.Timeout
 	}
 	if opts.ProfileQueueCapacity <= 0 || budget <= 0 {
-		return directSemanticEmbeddingObserved(ctx, opts.Embedding, query.Question, observation, admission...)
+		return directSemanticEmbeddingObserved(ctx, opts.Embedding, input, observation, admission...)
 	}
-	key := semanticEmbeddingFlightKey(opts.Embedding, query)
+	key := semanticEmbeddingInputKey(opts.Embedding, query, input)
 	f.mu.Lock()
 	if opts.TTL > 0 {
 		if element := f.entries[key]; element != nil {
@@ -145,7 +145,7 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 	}
 	if call == nil && len(f.flights) >= opts.ProfileQueueCapacity {
 		f.mu.Unlock()
-		return directSemanticEmbeddingObserved(ctx, opts.Embedding, query.Question, observation, admission...)
+		return directSemanticEmbeddingObserved(ctx, opts.Embedding, input, observation, admission...)
 	}
 	var workCtx context.Context
 	generation := f.generation
@@ -166,7 +166,7 @@ func (f *semanticEmbeddingFlights) runObserved(ctx context.Context, opts Semanti
 		if observation != nil {
 			observation.Mode = "new"
 		}
-		go f.work(workCtx, opts, query.Question, key, generation, call, admission...)
+		go f.work(workCtx, opts, input, key, generation, call, admission...)
 	} else if observation != nil {
 		observation.Mode = "join"
 	}
@@ -200,7 +200,7 @@ func (f *semanticEmbeddingFlights) work(ctx context.Context, opts SemanticOption
 	defer call.cancel()
 	vector, err := directSemanticEmbedding(ctx, opts.Embedding, question, admission...)
 	f.mu.Lock()
-	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudget(), opts.Embedding.Timeout)
+	err = semanticSharedBudgetError(ctx, err, opts.lookupQueryBudgetFor(ctx), opts.Embedding.Timeout)
 	if generation != f.generation {
 		err = context.Canceled
 	}
@@ -312,13 +312,28 @@ func validSemanticEmbeddingVector(vector []float64) bool {
 	return true
 }
 
+func (opts SemanticOptions) embeddingQuestion(query semanticEntry) string {
+	if opts.VectorStore.Driver == "redis_stack" {
+		return query.Question
+	}
+	return semanticEmbeddingModelQuestion(query)
+}
+
+func (opts SemanticOptions) embeddingKey(query semanticEntry) [sha256.Size]byte {
+	return semanticEmbeddingInputKey(opts.Embedding, query, opts.embeddingQuestion(query))
+}
+
 func semanticEmbeddingFlightKey(service SemanticServiceOptions, query semanticEntry) [sha256.Size]byte {
+	return semanticEmbeddingInputKey(service, query, semanticEmbeddingModelQuestion(query))
+}
+
+func semanticEmbeddingInputKey(service SemanticServiceOptions, query semanticEntry, input string) [sha256.Size]byte {
 	digest := sha256.New()
-	writeSemanticRerankKey(digest, service.Endpoint)
+	service.writeEndpointIdentity(digest)
 	writeSemanticRerankKey(digest, service.Model)
 	identity := sha256.Sum256([]byte(service.APIKey))
 	_, _ = digest.Write(identity[:])
-	writeSemanticRerankKey(digest, semanticEmbeddingModelQuestion(query))
+	writeSemanticRerankKey(digest, input)
 	// Generation parameters are never sent to embedWithClient. Sharing only the
 	// vector across them avoids duplicate inference; retrieval and answer identity
 	// retain ConstraintScope and still apply all seven answer fences.

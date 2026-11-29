@@ -107,13 +107,13 @@ class Backend:
         # Inspect real files at the instant the runner asks this backend to stop.
         report, runner, diagnostics, summary, rows, live = {}, {}, {}, {}, [], []
         try:
-            report = json.loads((self.folder/"requests_control.json").read_text())
-            runner = json.loads((self.folder/"runner-result.json").read_text())
+            report = json.loads((self.folder/"requests_control.json").read_text(encoding="utf-8"))
+            runner = json.loads((self.folder/"runner-result.json").read_text(encoding="utf-8"))
             with (self.folder/"requests.csv").open(newline="", encoding="utf-8-sig") as handle:
                 rows = list(csv.DictReader(handle))
-            live = (self.folder/"samples.jsonl").read_text().splitlines()
-            summary = json.loads((self.folder/"requests_summary.json").read_text())
-            diagnostics = json.loads((self.folder/"diagnostics.jsonl.summary.json").read_text())
+            live = (self.folder/"samples.jsonl").read_text(encoding="utf-8").splitlines()
+            summary = json.loads((self.folder/"requests_summary.json").read_text(encoding="utf-8"))
+            diagnostics = json.loads((self.folder/"diagnostics.jsonl.summary.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pass
         with self.cv:
@@ -203,7 +203,7 @@ class ControlIntegration(unittest.TestCase):
         self.assertLessEqual(report["last_dispatch"]["elapsed_ns"], report["stop_acknowledged"]["elapsed_ns"])
         self.assertEqual(result["performance_valid"], outcome == "completed")
         C.stop_owned_services([("fixture", self.backends[-1].stop)], self.folder, result)
-        observation = json.loads((self.folder/"backend-stop-observation.json").read_text())
+        observation = json.loads((self.folder/"backend-stop-observation.json").read_text(encoding="utf-8"))
         self.assertTrue(observation["client_finalized"] and observation["runner_collected"] and observation["outputs_flushed"], observation)
         self.assertTrue(observation["summary_present"] and observation["diagnostic_closed"] and observation["backend_thread_finished"], observation)
         self.assertEqual(observation["csv_rows"], planned)
@@ -212,7 +212,7 @@ class ControlIntegration(unittest.TestCase):
         with socket.socket() as probe:
             probe.settimeout(.5)
             self.assertNotEqual(probe.connect_ex(("127.0.0.1", self.backends[-1].port)), 0)
-        stages = [json.loads(x)["event"] for x in (self.folder/"service-lifecycle.jsonl").read_text().splitlines()]
+        stages = [json.loads(x)["event"] for x in (self.folder/"service-lifecycle.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(stages, ["SERVICE_STOP_REQUESTED", "SERVICE_STOPPED"])
 
     def assert_rejects_tampered_evidence(self, client, cases=("invalid_200_output", "missing_diagnostics", "journal_write_failure")):
@@ -234,7 +234,7 @@ class ControlIntegration(unittest.TestCase):
                         writer = csv.DictWriter(handle, fieldnames=fields)
                         writer.writeheader()
                         writer.writerows(rows)
-                    samples = [json.loads(x) for x in (folder/"samples.jsonl").read_text().splitlines()]
+                    samples = [json.loads(x) for x in (folder/"samples.jsonl").read_text(encoding="utf-8").splitlines()]
                     next(x for x in samples if x["trace_index"] == int(rows[0]["trace_index"]))["output_valid"] = False
                     (folder/"samples.jsonl").write_text("".join(json.dumps(x)+"\n" for x in samples))
                 elif case == "missing_diagnostics":
@@ -242,8 +242,8 @@ class ControlIntegration(unittest.TestCase):
                 elif case == "journal_write_failure":
                     journal.mkdir()
                 else:
-                    report = json.loads((folder/"requests_control.json").read_text())
-                    summary = json.loads((folder/"requests_summary.json").read_text())
+                    report = json.loads((folder/"requests_control.json").read_text(encoding="utf-8"))
+                    summary = json.loads((folder/"requests_summary.json").read_text(encoding="utf-8"))
                     report["performance_valid"] = True
                     summary["performance_valid"] = True
                     C.save(folder/"requests_control.json", report)
@@ -286,8 +286,11 @@ class ControlIntegration(unittest.TestCase):
             fields, rows = reader.fieldnames, list(reader)
         with (self.folder/"requests.csv").open(newline="", encoding="utf-8-sig") as handle:
             controlled_fields = next(csv.reader(handle))
-        self.assertEqual(controlled_fields, fields+["dispatch_granted", "dispatch_granted_at", "dispatch_granted_elapsed_ns",
-            "http_started_at", "terminal_at", "terminal_elapsed_ns", "terminal_class", "transport_error_class", "transport_error", "control_cause"])
+        control_fields = ["dispatch_granted", "dispatch_granted_at", "dispatch_granted_elapsed_ns",
+                          "http_started_at", "terminal_at", "terminal_elapsed_ns", "terminal_class",
+                          "transport_error_class", "transport_error", "control_cause"]
+        self.assertEqual(fields[-1], "worker_index")
+        self.assertEqual(controlled_fields, fields[:-1] + control_fields + ["worker_index"])
         self.assertEqual(len(rows), 6)
         self.assertTrue(all(r["status_code"] == "200" and r["response_complete"] == r["output_units_valid"] == "true"
                             and not r["error"] for r in rows))

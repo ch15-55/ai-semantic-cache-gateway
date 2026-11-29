@@ -40,6 +40,23 @@ func TestSemanticPreparedDialoguePreservesFencesAndClipping(t *testing.T) {
 	}
 }
 
+func TestSemanticPreparedSlotsDoNotAliasOrBorrowProof(t *testing.T) {
+	input := stage1TestInput("tenant-a", "矩形长 3 厘米、宽 4 厘米，求面积，以平方厘米为单位。仅输出一个整数。")
+	in := SemanticInputFromKeyInput(KeyInput{TenantID: input.TenantID, Model: input.Model,
+		ModelRevision: input.ModelRevision, NormalizedMessages: input.NormalizedMessages})
+	first := semanticEntryFrom(in, "kb-r1", 128, true)
+	first.Slots[string(slotNegation)] = "changed by caller"
+	for _, guarded := range []bool{true, false} {
+		unprepared := in
+		unprepared.prepared = nil
+		got := semanticEntryFrom(in, "kb-r2", 1, guarded)
+		want := semanticEntryFrom(unprepared, "kb-r2", 1, guarded)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("prepared slots changed for guarded=%t: %v versus %v", guarded, got.Slots, want.Slots)
+		}
+	}
+}
+
 func TestSemanticClaimProjectionMatchesFullSlotExtraction(t *testing.T) {
 	texts := []string{"", "所有实例不可用时，只放行部分探测流量吗？", "核心机制是什么？", "3 个机制包括哪些？", "一条路径是什么？", "少量、唯一、完整、首块", "\xff所有机制\xfe有哪些"}
 	parts := []string{"所有", "部分", "仅", "主要", "核心", "机制", "错误", "路径", "是什么", "有哪些", "3个", "三条", "一项", "不可用时", "如果", "时间", "L2", "100ms", "/health", "v1.2", "？", "\n"}

@@ -135,7 +135,7 @@ func semanticVectorCapacity(opts SemanticOptions) int {
 }
 
 func semanticVectorMetadata(entry semanticEntry) semanticEntry {
-	return semanticEntry{ID: entry.ID, TenantScope: entry.TenantScope, ModelScope: entry.ModelScope, RevisionScope: entry.RevisionScope, KnowledgeScope: entry.KnowledgeScope, ConstraintScope: entry.ConstraintScope, ExtraScope: entry.ExtraScope, PromptScope: entry.PromptScope, Question: entry.Question, Evidence: entry.Evidence, taskContextFree: entry.taskContextFree && entry.Session == "" && entry.Evidence == "", Slots: cloneStringMap(entry.Slots), Vector: append([]float64(nil), entry.Vector...), StoredAt: entry.StoredAt, ExpiresAt: entry.ExpiresAt}
+	return semanticEntry{ID: entry.ID, TenantScope: entry.TenantScope, ModelScope: entry.ModelScope, RevisionScope: entry.RevisionScope, KnowledgeScope: entry.KnowledgeScope, ConstraintScope: entry.ConstraintScope, ExtraScope: entry.ExtraScope, PromptScope: entry.PromptScope, tagRefs: entry.tagRefs, Question: entry.Question, Evidence: entry.Evidence, taskContextFree: entry.taskContextFree && entry.Session == "" && entry.Evidence == "", Slots: cloneStringMap(entry.Slots), Vector: append([]float64(nil), entry.Vector...), StoredAt: entry.StoredAt, ExpiresAt: entry.ExpiresAt}
 }
 
 func (c *semanticCacheVectors) add(entry semanticEntry, opts SemanticOptions, generation uint64) {

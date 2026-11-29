@@ -294,13 +294,13 @@ func (t *AcceptTiming) Snapshot() map[string]any {
 	}
 
 	return map[string]any{
-		"enabled":            true,
-		"listen_addr":        addr,
-		"accepts":            accepts,
-		"accept_wait_ns":     t.waits.snapshot(),
-		"accept_gap_ns":      t.gaps.snapshot(),
+		"enabled":              true,
+		"listen_addr":          addr,
+		"accepts":              accepts,
+		"accept_wait_ns":       t.waits.snapshot(),
+		"accept_gap_ns":        t.gaps.snapshot(),
 		"accept_to_connctx_ns": t.toConnCtx.snapshot(),
-		"kernel_accept_queue": backlog,
+		"kernel_accept_queue":  backlog,
 		"semantics": map[string]string{
 			"accept_wait_ns":       "本次 Accept() 调用在包装层测得的历时：可能含等待连接到达、系统调用返回与调度因素；不能仅凭它大就断言「连接尚未到达」",
 			"accept_gap_ns":        "相邻两次 Accept 返回取样时刻之间的间隔；单凭它无法区分「应用繁忙」与「内核队列积压」",
@@ -316,7 +316,7 @@ type acceptTimingListener struct {
 	net.Listener
 	timing *AcceptTiming
 
-	mu        sync.Mutex
+	mu         sync.Mutex
 	lastReturn time.Time
 }
 

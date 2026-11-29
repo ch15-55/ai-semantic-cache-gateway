@@ -2,6 +2,7 @@ package cache
 
 import (
 	"encoding/json"
+	"maas-smart-gateway/internal/cache/legacyguard"
 	"reflect"
 	"strings"
 	"testing"
@@ -112,7 +113,7 @@ func TestRectangleViewRequiresProvenDimensionsAndKeepsUnits(t *testing.T) {
 		"矩形两边分别为8厘米和8厘米，请计算它的面积（平方厘米）。",
 		"矩形两边分别为1米和100厘米，请计算它的面积（平方厘米）。",
 	} {
-		if got := semanticTaskRelationValue(question); got != "?" {
+		if got := legacyguard.Relation(question); got != "?" {
 			t.Fatalf("opposite equal sides were assumed adjacent: %q", got)
 		}
 	}
@@ -231,7 +232,7 @@ func TestClosedTaskNumericPrecisionIsBounded(t *testing.T) {
 		"把" + long + "厘米换算为毫米。",
 		"开始时刻为第1天08:00，持续" + long + "分钟，求完成时刻。",
 	} {
-		if semanticTaskRelationValue(question) != "?" {
+		if legacyguard.Relation(question) != "?" {
 			t.Fatal("unbounded numeric operand was accepted")
 		}
 	}

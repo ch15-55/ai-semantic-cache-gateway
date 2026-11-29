@@ -37,3 +37,27 @@ func TestSemanticLiveQueryDependencyFailuresStillOpenBreaker(t *testing.T) {
 		}
 	}
 }
+
+func TestSemanticRetrievalBreakerRequiresTimeoutConfirmationFromNewWork(t *testing.T) {
+	var breaker semanticBreaker
+	opts := SemanticBreakerOptions{FailureThreshold: 2, Open: time.Minute}
+	started := time.Now()
+	firstTimeout := started.Add(160 * time.Millisecond)
+	for i := range 32 {
+		breaker.retrievalTimedOut(semanticEmbeddingStage, started.Add(time.Duration(i)*time.Millisecond),
+			firstTimeout.Add(time.Duration(i)*time.Millisecond), opts)
+	}
+	if !breaker.allow(firstTimeout.Add(time.Second), opts) {
+		t.Fatal("one overlapping batch must not confirm its own timeouts")
+	}
+	breaker.retrievalSucceeded(semanticVectorStage)
+	breaker.retrievalTimedOut(semanticEmbeddingStage, firstTimeout.Add(time.Millisecond), firstTimeout.Add(200*time.Millisecond), opts)
+	if breaker.allow(firstTimeout.Add(time.Second), opts) {
+		t.Fatal("a timeout from new embedding work must confirm the stall despite another dependency's success")
+	}
+	breaker.reset()
+	breaker.retrievalTimedOut(semanticEmbeddingStage, started, firstTimeout, opts)
+	if !breaker.allow(firstTimeout.Add(time.Second), opts) {
+		t.Fatal("reset must clear the earlier timeout evidence")
+	}
+}

@@ -22,6 +22,7 @@ func replayLookup(t *testing.T, s *Server, stream bool) cache.LookupResult {
 		t.Fatal(err)
 	}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(body)))
+	r.Header.Set("Content-Type", "application/json")
 	r.Header.Set("Authorization", "Bearer sk-test")
 	exact, err := s.buildLookup("m1", &s.cfg.Load().Models[0], body, parsed, r)
 	if err != nil || !exact.Cacheable || exact.Hit {
@@ -97,7 +98,7 @@ func TestCompleteReplayOverlapBackfill(t *testing.T) {
 				t.Fatal(err)
 			}
 			w := httptest.NewRecorder()
-			handle, served := s.overlapJoin(context.Background(), exact, map[string]any{}, w, "development-replay", time.Now())
+			handle, served := s.overlapJoin(context.Background(), exact, map[string]any{}, w, "development-replay", time.Now(), chatRequest{Stream: true})
 			if valid {
 				if !served || handle != nil || !strings.Contains(w.Body.String(), closureAnswer) {
 					t.Fatalf("compatible overlap backfill lost: served=%v handle=%v body=%s", served, handle, w.Body.String())

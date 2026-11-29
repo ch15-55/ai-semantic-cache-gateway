@@ -1,0 +1,17 @@
+{
+  "platform": "Alibaba PPU",
+  "nodes": 1,
+  "device": "",
+  "max_model_len": 32768,
+  "model": "qwen27b",
+  "direct_urls": [
+    "http://127.0.0.1:8000",
+    "http://127.0.0.1:8001",
+    "http://127.0.0.1:8002",
+    "http://127.0.0.1:8003"
+  ],
+  "gateway_url": "http://127.0.0.1:18090",
+  "reranker_url": "http://127.0.0.1:8102/rerank",
+  "reranker_equivalence": true,
+  "reranker_model": "Qwen/Qwen2.5-1.5B-Instruct"
+}
